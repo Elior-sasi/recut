@@ -244,7 +244,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <label>כרטיס לכידה <select id="vCard" aria-label="כרטיס לכידה"></select></label>
       </div>
       <label class="tvchk"><input type="checkbox" id="vRemote" checked> להשתמש בשלט של הסטרימר: Play בהתחלה ו-OK במסך "לפרק הבא"</label>
-      <label class="tvchk"><input type="checkbox" id="vAi"> לפתוח את הסדרה והפרק בעצמו (ניווט AI - צריך מפתח API בהגדרות)</label>
+      <label class="tvchk"><input type="checkbox" id="vAi"> לפתוח את הסדרה והפרק בעצמו (ניווט AI - מתקינים פעם אחת בהגדרות)</label>
       <label class="tvchk"><input type="checkbox" id="vOcr" checked> לקרוא מהמסך את מספר הפרק ולטפל בחלונות כמו "עדיין צופה?"</label>
       <label class="tvchk"><input type="checkbox" id="vCutOpen"> להוריד את שיר הפתיחה מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vCutEnd"> להוריד את כתוביות הסיום מכל פרק</label>
@@ -253,7 +253,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <label>או לתזמן ל- <input type="datetime-local" id="vWhen" aria-label="מועד להקלטת הסדרה"></label>
         <button class="btn" id="vSched">⏰ תזמן</button>
       </div>
-      <p class="tvnote">בהקלטה מתוזמנת Recut מעיר את המחשב ואת הסטרימר בזמן שבחרת, פותח את הסדרה בניווט AI (חובה מפתח API וסטרימר מחובר) ומקליט את כל הפרקים.</p>
+      <p class="tvnote">בהקלטה מתוזמנת Recut מעיר את המחשב ואת הסטרימר בזמן שבחרת, פותח את הסדרה בניווט AI (צריך סטרימר מחובר ו-AI מותקן) ומקליט את כל הפרקים.</p>
       <div class="tvrow">
         <button class="btn primary" id="vStart">⏺ התחל הקלטת סדרה</button>
         <button class="btn" id="vStop" disabled>■ עצור</button>
@@ -301,8 +301,19 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
       <p class="tvnote">שידורים מתחילים לפעמים מוקדם או נגמרים באיחור. את התוספת אפשר לחתוך אוטומטית (למטה).</p>
     </div>
     <div class="tvbox">
-      <h4>ניווט AI באפליקציית הטלוויזיה (לא חובה)</h4>
-      <p class="tvnote">ב"סדרה מ-VOD" Recut יכול לפתוח לבד את הסדרה והפרק: מודל AI מסתכל על התמונה מכרטיס הלכידה ובוחר על אילו כפתורים בשלט ללחוץ. עולה בערך אגורות בודדות לכל פתיחה. המפתח נשמר מוצפן במחשב.</p>
+      <h4>ניווט AI באפליקציית הטלוויזיה</h4>
+      <p class="tvnote">ב"סדרה מ-VOD" Recut יכול לפתוח לבד את הסדרה והפרק: מודל AI מסתכל על התמונה מכרטיס הלכידה ובוחר על אילו כפתורים בשלט ללחוץ.</p>
+      <div class="tvbox" style="background:#1d2a22;border-color:#2f6b45">
+        <h4>🧠 AI מובנה - חינם, רץ על המחשב שלך</h4>
+        <p class="tvnote">בלי מפתח ובלי תשלום, ושום תמונה לא יוצאת מהמחשב. משתמש בכרטיס המסך. הורדה חד-פעמית של כ-3.5GB.</p>
+        <div class="tvrow">
+          <button class="btn primary" id="aiLocalInstall">⬇ התקן את ה-AI המובנה</button>
+          <button class="btn" id="aiLocalRemove" hidden>הסר</button>
+        </div>
+        <div class="pbar" id="aiLocalBar" style="display:none;height:10px;background:#111;border-radius:5px;overflow:hidden" role="progressbar" aria-label="התקדמות ההורדה" aria-valuemin="0" aria-valuemax="100"><div id="aiLocalFill" style="height:100%;width:0;background:#3bb36a"></div></div>
+        <div class="tvnote" id="aiLocalStat" role="status" aria-live="polite"></div>
+      </div>
+      <details><summary class="tvnote" style="cursor:pointer;min-height:36px">או: מפתח API של Gemini / Claude (מדויק יותר)</summary>
       <div class="tvrow">
         <label>ספק <select id="aiProv" aria-label="ספק AI"><option value="gemini">Gemini (Google)</option><option value="claude">Claude (Anthropic)</option></select></label>
         <label>מפתח API <input type="password" id="aiKey" autocomplete="off" dir="ltr" style="width:260px" aria-label="מפתח API"></label>
@@ -310,6 +321,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <button class="btn" id="aiSave">שמור</button>
         <button class="btn" id="aiClear">מחק מפתח</button>
       </div>
+      </details>
       <div class="tvnote" id="aiStat" role="status"></div>
     </div>
     <div class="tvbox">
@@ -2859,7 +2871,7 @@ if (NATIVE_APP) (() => {
     const t = $('vWhen').value ? new Date($('vWhen').value).getTime() : NaN;
     if (!isFinite(t) || t < Date.now() + 60e3) { vStat('⚠️ בחר מועד עתידי'); $('vWhen').focus(); return; }
     const st0 = await R.tv.status();
-    if (!(st0 && st0.paired) || !(await R.ai.status())) { vStat('⚠️ הקלטה מתוזמנת מ-VOD צריכה סטרימר מחובר ומפתח API לניווט (לשוניות "סטרימר" ו"הגדרות")'); return; }
+    if (!(st0 && st0.paired) || !(await R.ai.status())) { vStat('⚠️ הקלטה מתוזמנת מ-VOD צריכה סטרימר מחובר וניווט AI (לשוניות "סטרימר" ו"הגדרות")'); return; }
     P.ai = true; P.remote = true;
     store.items.push({ id: uid(), type: 'vod', title: P.name + ' - עונה ' + P.S + ' פרקים ' + epsLabel(P.eps), ch: 'VOD', chId: 'vod', start: t, end: t + P.eps.length * P.L * 1300 + runsOf(P.eps).length * 120e3, status: 'pending', vod: P, cardLabel: P.card || undefined });
     save();
@@ -2893,7 +2905,7 @@ if (NATIVE_APP) (() => {
     let v_navigated = false;
     if (P.ai) {
       if (!(st0 && st0.paired)) { fail('ניווט AI צריך סטרימר מחובר (לשונית "סטרימר")'); return; }
-      if (!(await R.ai.status())) { fail('ניווט AI צריך מפתח API (לשונית "הגדרות")'); return; }
+      if (!(await R.ai.status())) { fail('ניווט AI לא מוגדר - התקן את ה-AI המובנה בלשונית "הגדרות"'); return; }
       $('vStart').disabled = true;
       const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button.`);
       $('vStart').disabled = false;
@@ -3121,7 +3133,7 @@ if (NATIVE_APP) (() => {
       if (cur) sel.value = cur;
       $('vCardRow').hidden = cs.length < 2;
     }
-    if (name === 'Set') R.ai.status().then(a => { $('aiStat').textContent = a ? '✅ מפתח ' + (a.provider === 'claude' ? 'Claude' : 'Gemini') + ' שמור' + (a.model ? ' (' + a.model + ')' : '') : 'אין מפתח שמור'; if (a) { $('aiProv').value = a.provider; $('aiModel').value = a.model || ''; } });
+    if (name === 'Set') { renderAiStat(); renderLocalAi(); }
     if (name === 'Set') renderSet();
   };
   tabs.forEach((t, i) => {
@@ -3378,14 +3390,41 @@ if (NATIVE_APP) (() => {
     $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתצוגה של כרטיס הלכידה שהערוץ התחלף.' : '⚠️ ' + r.err;
   };
 
+  /* AI: built-in (local) or a key */
+  const renderAiStat = () => R.ai.status().then(a => {
+    $('aiStat').textContent = !a ? 'ניווט AI לא מוגדר' : a.provider === 'local' ? '✅ בשימוש: ה-AI המובנה (' + a.model + ')' : '✅ בשימוש: מפתח ' + (a.provider === 'claude' ? 'Claude' : 'Gemini') + (a.model ? ' (' + a.model + ')' : '');
+    if (a && a.provider !== 'local') { $('aiProv').value = a.provider; $('aiModel').value = a.model || ''; }
+  });
+  const renderLocalAi = () => R.ai.localStatus().then(st => {
+    $('aiLocalInstall').textContent = st.installed ? '✓ מותקן - השתמש בו' : '⬇ התקן את ה-AI המובנה';
+    $('aiLocalRemove').hidden = !st.installed;
+    if (st.installed && !$('aiLocalStat').textContent) $('aiLocalStat').textContent = 'מותקן' + (st.meta ? ' · מנוע ' + st.meta.engine : '');
+  });
+  R.ai.onProgress(p => {
+    const pct = p.total ? Math.min(100, p.got / p.total * 100) : 0;
+    $('aiLocalFill').style.width = pct.toFixed(1) + '%';
+    $('aiLocalBar').setAttribute('aria-valuenow', Math.round(pct));
+    $('aiLocalStat').textContent = 'מוריד (' + p.step + ')… ' + gb(p.got) + ' מתוך ' + gb(p.total) + ' (' + Math.round(pct) + '%)';
+  });
+  $('aiLocalInstall').onclick = async () => {
+    const st = await R.ai.localStatus();
+    $('aiLocalInstall').disabled = true;
+    if (!st.installed) { $('aiLocalBar').style.display = ''; $('aiLocalStat').textContent = 'מתחיל הורדה…'; }
+    const r = await R.ai.installLocal();
+    $('aiLocalInstall').disabled = false; $('aiLocalBar').style.display = 'none';
+    $('aiLocalStat').textContent = r.ok ? '✅ מותקן ומוכן. ניווט ה-AI ישתמש בו.' : '⚠️ ההתקנה נכשלה: ' + r.err + ' (אפשר לנסות שוב - מה שכבר ירד לא יורד מחדש)';
+    renderLocalAi(); renderAiStat();
+  };
+  $('aiLocalRemove').onclick = async () => { await R.ai.uninstallLocal(); $('aiLocalStat').textContent = 'הוסר.'; renderLocalAi(); renderAiStat(); };
+
   /* AI key */
   $('aiSave').onclick = async () => {
     const k = $('aiKey').value.trim();
     if (!k) { $('aiStat').textContent = '⚠️ הדבק מפתח API'; return; }
     await R.ai.setKey($('aiProv').value, k, $('aiModel').value.trim());
-    $('aiKey').value = ''; $('aiStat').textContent = '✅ נשמר (מוצפן)';
+    $('aiKey').value = ''; renderAiStat();
   };
-  $('aiClear').onclick = async () => { await R.ai.setKey('', ''); $('aiStat').textContent = 'המפתח נמחק'; };
+  $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
   const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads' };

@@ -21,6 +21,7 @@
       "main.js",
       "preload.js",
       "background.js",
+      "localai.js",
       "app/**",
       "build/icons/**"
     ],

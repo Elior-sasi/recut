@@ -101,6 +101,17 @@ function setup(getWin, iconDir) {
   /* ---------- AI navigation inside the TV app (optional, the user's own API key) ---------- */
   ipcMain.handle('ai:setKey', (_e, provider, key, model) => aiSetKey(provider, key, model));
   ipcMain.handle('ai:status', () => { const a = aiCfg(); return a ? { provider: a.provider, model: a.model } : null; });
+  // the built-in AI (runs on this computer, free)
+  ipcMain.handle('ai:localStatus', () => ({ installed: local().installed(), meta: local().meta() }));
+  ipcMain.handle('ai:installLocal', async e => {
+    try {
+      let last = 0;
+      await local().install(p => { if (Date.now() - last > 400 && !e.sender.isDestroyed()) { last = Date.now(); e.sender.send('ai:progress', p); } });
+      writeJson('ai.json', { provider: 'local' });
+      return { ok: true };
+    } catch (err) { return { ok: false, err: String(err && err.message || err) }; }
+  });
+  ipcMain.handle('ai:uninstallLocal', () => { local().uninstall(); const a = readJson('ai.json', null); if (a && a.provider === 'local') writeJson('ai.json', {}); return true; });
   ipcMain.handle('ai:step', (_e, img, goal, history) => aiStep(img, goal, history));
   ipcMain.handle('tv:discover', () => tvDiscover());
 
@@ -357,8 +368,12 @@ async function ocrRead(png) {
 }
 
 /* ---------- AI navigation: a vision model looks at the TV picture and picks remote keys ---------- */
+let localAi = null;
+const local = () => (localAi = localAi || require('./localai').create(path.join(app.getPath('userData'), 'ai-local')));
+app.on('before-quit', () => { if (localAi) localAi.stop(); });
 function aiCfg() {
   const a = readJson('ai.json', null);
+  if (a && a.provider === 'local') return local().installed() ? { provider: 'local', model: 'Qwen3-VL 4B' } : null;
   if (!a || !a.key) return null;
   try {
     const key = a.enc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(a.key, 'base64')) : a.key;
@@ -383,13 +398,15 @@ async function aiStep(img, goal, history, retry = 0) {
   const a = aiCfg();
   if (!a) return { error: 'אין מפתח API - הוסף אותו בהגדרות' };
   // Gemini's free tier allows only a few requests a minute - space the steps out
-  if (a.provider !== 'claude') { const wait = aiLast + 6500 - Date.now(); if (wait > 0) await sleep(wait); }
+  if (a.provider === 'gemini' || !a.provider) { const wait = aiLast + 6500 - Date.now(); if (wait > 0) await sleep(wait); }
   aiLast = Date.now();
   const prompt = AI_RULES.replace('GOAL', goal) + (history && history.length ? '\nKeys already pressed: ' + history.join(' ') : '');
   const b64 = String(img).replace(/^data:image\/\w+;base64,/, '');
   let text = '';
   try {
-    if (a.provider === 'claude') {
+    if (a.provider === 'local') {
+      text = await local().ask(String(img), prompt + '\nAnswer with the JSON object only.');
+    } else if (a.provider === 'claude') {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': a.key, 'anthropic-version': '2023-06-01' },

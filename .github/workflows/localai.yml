@@ -1,0 +1,22 @@
+name: Built-in AI check
+# Downloads the built-in AI exactly like Recut does on first use, and asks it one question.
+on:
+  push:
+    branches: [main]
+    paths: ['localai.js', 'tools/test-localai.mjs', '.github/workflows/localai.yml']
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: ~/.recut-ai-test/model
+          key: recut-ai-model-qwen3vl4b-q4
+      - name: Install + one question (CPU on the runner - slow but real)
+        run: node tools/test-localai.mjs

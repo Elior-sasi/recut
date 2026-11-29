@@ -48,7 +48,11 @@ contextBridge.exposeInMainWorld('recut', {
   ai: {
     setKey: (provider, key, model) => ipcRenderer.invoke('ai:setKey', provider, key, model),
     status: () => ipcRenderer.invoke('ai:status'),
-    step: (img, goal, history) => ipcRenderer.invoke('ai:step', img, goal, history)
+    step: (img, goal, history) => ipcRenderer.invoke('ai:step', img, goal, history),
+    localStatus: () => ipcRenderer.invoke('ai:localStatus'),
+    installLocal: () => ipcRenderer.invoke('ai:installLocal'),
+    uninstallLocal: () => ipcRenderer.invoke('ai:uninstallLocal'),
+    onProgress: cb => ipcRenderer.on('ai:progress', (_e, p) => cb(p))
   },
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),
   installUpdate: () => ipcRenderer.invoke('update:install'),
