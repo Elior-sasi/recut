@@ -340,7 +340,7 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
     r.sendKey(K.KEYCODE_WAKEUP, D.SHORT);
     await sleep(1500);
-    if (appLink) { r.sendAppLink(appLink); await sleep(waitApp); }
+    if (appLink) { r.sendAppLink(/^[a-z][\w]*(\.[\w]+)+$/i.test(appLink) ? 'market://launch?id=' + appLink : appLink); await sleep(waitApp); } // a bare package name opens that app
     for (const ch of String(number || '').replace(/\D/g, '')) {
       r.sendKey(K['KEYCODE_' + ch], D.SHORT);
       await sleep(350);

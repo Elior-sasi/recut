@@ -307,7 +307,8 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
     <div class="tvbox">
       <h4>החלפת ערוץ</h4>
       <div class="tvrow">
-        <label>קישור לאפליקציה (לא חובה) <input type="text" id="tvApp" dir="ltr" placeholder="לפתיחת אפליקציית הטלוויזיה לפני הקלדת המספר" style="width:340px" aria-label="קישור לאפליקציית הטלוויזיה"></label>
+        <label>קישור לאפליקציה (לא חובה) <input type="text" id="tvApp" list="tvAppList" dir="ltr" placeholder="לפתיחת אפליקציית הטלוויזיה לפני הקלדת המספר" style="width:340px" aria-label="קישור לאפליקציית הטלוויזיה"></label>
+        <datalist id="tvAppList"><option value="com.hotnext">NEXT TV (HOT)</option><option value="il.net.hot.hot">HOT</option></datalist>
       </div>
       <p class="tvnote">אם אפליקציית yes / HOT כבר פתוחה על הסטרימר, אין צורך בקישור - Recut פשוט מקליד את מספר הערוץ ולוחץ OK.</p>
       <div class="tvrow">
