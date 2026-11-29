@@ -139,6 +139,12 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .prog{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .prog.now{border-color:#2f7a45;background:#1a2b20}
 .prog.past{opacity:.55}
+.prog.past:hover,.prog.past:focus-within,.prog.past.sel{opacity:1}
+.prog.sel{border-color:#4a7bd0;background:#1a2233}
+.catchk{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:13px;cursor:pointer}
+.catchk input{width:20px;height:20px}
+#tvCatchBar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#1a2233;border:1px solid #4a7bd0;border-radius:8px;padding:10px 12px;margin-top:8px}
+#tvCatchBar[hidden]{display:none!important}
 .prog .pt{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13.5px}
 .prog .pn{font-weight:600;font-size:15px;color:#fff}
 .prog .pd{color:var(--dim);font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -214,6 +220,13 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
     </div>
     <div class="tvnote" id="tvMsg" role="status"></div>
     <div class="tvlist" id="tvList"></div>
+    <div id="tvCatchBar" role="region" aria-label="הקלטה מקאצ'אפ" hidden>
+      <span id="tvCatchN" role="status" aria-live="polite"></span>
+      <button class="btn primary" id="tvCatchGo">↺ הקלט את המסומנות מקאצ'אפ</button>
+      <button class="btn" id="tvCatchAll"></button>
+      <button class="btn" id="tvCatchClear">נקה סימון</button>
+    </div>
+    <p class="tvnote">תוכניות שכבר שודרו (מסומנות חיוור): "↺ מקאצ'אפ" - ה-AI פותח את הצפייה החוזרת באפליקציה של הסטרימר ו-Recut מקליט. אפשר לסמן כמה ולהקליט ברצף.</p>
   </div>
   <div class="tvpane" id="paneSched" role="tabpanel" aria-labelledby="tabSched" hidden>
     <div class="tvbox">
@@ -331,6 +344,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
       <label class="tvchk"><input type="checkbox" id="sWake"> להעיר את המחשב משינה לפני הקלטה מתוזמנת</label>
       <label class="tvchk"><input type="checkbox" id="sHotkey"> מקש קיצור Ctrl+Alt+R מתחיל/עוצר הקלטה גם כש-Recut ברקע</label>
       <label class="tvchk"><input type="checkbox" id="sTune"> להחליף ערוץ בסטרימר לפני הקלטה מתוזמנת</label>
+      <label class="tvchk"><input type="checkbox" id="sCatch"> אם הקלטה מתוזמנת פוספסה או נכשלה: לנסות להקליט אותה אחר כך מהקאצ'אפ (צריך סטרימר וניווט AI)</label>
       <label class="tvchk"><input type="checkbox" id="sAds"> אחרי הקלטה מתוזמנת: לחפש פרסומות ולסמן את קטעי התוכן לשמירה</label>
       <p class="tvnote">השכמה משינה דורשת שב-Windows תהיה מופעלת האפשרות "אפשר טיימרים להשכמה" (בהגדרות צריכת החשמל). המחשב לא יתעורר אם הוא כבוי לגמרי.</p>
     </div>
@@ -2570,7 +2584,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -2589,6 +2603,8 @@ if (NATIVE_APP) (() => {
 
   $('tvBtn').style.display = '';
   const save = () => { LS.set('recutSched', store); afterChange(); };
+  let catchRun = null;                               // the catch-up recording that is running now
+  let ready = { ai: false, tv: false, at: 0 };      // AI navigation + a paired streamer (checked every minute)
   const pending = () => store.items.filter(i => i.status === 'pending' || i.status === 'recording').sort((a, b) => a.start - b.start);
 
   function afterChange() {
@@ -2603,9 +2619,14 @@ if (NATIVE_APP) (() => {
 
   /* ---------- after a restart: recordings that were cut off ---------- */
   for (const it of store.items) {
+    if (it.type === 'catchup' && (it.status === 'recording' || it.status === 'starting')) {
+      if ((it.tries || 0) < 3) { it.status = 'pending'; it.start = Date.now() + 60e3; it.end = it.start + (it.airEnd - it.air); it.note = 'ינסה שוב אחרי ש-Recut נסגר'; }
+      else { it.status = 'failed'; it.note = 'Recut נסגר באמצע ההקלטה'; }
+      continue;
+    }
     if (it.status === 'recording' || it.status === 'starting') {
       if (Date.now() < it.end) { it.status = 'pending'; it.note = 'הופעל מחדש אחרי ש-Recut נסגר'; }
-      else { it.status = 'failed'; it.note = 'Recut נסגר באמצע ההקלטה'; }
+      else { it.status = 'failed'; it.note = 'Recut נסגר באמצע ההקלטה'; retryCatchup(it); }
     }
   }
   // keep the list short: finished items older than two weeks go away
@@ -2643,7 +2664,7 @@ if (NATIVE_APP) (() => {
     try { ctl = await freeCard(lbl || undefined); }
     catch (e) {
       try { ctl = await freeCard(); } // the planned card is busy - any other free card
-      catch (e2) { it.status = 'failed'; it.note = e.message || String(e); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note); return; }
+      catch (e2) { it.status = 'failed'; it.note = e.message || String(e); retryCatchup(it); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note); return; }
     }
     it.cardLabel = ctl.deviceLabel || it.cardLabel;
     if (!(await waitSignal(ctl, 10000))) {
@@ -2658,7 +2679,7 @@ if (NATIVE_APP) (() => {
       name: it.title, stopAfter,
       onDone: async (card, recSec) => {
         it.status = recSec > 30 ? 'done' : 'failed';
-        if (it.status === 'failed') it.note = 'ההקלטה נעצרה מוקדם מדי';
+        if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
         save();
         notify('Recut - ההקלטה הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
         if (card && cfg.ads && card.scanAds) {
@@ -2670,11 +2691,18 @@ if (NATIVE_APP) (() => {
   }
   function tick() {
     const now = Date.now();
+    if (now - ready.at > 60e3) checkReady();
     let changed = false;
     for (const it of store.items) {
       if (it.status !== 'pending') continue;
+      if (it.type === 'catchup') {
+        if (now < it.start || catchRun || vod) continue;
+        if (!(ready.ai && ready.tv)) { const w = 'ממתין לסטרימר מחובר ולניווט AI'; if (it.note !== w) { it.note = w; changed = true; } continue; }
+        if (!catchBlocked(it, now)) startCatchup(it);
+        continue;
+      }
       const recAt = it.start - cfg.padB * 60e3;
-      if (now > it.end || (it.type === 'vod' && now > it.start + 30 * 60e3)) { it.status = 'missed'; it.note = it.note || 'Recut לא רץ בזמן'; changed = true; continue; }
+      if (now > it.end || (it.type === 'vod' && now > it.start + 30 * 60e3)) { it.status = 'missed'; it.note = it.note || 'Recut לא רץ בזמן'; if (it.type !== 'vod') retryCatchup(it); changed = true; continue; }
       if (it.type === 'vod') { if (now >= it.start) { it.status = 'starting'; save(); startVod(it.vod, it); } continue; }
       // switch the channel a minute early, so the programme-name banner is gone before recording starts
       if (!it.tuned && now >= recAt - 60e3) { it.tuned = true; it.tunedAt = now; changed = true; tune(it); }
@@ -2728,6 +2756,125 @@ if (NATIVE_APP) (() => {
   setInterval(refreshTimes, 30 * 60e3);
 
 
+
+  /* ---------- catch-up: record a programme that already aired, from the TV app's replay ---------- */
+  const checkReady = () => { ready.at = Date.now(); Promise.all([R.ai.status(), R.tv.status()]).then(([a, t]) => { ready.ai = !!a; ready.tv = !!(t && t.paired); }).catch(() => {}); };
+  checkReady();
+  const catchDate = t => { const d = new Date(t); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear(); };
+  function catchItem(c, p, start) {
+    return { id: uid(), type: 'catchup', title: p.title, ch: c.name || c.ch, chId: c.id || c.chId, num: c.num != null ? c.num : null, air: p.start, airEnd: p.end, start, end: start + (p.end - p.start), status: 'pending' };
+  }
+  const isCatch = (chId, p) => store.items.find(i => i.type === 'catchup' && i.chId === chId && Math.abs(i.air - p.start) < 60e3 && ['pending', 'starting', 'recording'].includes(i.status));
+  // queue past airings; they run one after another
+  function queueCatch(list) {
+    let t = Math.max(Date.now(), ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
+    let n = 0;
+    for (const { c, p } of [...list].sort((a, b) => a.p.start - b.p.start)) {
+      if (isCatch(c.id, p)) continue;
+      store.items.push(catchItem(Object.assign({}, c, { num: chNums[c.id] != null ? chNums[c.id] : (c.num || null) }), p, t)); t += 1000; n++;
+    }
+    if (n) save();
+    if (n && !(ready.ai && ready.tv)) $('tvMsg').textContent = 'ℹ️ הקלטה מקאצ\'אפ צריכה סטרימר מחובר (לשונית "סטרימר") וניווט AI (לשונית "הגדרות").';
+    return n;
+  }
+  // a scheduled broadcast that didn't make it: try the replay later
+  function retryCatchup(it) {
+    if (!cfg.catchup || it.type || it.retried || !it.chId || it.chId === 'manual' || it.chId === 'vod') return;
+    if (Date.now() - it.end > 6 * 86400e3) return;
+    if (!(ready.ai && ready.tv)) return;
+    it.retried = true;
+    const start = Math.max(Date.now(), it.end) + 15 * 60e3; // the replay shows up in the app a little after the broadcast
+    const ci = catchItem({ name: it.ch, id: it.chId, num: it.num }, { title: it.title, start: it.start, end: it.end }, start);
+    ci.auto = true; ci.cardLabel = it.cardLabel || undefined;
+    store.items.push(ci);
+    it.note = (it.note ? it.note + ' · ' : '') + 'ינסה מהקאצ\'אפ ב-' + hhmm(start);
+    notify('Recut - ינסה מהקאצ\'אפ', it.title + ': ההקלטה לא הצליחה, Recut ינסה להקליט אותה מהצפייה החוזרת ב-' + hhmm(start));
+  }
+  // one capture card and a broadcast coming up: wait for it
+  function catchBlocked(it, now) {
+    if (cardCfgs().length >= 2) return false;
+    if (sources.some(x => x.recording())) return true;
+    const need = now + (it.airEnd - it.air) * 1.1 + 10 * 60e3;
+    const clash = store.items.find(i => i !== it && i.status === 'pending' && i.type !== 'catchup' && i.start - cfg.padB * 60e3 < need && i.end > now);
+    if (!clash) return false;
+    if (it.note !== 'ממתין עד שתסתיים ההקלטה של ' + clash.title) { it.note = 'ממתין עד שתסתיים ההקלטה של ' + clash.title; save(); }
+    return true;
+  }
+  async function startCatchup(it) {
+    try { await startCatchup0(it); }
+    catch (e) { catchRun = null; it.status = 'failed'; it.note = e.message || String(e); save(); }
+  }
+  async function startCatchup0(it) {
+    catchRun = it; it.status = 'starting'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את הצפייה החוזרת…'; save();
+    const when = dayLabel(it.air) + ' ' + hhmm(it.air);
+    const fail = msg => {
+      catchRun = null;
+      if (/תפוס|busy/.test(msg) && it.tries < 3) { it.status = 'pending'; it.start = Date.now() + 10 * 60e3; it.note = msg + ' - ינסה שוב ב-' + hhmm(it.start); save(); return; }
+      it.status = 'failed'; it.note = msg; save(); notify('Recut - הקלטה מקאצ\'אפ נכשלה', it.title + ' (' + when + '): ' + msg);
+    };
+    const st = await R.tv.status();
+    if (!(st && st.paired)) return fail('צריך סטרימר מחובר (לשונית "סטרימר")');
+    if (!(await R.ai.status())) return fail('צריך ניווט AI - התקן את ה-AI המובנה בלשונית "הגדרות"');
+    let ctl;
+    try { ctl = await freeCard(it.cardLabel || undefined); }
+    catch (e) { try { ctl = await freeCard(); } catch (e2) { return fail(e2.message || String(e2)); } }
+    it.cardLabel = ctl.deviceLabel || '';
+    const host = tvHostFor(ctl.deviceLabel);
+    await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000)); // wake the streamer
+    const d = new Date(it.air);
+    const goal = `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
+      `The app may call this "צפייה חוזרת", "קאצ'אפ", "Catch up", "שודר לאחרונה", "מהתחלה" or show it when moving back in the TV guide. ` +
+      `Programme: "${it.title}". Channel: "${it.ch}"${it.num ? ' (channel number ' + it.num + ')' : ''}. ` +
+      `Aired on ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} at ${hhmm(it.air)}. ` +
+      `Pick exactly that airing (that date and time), not another episode, and put the focus on its Play / watch-from-start button.`;
+    const nav = await aiNavigate(ctl, host, goal);
+    if (!nav.ok) return fail('ניווט AI נעצר: ' + nav.err);
+    const dur = (it.airEnd - it.air) / 1000;
+    it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
+    notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
+    await ctl.start({
+      name: it.title + ' (' + catchDate(it.air) + ')', stopAfter: Math.round(dur + 300),
+      onDone: async (card, recSec) => {
+        catchRun = null;
+        it.status = recSec > 30 ? 'done' : 'failed';
+        if (it.status === 'failed') it.note = 'ההקלטה נעצרה מוקדם מדי';
+        save();
+        notify('Recut - ההקלטה מקאצ\'אפ הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
+        if (card && cfg.ads && card.scanAds) {
+          const plan = await card.scanAds({ padB: 0, padA: 300 });
+          if (plan) notify('Recut - התוכנית מוכנה לבדיקה', it.title + ': הקטעים לשמירה מסומנים בירוק בעורך');
+        }
+      }
+    });
+    setTimeout(() => R.tv.key('ok', host), 1200); // play the airing the AI found
+    catchWatch(ctl, dur, host);
+  }
+  // stops when the programme is over: after most of its length, a frozen + silent screen (the app's menu)
+  function catchWatch(ctl, dur, host) {
+    const video = ctl.card.querySelector('video'), t0 = Date.now();
+    const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    let prev = null, an = null, buf = null, ac = null, still = 0, okAt = 0;
+    try { const s0 = video.srcObject; if (s0 && s0.getAudioTracks().length) { ac = new AudioContext(); an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(s0).connect(an); buf = new Float32Array(an.fftSize); } } catch (_) {}
+    const iv = setInterval(() => {
+      if (!ctl.recording()) { clearInterval(iv); try { ac && ac.close(); } catch (_) {} return; }
+      const now = Date.now();
+      let diff = 99;
+      try {
+        cx.drawImage(video, 0, 0, 32, 18);
+        const px = cx.getImageData(0, 0, 32, 18).data, n = px.length / 4;
+        let df = 0; const cur = new Float32Array(n);
+        for (let i = 0; i < px.length; i += 4) { cur[i >> 2] = (px[i] * 3 + px[i + 1] * 6 + px[i + 2]) / 10; if (prev) df += Math.abs(cur[i >> 2] - prev[i >> 2]); }
+        diff = prev ? df / n : 99; prev = cur;
+      } catch (_) {}
+      let rms = 0; if (an) { an.getFloatTimeDomainData(buf); for (const x of buf) rms += x * x; rms = Math.sqrt(rms / buf.length); }
+      if (diff < 1.2 && (!an || rms < 0.004)) { if (!still) still = now; } else { still = 0; okAt = 0; }
+      const el2 = (now - t0) / 1000;
+      // early on: a frozen screen is a pop-up or the player waiting - one OK
+      if (still && now - still > 20000 && el2 < dur * 0.8 && !okAt) { okAt = now; R.tv.key('ok', host); }
+      if (still && now - still > (el2 > dur * 0.8 ? 25000 : 90000)) { clearInterval(iv); ctl.stop(); }
+    }, 1000);
+  }
 
   /* ---------- AI navigation: open the series + episode inside the TV app ---------- */
   const grab = (video, w, q) => {
@@ -2879,6 +3026,7 @@ if (NATIVE_APP) (() => {
   };
   async function startVod(P, item) {
     if (vod) { if (item) { item.status = 'failed'; item.note = 'כבר רצה הקלטת סדרה'; save(); } return; }
+    if (catchRun) { if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין לסיום ההקלטה מקאצ\'אפ'; save(); } else vStat('⚠️ כרגע רצה הקלטה מקאצ\'אפ - נסה כשהיא תסתיים'); return; }
     $('vNext').hidden = true;
     const fail = msg => { vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg); } };
     if (!P.eps && P.E0) P.eps = Array.from({ length: P.N || 1 }, (_, i) => P.E0 + i); // older scheduled items
@@ -3150,7 +3298,7 @@ if (NATIVE_APP) (() => {
   /* guide */
   let channels = [], dayList = [];
   const chSel = $('tvCh'), daySel = $('tvDay');
-  for (let k = -1; k < 7; k++) {
+  for (let k = -7; k < 7; k++) {
     const d = new Date(); d.setDate(d.getDate() + k);
     const o = document.createElement('option'); o.value = String(k); o.textContent = dayLabel(d.getTime());
     daySel.appendChild(o);
@@ -3225,6 +3373,27 @@ if (NATIVE_APP) (() => {
       mid.appendChild(n);
       if (p.desc) { const ds = el('div', 'pd'); ds.textContent = p.desc; mid.appendChild(ds); }
       const act = el('div', 'pa');
+      if (p.end <= now) {
+        const ci = isCatch(c.id, p);
+        if (ci) {
+          const tg = el('span', 'tag ' + (ci.status === 'recording' ? 'rec' : 'ok')); tg.textContent = ci.status === 'recording' ? '● מקליט מקאצ\'אפ' : '↺ בתור לקאצ\'אפ'; n.appendChild(tg);
+          if (ci.status === 'pending') {
+            const b = el('button', 'btn'); b.textContent = 'בטל'; b.setAttribute('aria-label', 'בטל הקלטה מקאצ\'אפ של ' + p.title);
+            b.onclick = () => { store.items = store.items.filter(x => x !== ci); save(); renderGuide(); }; act.appendChild(b);
+          }
+        } else {
+          const key = c.id + '|' + p.start;
+          const lab = el('label', 'catchk'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = catchSel.has(key);
+          cb.setAttribute('aria-label', 'סמן להקלטה מקאצ\'אפ: ' + p.title + ' ' + hhmm(p.start));
+          if (cb.checked) row.classList.add('sel');
+          cb.onchange = () => { if (cb.checked) catchSel.set(key, { c, p }); else catchSel.delete(key); row.classList.toggle('sel', cb.checked); syncCatchBar(p.title); };
+          lab.append(cb, document.createTextNode('סמן'));
+          const b = el('button', 'btn primary'); b.textContent = '↺ מקאצ\'אפ';
+          b.setAttribute('aria-label', 'הקלט מקאצ\'אפ את ' + p.title + ' ששודר ב-' + dayLabel(p.start) + ' ' + hhmm(p.start));
+          b.onclick = () => { queueCatch([{ c, p }]); catchSel.delete(key); syncCatchBar(); renderGuide(); };
+          act.append(lab, b);
+        }
+      }
       if (p.end > now) {
         if (it && it.status === 'pending') {
           const b = el('button', 'btn'); b.textContent = 'בטל'; b.setAttribute('aria-label', 'בטל הקלטה של ' + p.title);
@@ -3245,6 +3414,32 @@ if (NATIVE_APP) (() => {
     }
     if (+daySel.value === 0) { const nowRow = box.querySelector('.prog.now'); if (nowRow) nowRow.scrollIntoView({ block: 'center' }); }
   }
+  const catchSel = new Map();
+  let catchTitle = null;
+  function syncCatchBar(title) {
+    if (title) catchTitle = { title, ch: curCh() };
+    const bar = $('tvCatchBar'); bar.hidden = !catchSel.size;
+    $('tvCatchN').textContent = 'סומנו ' + catchSel.size + (catchSel.size === 1 ? ' תוכנית' : ' תוכניות');
+    $('tvCatchAll').hidden = !catchTitle;
+    if (catchTitle) { $('tvCatchAll').textContent = '＋ כל השידורים של "' + catchTitle.title + '" מהשבוע'; $('tvCatchAll').setAttribute('aria-label', 'סמן גם את כל השידורים של ' + catchTitle.title + ' בשבוע האחרון'); }
+  }
+  $('tvCatchGo').onclick = () => {
+    const n = queueCatch([...catchSel.values()]);
+    catchSel.clear(); catchTitle = null; syncCatchBar(); renderGuide();
+    $('tvMsg').textContent = n ? '↺ ' + n + ' תוכניות בתור להקלטה מקאצ\'אפ, אחת אחרי השנייה (לשונית "מתוזמנות").' : 'הכל כבר בתור.';
+  };
+  $('tvCatchClear').onclick = () => { catchSel.clear(); catchTitle = null; syncCatchBar(); renderGuide(); };
+  $('tvCatchAll').onclick = async () => {
+    if (!catchTitle || !catchTitle.ch) return;
+    const { title, ch } = catchTitle;
+    $('tvCatchAll').disabled = true; $('tvCatchN').textContent = 'מחפש את כל השידורים של "' + title + '"…';
+    for (let k = -7; k <= 0; k++) {
+      const d = new Date(); d.setDate(d.getDate() + k);
+      let list = []; try { list = await R.epg.day(ch.id, ymd(d)); } catch (_) { continue; }
+      for (const p of list) if (p.title === title && p.end <= Date.now() && !isCatch(ch.id, p)) catchSel.set(ch.id + '|' + p.start, { c: ch, p });
+    }
+    $('tvCatchAll').disabled = false; syncCatchBar(); renderGuide();
+  };
   const renderGuideMarks = () => { if (!$('paneGuide').hidden && dayList.length) renderGuide(); };
   function addItem(c, p) {
     store.items.push({ id: uid(), title: p.title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end, status: 'pending' });
@@ -3276,11 +3471,13 @@ if (NATIVE_APP) (() => {
     if (!items.length) box.innerHTML = '<div class="tvnote">אין הקלטות. בחר תוכנית בלוח השידורים או תזמן ידנית למעלה.</div>';
     for (const it of items) {
       const row = el('div', 'prog');
-      const t = el('div', 'pt'); t.textContent = dayLabel(it.start) + '\n' + hhmm(it.start) + '-' + hhmm(it.end); t.style.whiteSpace = 'pre-line';
+      const t = el('div', 'pt'); t.style.whiteSpace = 'pre-line';
+      t.textContent = it.type === 'catchup' ? 'שודר ' + dayLabel(it.air) + '\n' + hhmm(it.air) + '-' + hhmm(it.airEnd) : dayLabel(it.start) + '\n' + hhmm(it.start) + '-' + hhmm(it.end);
       const mid = el('div');
       const n = el('div', 'pn'); n.textContent = it.title;
       const tg = el('span', 'tag ' + (ST[it.status] || ST.pending)[0]); tg.textContent = (ST[it.status] || ST.pending)[1]; n.appendChild(tg);
       if (it.ruleId) { const t2 = el('span', 'tag dim'); t2.textContent = '🔁 סדרה'; n.appendChild(t2); }
+      if (it.type === 'catchup') { const t2 = el('span', 'tag dim'); t2.textContent = it.auto ? '↺ קאצ\'אפ (ניסיון חוזר)' : '↺ קאצ\'אפ'; n.appendChild(t2); }
       mid.appendChild(n);
       const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', it.note || ''].filter(Boolean).join(' · '); mid.appendChild(ds);
       const act = el('div', 'pa');
@@ -3427,7 +3624,7 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }

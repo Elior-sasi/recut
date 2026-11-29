@@ -23,6 +23,15 @@ app.whenReady().then(() => setTimeout(async () => {
   await js(`[...document.querySelectorAll('#tvList .prog')].find(r=>!r.classList.contains('past') && r.querySelector('.pn').textContent.startsWith('הסדרה שלי')).querySelectorAll('.pa .btn')[1].click()`);
   await wait(800);
   out.seriesItems = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.ruleId).length`);
+  // catch-up: one past airing straight away, two more by marking them
+  await js(`[...document.querySelectorAll('#tvList .prog.past')][0].querySelector('.pa .btn.primary').click()`);
+  await wait(300);
+  await js(`[...document.querySelectorAll('#tvList .prog.past')].slice(1,3).forEach(r=>{const c=r.querySelector('.catchk input'); c.checked=true; c.dispatchEvent(new Event('change'));})`);
+  out.catchBar = await js(`!document.getElementById('tvCatchBar').hidden && document.getElementById('tvCatchN').textContent`);
+  await js(`document.getElementById('tvCatchGo').click()`);
+  await wait(300);
+  out.catchItems = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.type==='catchup'&&i.status==='pending').length`);
+  out.catchTags = await js(`[...document.querySelectorAll('#tvList .prog.past .tag')].filter(t=>t.textContent.includes('קאצ')).length`);
   await js(`document.getElementById('tabSched').click()`);
   await wait(500);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'sched.png'), (await win.webContents.capturePage()).toPNG());
@@ -54,7 +63,7 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'after.png'), (await win.webContents.capturePage()).toPNG());
   console.log('SCHED', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && !errs.length;
+  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && !errs.length;
   console.log(ok ? 'SCHEDTEST OK' : 'SCHEDTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
