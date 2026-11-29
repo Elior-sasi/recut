@@ -1,0 +1,47 @@
+name: TV guide (daily)
+# Builds a backup TV guide for Recut from the community-maintained iptv-org grabbers.
+# Recut reads yes directly; when that fails it falls back to this copy (branch "epg").
+on:
+  schedule:
+    - cron: '17 1 * * *'   # every night, ~03:17 Israel time
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/epg.yml', 'tools/epg-split.mjs']
+permissions:
+  contents: write
+concurrency:
+  group: epg
+  cancel-in-progress: true
+jobs:
+  guide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get the latest grabbers (iptv-org/epg)
+        run: |
+          git clone --depth 1 https://github.com/iptv-org/epg grabbers
+          cd grabbers && npm install --no-audit --no-fund
+      - name: Grab yes (7 days) and freetv (2 days)
+        working-directory: grabbers
+        run: |
+          # give every channel a stable id: "<source>.<site_id>"
+          sed -E 's/site_id="([^"]+)"([^>]*)xmltv_id="[^"]*"/site_id="\1"\2xmltv_id="yes.\1"/' sites/yes.co.il/yes.co.il.channels.xml > yes.channels.xml
+          sed -E 's/site_id="([^"]+)"([^>]*)xmltv_id="[^"]*"/site_id="\1"\2xmltv_id="ftv.\1"/' sites/freetv.tv/freetv.tv.channels.xml > ftv.channels.xml
+          npm run grab --- --channels=yes.channels.xml --days=7 --maxConnections=4 --output=../guide-yes.xml || true
+          npm run grab --- --channels=ftv.channels.xml --days=2 --output=../guide-ftv.xml || true
+      - name: Split into small files
+        run: node tools/epg-split.mjs out yes:guide-yes.xml ftv:guide-ftv.xml
+      - name: Publish to the "epg" branch
+        run: |
+          cd out
+          git init -q -b epg
+          git config user.name "recut-bot"
+          git config user.email "recut-bot@users.noreply.github.com"
+          git add -A
+          git commit -qm "TV guide $(date -u +%F)"
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" epg

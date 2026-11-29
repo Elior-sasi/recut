@@ -2695,6 +2695,26 @@ if (NATIVE_APP) (() => {
   setTimeout(refreshSeries, 15000);
   setInterval(refreshSeries, 6 * 3600e3);
 
+  /* ---------- broadcasts move: keep scheduled times in step with the guide ---------- */
+  async function refreshTimes() {
+    let moved = 0;
+    for (const it of store.items) {
+      if (it.status !== 'pending' || it.type === 'vod' || !it.chId || it.chId === 'manual') continue;
+      if (it.start - Date.now() > 36 * 3600e3) continue;
+      let list = [];
+      try { list = await R.epg.day(it.chId, ymd(new Date(it.start))); } catch (_) { continue; }
+      let best = null;
+      for (const p of list) if (p.title === it.title && Math.abs(p.start - it.start) < 3 * 3600e3 && (!best || Math.abs(p.start - it.start) < Math.abs(best.start - it.start))) best = p;
+      if (best && (Math.abs(best.start - it.start) > 60e3 || Math.abs(best.end - it.end) > 60e3)) {
+        it.note = 'השעה עודכנה לפי הלוח (' + hhmm(it.start) + ' ← ' + hhmm(best.start) + ')';
+        it.start = best.start; it.end = best.end; it.tuned = false; moved++;
+      }
+    }
+    if (moved) { save(); notify('Recut - שעת שידור השתנתה', moved === 1 ? 'הקלטה אחת עודכנה לשעה החדשה' : moved + ' הקלטות עודכנו לשעות החדשות'); }
+  }
+  setTimeout(refreshTimes, 30000);
+  setInterval(refreshTimes, 30 * 60e3);
+
 
 
   /* ---------- AI navigation: open the series + episode inside the TV app ---------- */
@@ -3125,6 +3145,7 @@ if (NATIVE_APP) (() => {
     try { dayList = await R.epg.day(c.id, ymd(d)); }
     catch (e) { dayList = []; $('tvMsg').textContent = '⚠️ לא הצלחתי לטעון את הלוח (' + (e.message || e) + ')'; return; }
     $('tvMsg').textContent = dayList.length ? '' : 'אין שידורים ללוח הזה.';
+    if (dayList.length) R.epg.source().then(src => { if (src === 'github') $('tvMsg').textContent = 'ℹ️ האתר של yes לא ענה - הלוח נטען מהעותק הגיבוי שמתעדכן כל לילה.'; });
     renderGuide();
   }
   const isSched = (chId, p) => store.items.find(i => i.chId === chId && Math.abs(i.start - p.start) < 60e3 && i.status !== 'cancelled');

@@ -84,6 +84,7 @@ function setup(getWin, iconDir) {
   /* ---------- TV guide (yes covers all the main Israeli channels) ---------- */
   ipcMain.handle('epg:channels', () => epgChannels());
   ipcMain.handle('epg:day', (_e, id, ymd) => epgDay(id, ymd));
+  ipcMain.handle('epg:source', () => epgSource);
 
   /* ---------- Android TV / Google TV streamer ---------- */
   ipcMain.handle('tv:pair', (e, host, name) => tvPair(e.sender, host, name));
@@ -167,6 +168,26 @@ function mockDay(id) {
   for (let k = -3; k < 12; k++) list.push({ title: k % 2 ? 'חדשות' : 'הסדרה שלי', desc: 'תיאור ' + k, start: base + k * 600e3, end: base + (k + 1) * 600e3, img: '' });
   return list;
 }
+// backup guide: rebuilt every night by this app's GitHub job from the community iptv-org grabbers
+const GH = 'https://raw.githubusercontent.com/Elior-sasi/recut/epg/';
+async function ghChannels() { const d = await getJson(GH + 'channels.json'); return (d.channels || []).map(c => ({ id: String(c.id), name: c.name, num: null, logo: '', src: c.src })); }
+async function ghDay(id, ymd) {
+  const list = await getJson(GH + 'ch/' + String(id).replace(/[^\w:-]/g, '_').replace(':', '-') + '.json');
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  const from = new Date(y, m - 1, d).getTime(), to = from + 86400e3;
+  return list.filter(p => p[1] > from && p[0] < to).map(p => ({ title: p[2], desc: p[3] || '', start: p[0], end: p[1], img: '' }));
+}
+// freetv (עידן+ channels: כאן 11, קשת 12, רשת 13...) - a second independent source
+async function ftvDay(siteId, ymd) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  const iso = t => { const z = new Date(t); const p = n => String(n).padStart(2, '0'); const off = -z.getTimezoneOffset(); return `${z.getFullYear()}-${p(z.getMonth() + 1)}-${p(z.getDate())}T00:00${off >= 0 ? '+' : '-'}${p(Math.floor(Math.abs(off) / 60))}${p(Math.abs(off) % 60)}`; };
+  const from = new Date(y, m - 1, d).getTime();
+  const url = `https://web.freetv.tv/api/products/lives/programmes?liveId[]=${encodeURIComponent(siteId)}&since=${encodeURIComponent(iso(from))}&till=${encodeURIComponent(iso(from + 86400e3))}&lang=HEB&platform=BROWSER`;
+  const items = await getJson(url);
+  return (items || []).map(it => ({ title: String(it.title || '').trim(), desc: String(it.description || it.lead || '').trim(), start: Date.parse(it.since), end: Date.parse(it.till), img: '' }))
+    .filter(p => p.title && isFinite(p.start) && isFinite(p.end));
+}
+let epgSource = 'yes';
 async function epgChannels() {
   if (MOCK) return [{ id: '12', name: 'קשת 12', num: 12, logo: '' }, { id: '13', name: 'רשת 13', num: 13, logo: '' }];
   const cache = readJson('epg-channels.json', null);
@@ -179,9 +200,16 @@ async function epgChannels() {
       num: pick(c, 'channelNumber', 'number', 'lcn'),
       logo: pick(c, 'logoUrl', 'logo', 'imageUrl', 'image') || ''
     })).filter(c => c.id && c.name);
-    if (list.length) writeJson('epg-channels.json', { t: Date.now(), list });
+    if (!list.length) throw new Error('empty');
+    epgSource = 'yes';
+    writeJson('epg-channels.json', { t: Date.now(), list });
     return list;
   } catch (e) {
+    // yes changed or is down - the nightly backup copy on GitHub (yes + freetv channels)
+    try {
+      const list = await ghChannels();
+      if (list.length) { epgSource = 'github'; writeJson('epg-channels.json', { t: Date.now(), list }); return list; }
+    } catch (_) {}
     if (cache && cache.list) return cache.list; // stale is better than nothing
     throw e;
   }
@@ -191,15 +219,16 @@ async function epgDay(id, ymd) {
   const key = 'epg-' + String(id).replace(/[^\w-]/g, '') + '-' + String(ymd).replace(/[^\d-]/g, '') + '.json';
   const cache = readJson(key, null);
   if (cache && Date.now() - cache.t < 3 * 3600e3) return cache.list;
-  const d = await getJson(`https://svc.yes.co.il/api/content/broadcast-schedule/channels/${encodeURIComponent(id)}?date=${encodeURIComponent(ymd)}&ignorePastItems=false`);
-  const toMs = v => { if (v == null) return NaN; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; return Date.parse(v); };
-  const list = (d.items || d.programs || []).map(p => ({
-    title: String(pick(p, 'title', 'name') || '').trim(),
-    desc: String(pick(p, 'description', 'shortDescription', 'synopsis') || '').trim(),
-    start: toMs(pick(p, 'starts', 'start', 'startTime')),
-    end: toMs(pick(p, 'ends', 'end', 'endTime')),
-    img: pick(p, 'imageUrl', 'image') || ''
-  })).filter(p => p.title && isFinite(p.start) && isFinite(p.end) && p.end > p.start).sort((a, b) => a.start - b.start);
+  let list = null;
+  const sources = String(id).startsWith('ftv:')
+    ? [() => ghDay(id, ymd), () => ftvDay(String(id).slice(4), ymd)]
+    : [() => yesDay(id, ymd), () => ghDay(id, ymd)];
+  let lastErr = null;
+  for (const src of sources) {
+    try { const l = await src(); if (l && l.length) { list = l; break; } } catch (e) { lastErr = e; }
+  }
+  if (!list) { if (cache && cache.list) return cache.list; if (lastErr) throw lastErr; list = []; }
+  list = list.filter(p => p.title && isFinite(p.start) && isFinite(p.end) && p.end > p.start).sort((a, b) => a.start - b.start);
   writeJson(key, { t: Date.now(), list });
   // tidy old guide files
   try {
@@ -210,6 +239,17 @@ async function epgDay(id, ymd) {
     }
   } catch (_) {}
   return list;
+}
+async function yesDay(id, ymd) {
+  const d = await getJson(`https://svc.yes.co.il/api/content/broadcast-schedule/channels/${encodeURIComponent(id)}?date=${encodeURIComponent(ymd)}&ignorePastItems=false`);
+  const toMs = v => { if (v == null) return NaN; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; return Date.parse(v); };
+  return (d.items || d.programs || []).map(p => ({
+    title: String(pick(p, 'title', 'name') || '').trim(),
+    desc: String(pick(p, 'description', 'shortDescription', 'synopsis') || '').trim(),
+    start: toMs(pick(p, 'starts', 'start', 'startTime')),
+    end: toMs(pick(p, 'ends', 'end', 'endTime')),
+    img: pick(p, 'imageUrl', 'image') || ''
+  }));
 }
 
 /* ---------- Android TV remote ---------- */

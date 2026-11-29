@@ -30,7 +30,8 @@ contextBridge.exposeInMainWorld('recut', {
   },
   epg: {
     channels: () => ipcRenderer.invoke('epg:channels'),
-    day: (id, ymd) => ipcRenderer.invoke('epg:day', id, ymd)
+    day: (id, ymd) => ipcRenderer.invoke('epg:day', id, ymd),
+    source: () => ipcRenderer.invoke('epg:source')
   },
   tv: {
     discover: () => ipcRenderer.invoke('tv:discover'),
