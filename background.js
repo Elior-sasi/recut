@@ -115,6 +115,14 @@ function setup(getWin, iconDir) {
   ipcMain.handle('ai:step', (_e, img, goal, history) => aiStep(img, goal, history));
   ipcMain.handle('tv:discover', () => tvDiscover());
 
+  /* ---------- the phone remote (web app on the home network) ---------- */
+  const tvStat = () => { const l = tvList(); return l.length ? { list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; };
+  require('./remote').create({
+    getWin, appDir: path.join(__dirname, 'app'), iconFile: path.join(iconDir, 'normal.png'),
+    dataFile, readJson, writeJson, ipcMain,
+    tv: { status: tvStat, tune: tvTune, keys: tvKeys }, epg: { channels: epgChannels, day: epgDay }
+  });
+
   return { hookWindow, show, startHidden: process.argv.includes('--hidden') || process.argv.includes('--wake') };
 }
 
@@ -332,7 +340,8 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
 
 // one remote key (OK on a "next episode" screen, PLAY at the start of a series)
 const KEYS = { ok: 'KEYCODE_DPAD_CENTER', play: 'KEYCODE_MEDIA_PLAY', pause: 'KEYCODE_MEDIA_PAUSE', back: 'KEYCODE_BACK',
-  up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', home: 'KEYCODE_HOME', playpause: 'KEYCODE_MEDIA_PLAY_PAUSE' };
+  up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', home: 'KEYCODE_HOME', playpause: 'KEYCODE_MEDIA_PLAY_PAUSE',
+  volup: 'KEYCODE_VOLUME_UP', voldown: 'KEYCODE_VOLUME_DOWN', mute: 'KEYCODE_VOLUME_MUTE', chup: 'KEYCODE_CHANNEL_UP', chdown: 'KEYCODE_CHANNEL_DOWN', guide: 'KEYCODE_GUIDE', power: 'KEYCODE_POWER' };
 function tvKey(name, host) { return tvKeys([name], host); }
 function tvKeys(names, host) {
   return withRemote(async r => {

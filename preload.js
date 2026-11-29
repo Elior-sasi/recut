@@ -54,6 +54,16 @@ contextBridge.exposeInMainWorld('recut', {
     uninstallLocal: () => ipcRenderer.invoke('ai:uninstallLocal'),
     onProgress: cb => ipcRenderer.on('ai:progress', (_e, p) => cb(p))
   },
+  remote: {
+    config: on => ipcRenderer.invoke('remote:config', on),
+    newToken: () => ipcRenderer.invoke('remote:newToken'),
+    state: s => ipcRenderer.invoke('remote:state', s),
+    frame: jpg => ipcRenderer.invoke('remote:frame', jpg),
+    reply: (id, res) => ipcRenderer.invoke('remote:reply', id, res),
+    push: (topic, title, body) => ipcRenderer.invoke('remote:push', topic, title, body),
+    onCmd: cb => ipcRenderer.on('remote:cmd', (_e, id, cmd, args) => cb(id, cmd, args)),
+    onWantFrame: cb => ipcRenderer.on('remote:wantFrame', (_e, on) => cb(on))
+  },
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   openExternal: url => ipcRenderer.invoke('app:openExternal', url),

@@ -39,6 +39,8 @@ jobs:
         run: npx electron test/vod.js
       - name: Self test (screen text + episode borders from the opening song)
         run: npx electron test/theme.js
+      - name: Self test (phone remote on the home network)
+        run: npx electron test/remote.js
       - name: Prepare the release (one draft up front, so parallel uploads land in it)
         shell: pwsh
         env:

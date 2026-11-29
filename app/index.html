@@ -338,6 +338,41 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
       <div class="tvnote" id="aiStat" role="status"></div>
     </div>
     <div class="tvbox">
+      <h4>📱 שלט מהנייד</h4>
+      <label class="tvchk"><input type="checkbox" id="sRemote"> להפעיל את השלט מהנייד (עובד כשהנייד מחובר ל-Wi-Fi של הבית)</label>
+      <div id="rmBox" hidden>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;margin-top:8px">
+          <img id="rmQr" alt="קוד QR לפתיחת השלט בנייד" width="200" height="200" style="background:#fff;border-radius:8px;padding:6px">
+          <ol class="tvnote" style="margin:0;padding-inline-start:20px;max-width:420px">
+            <li>סרוק את הקוד עם המצלמה של הנייד.</li>
+            <li>באייפון: כפתור השיתוף ← "הוסף למסך הבית". באנדרואיד: התפריט ⋮ ← "הוספה למסך הבית".</li>
+            <li>מעכשיו Recut מופיע כאפליקציה במסך הבית.</li>
+            <li>בפעם הראשונה Windows שואל על חומת האש - אשר "רשתות פרטיות".</li>
+          </ol>
+        </div>
+        <div class="tvnote" dir="ltr" id="rmUrl" style="word-break:break-all"></div>
+        <button class="btn" id="rmNew">צור קוד חדש (מנתק טלפונים שכבר מחוברים)</button>
+      </div>
+      <div class="tvnote" id="rmStat" role="status" aria-live="polite"></div>
+    </div>
+    <div class="tvbox">
+      <h4>🔔 התראות לנייד</h4>
+      <label class="tvchk"><input type="checkbox" id="sNtfy"> לשלוח לנייד התראה כשהקלטה מתחילה, מסתיימת או נכשלת</label>
+      <div id="ntfyBox" hidden>
+        <ol class="tvnote" style="margin:6px 0;padding-inline-start:20px">
+          <li>התקן בנייד את האפליקציה החינמית ntfy (<a href="#" id="ntfyIos">אייפון</a> · <a href="#" id="ntfyAnd">אנדרואיד</a>).</li>
+          <li>באפליקציה: ＋ ← בשדה Topic הקלד את השם הזה בדיוק:</li>
+        </ol>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <code id="ntfyTopic" dir="ltr" style="font-size:18px;background:#111;border:1px solid var(--line);border-radius:6px;padding:6px 10px;user-select:all"></code>
+          <button class="btn" id="ntfyCopy">העתק</button>
+          <button class="btn" id="ntfyTest">שלח התראת בדיקה</button>
+        </div>
+        <p class="tvnote">השם הוא הסיסמה של הערוץ - מי שיודע אותו רואה את ההתראות, לכן הוא אקראי. ההתראות עוברות דרך השרת של ntfy ומכילות רק את שם התוכנית.</p>
+      </div>
+      <div class="tvnote" id="ntfyStat" role="status" aria-live="polite"></div>
+    </div>
+    <div class="tvbox">
       <h4>ריצה ברקע</h4>
       <label class="tvchk"><input type="checkbox" id="sTray"> סגירת החלון משאירה את Recut ליד השעון (ההקלטות המתוזמנות ממשיכות)</label>
       <label class="tvchk"><input type="checkbox" id="sLogin"> להפעיל את Recut עם Windows</label>
@@ -1364,7 +1399,8 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   const ctl = {
     label: `${label} ${myNum}`, kind: meta.kind || 'screen', deviceId: meta.deviceId || '', deviceLabel: meta.deviceLabel || '',
     card, recording, start: o => startRec(o), stop: () => { if (recording()) mr.stop(); },
-    hasSignal: () => gotFrame
+    hasSignal: () => gotFrame,
+    info: () => ({ name: (recOpts && recOpts.name) || '', stopAfter: (recOpts && recOpts.stopAfter) || 0 })
   };
   sources.push(ctl);
 
@@ -1437,6 +1473,7 @@ async function checkDisk(s2, bps, secs, label) {
   let p = '';
   try { p = window.recut.pathOf(await s2.fh.getFile()); } catch (_) {}
   if (!p) return;
+  window.__recutDiskPath = p;
   const need = bps / 8 * secs * 1.1;
   const look = async first => {
     const free = await window.recut.bg.diskFree(p);
@@ -2584,7 +2621,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '' };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -2599,7 +2636,7 @@ if (NATIVE_APP) (() => {
   };
   const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const notify = (t, b) => { try { R.bg.notify(t, b); } catch (_) {} };
+  const notify = (t, b) => { try { R.bg.notify(t, b); } catch (_) {} try { if (cfg.ntfy && cfg.ntfyTopic && R.remote) R.remote.push(cfg.ntfyTopic, t.replace(/^Recut - /, ''), b); } catch (_) {} };
 
   $('tvBtn').style.display = '';
   const save = () => { LS.set('recutSched', store); afterChange(); };
@@ -3624,7 +3661,7 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -3633,11 +3670,96 @@ if (NATIVE_APP) (() => {
       const e = $(id);
       cfg[k] = e.type === 'checkbox' ? e.checked : Math.max(0, Math.min(+e.max || 60, +e.value || 0));
       LS.set('recutBg', cfg); applyCfg(); afterChange();
+      if (k === 'remote' || k === 'ntfy') applyRemote();
     };
+  }
+
+  /* ---------- phone remote + phone notifications ---------- */
+  if (!cfg.ntfyTopic) { const a = new Uint8Array(9); crypto.getRandomValues(a); cfg.ntfyTopic = 'recut-' + [...a].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join(''); LS.set('recutBg', cfg); }
+  async function applyRemote() {
+    $('ntfyBox').hidden = !cfg.ntfy; $('ntfyTopic').textContent = cfg.ntfyTopic;
+    if (!R.remote) return;
+    const inf = await R.remote.config(!!cfg.remote);
+    $('rmBox').hidden = !(cfg.remote && inf.on);
+    if (inf.qr) $('rmQr').src = inf.qr;
+    $('rmUrl').textContent = cfg.remote && inf.on ? inf.url : '';
+    $('rmStat').textContent = !cfg.remote ? '' : inf.err ? '⚠️ ' + inf.err : !inf.ips.length ? '⚠️ המחשב לא מחובר לרשת ביתית - השלט יעבוד כשיתחבר.' : '';
+  }
+  $('rmNew').onclick = async () => { if (!confirm('ליצור קוד חדש? טלפונים שכבר מחוברים יצטרכו לסרוק שוב.')) return; await R.remote.newToken(); applyRemote(); };
+  $('ntfyCopy').onclick = () => { try { navigator.clipboard.writeText(cfg.ntfyTopic); $('ntfyStat').textContent = 'הועתק'; } catch (_) {} };
+  $('ntfyTest').onclick = async () => { $('ntfyStat').textContent = 'שולח…'; const ok = R.remote && await R.remote.push(cfg.ntfyTopic, 'בדיקה מ-Recut', 'אם ההתראה הזאת הגיעה - הכל מוכן.'); $('ntfyStat').textContent = ok ? '✓ נשלחה. אם לא הגיעה, בדוק שהשם באפליקציה זהה.' : '⚠️ השליחה נכשלה - בדוק חיבור לאינטרנט.'; };
+  $('ntfyIos').onclick = e => { e.preventDefault(); R.openExternal && R.openExternal('https://apps.apple.com/app/ntfy/id1625396347'); };
+  $('ntfyAnd').onclick = e => { e.preventDefault(); R.openExternal && R.openExternal('https://play.google.com/store/apps/details?id=io.heckel.ntfy'); };
+
+  // what the phone sees
+  const recSeen = new Map();
+  function remoteState() {
+    const now = Date.now();
+    const recs = sources.filter(x => x.recording());
+    for (const k of [...recSeen.keys()]) if (!recs.includes(k)) recSeen.delete(k);
+    const rec = recs.map(x => {
+      if (!recSeen.has(x)) recSeen.set(x, now);
+      const inf = x.info ? x.info() : {};
+      const it = store.items.find(i => i.status === 'recording' && i.cardLabel && i.cardLabel === x.deviceLabel);
+      const since = recSeen.get(x);
+      return { label: x.label, name: it ? it.title : (inf.name || 'הקלטה ידנית · ' + x.label), since, kind: it ? (it.type || 'tv') : 'manual',
+        until: it && it.type !== 'catchup' && it.type !== 'vod' ? it.end + cfg.padA * 60e3 : inf.stopAfter ? since + inf.stopAfter * 1000 : null };
+    });
+    const live = ['pending', 'starting', 'recording'];
+    const slim = i => ({ id: i.id, title: i.title, type: i.type || 'tv', ch: i.ch, chId: i.chId, start: i.start, end: i.end, air: i.air, airEnd: i.airEnd, status: i.status, note: i.note || '', rule: !!i.ruleId });
+    return {
+      ok: true, rec,
+      items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
+      recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
+      rules: store.rules.map(r => ({ chId: r.chId, title: r.title })),
+      ai: ready.ai, vod: vod ? vod.name : '', hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
+    };
+  }
+  const previewSrc = () => sources.find(x => x.recording() && x.kind === 'hdmi') || sources.find(x => x.recording()) || sources.find(x => x.kind === 'hdmi' && x.hasSignal && x.hasSignal());
+  if (R.remote) {
+    setInterval(() => { if (cfg.remote) R.remote.state(remoteState()); }, 2500);
+    let frameIv = null;
+    R.remote.onWantFrame(on => {
+      clearInterval(frameIv); frameIv = null;
+      if (!on) return;
+      const shoot = () => { const s0 = previewSrc(); const v = s0 && s0.card.querySelector('video'); if (v && v.videoWidth) { try { R.remote.frame(grab(v, 480, 0.6)); } catch (_) {} } };
+      shoot(); frameIv = setInterval(shoot, 1500);
+    });
+    R.remote.onCmd(async (id, c, a) => {
+      let res = { ok: true };
+      try {
+        if (c === 'stop') {
+          const list = sources.filter(x => x.recording() && (!a.label || x.label === a.label));
+          if (vod && list.some(x => x === vod.ctl)) { vod.stopped = true; vod.userStop = true; }
+          list.forEach(x => x.stop()); res.msg = list.length ? 'ההקלטה נעצרה' : 'לא היה מה לעצור';
+        } else if (c === 'recNow') {
+          let ctl = sources.find(x => x.kind === 'hdmi' && !x.recording());
+          if (!ctl) ctl = await freeCard();
+          await ctl.start({ name: uniqueName('הקלטה מהנייד') }); res.msg = 'מקליט';
+        } else if (c === 'cancel') {
+          const it = store.items.find(i => i.id === a.id);
+          if (!it || it.status !== 'pending') res = { ok: false, err: 'כבר לא ממתין' };
+          else { store.items = store.items.filter(i => i !== it); save(); res.msg = 'בוטל'; }
+        } else if (c === 'record') {
+          const ch = a.ch || {}, p = a.p || {};
+          if (store.items.some(i => i.chId === ch.id && Math.abs(i.start - p.start) < 60e3 && i.type !== 'catchup' && ['pending', 'starting', 'recording'].includes(i.status))) res.msg = 'כבר מתוזמן';
+          else { addItem({ id: String(ch.id), name: String(ch.name || ''), num: ch.num }, { title: String(p.title || ''), start: +p.start, end: +p.end }); res.msg = '✓ תוזמן: ' + p.title + ' ' + hhmm(+p.start); }
+        } else if (c === 'series') {
+          const ch = a.ch || {}; const had = store.rules.some(r => r.chId === ch.id && r.title === a.title);
+          toggleRule({ id: String(ch.id), name: String(ch.name || '') }, String(a.title || '')); res.msg = had ? 'הסדרה הוסרה' : '🔁 כל הפרקים של ' + a.title + ' יוקלטו';
+        } else if (c === 'catch') {
+          const ch = a.ch || {}, p = a.p || {};
+          const n = queueCatch([{ c: { id: String(ch.id), name: String(ch.name || ''), num: ch.num }, p: { title: String(p.title || ''), start: +p.start, end: +p.end } }]);
+          res.msg = n ? '↺ בתור לקאצ\'אפ' + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ול-AI)') : 'כבר בתור';
+        } else res = { ok: false, err: 'פקודה לא מוכרת' };
+      } catch (e) { res = { ok: false, err: e.message || String(e) }; }
+      R.remote.reply(id, res);
+    });
   }
 
   applyCfg();
   afterChange();
+  applyRemote();
   tick();
 })();
 </script>

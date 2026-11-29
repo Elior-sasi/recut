@@ -22,6 +22,7 @@
       "preload.js",
       "background.js",
       "localai.js",
+      "remote.js",
       "app/**",
       "build/icons/**"
     ],
@@ -78,6 +79,7 @@
     "androidtv-remote": "^1.0.10",
     "bonjour-service": "^1.4.4",
     "electron-updater": "^6.8.11",
+    "qrcode": "^1.5.4",
     "tesseract.js": "^7.0.0"
   },
   "repository": {

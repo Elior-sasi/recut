@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141414">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Recut">
+<meta name="referrer" content="no-referrer">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon.png">
+<title>Recut</title>
+<style>
+:root{--bg:#121212;--card:#1e1e1e;--line:#3a3a3a;--txt:#f2f2f2;--dim:#b9b9b9;--red:#ff6b63;--redbg:#3a1715;--redbtn:#d9352c;--green:#7fd99a;--blue:#8fb8ff;--focus:#ffd24d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{font:-apple-system-body;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--txt);line-height:1.45;padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 92px)}
+h1{font-size:1.35rem;margin:0;font-weight:700}
+h2{font-size:1.05rem;margin:0 0 10px;font-weight:600}
+button,select,input{font:inherit;color:inherit}
+button{min-height:52px;border-radius:14px;border:1px solid var(--line);background:#2a2a2a;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.big{width:100%;min-height:60px;font-size:1.1rem;font-weight:700}
+.stop{background:var(--redbtn);border-color:#ff8a82;color:#fff}
+.go{background:#2f6fd6;border-color:#8fb8ff;color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+.rec{border-color:#9b3a33;background:var(--redbg)}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
+.conn{font-size:.85rem;color:var(--dim)}
+.conn.bad{color:var(--red)}
+.recl{color:var(--red);font-weight:700;font-size:.9rem}
+.row{display:flex;gap:12px;align-items:center}
+.thumb{flex:0 0 auto;width:112px;aspect-ratio:16/9;border-radius:10px;background:#2d3b4a;overflow:hidden;padding:0;min-height:0;border:1px solid var(--line)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb.open{width:100%}
+.row.wide{flex-direction:column;align-items:stretch}
+.t{font-weight:700;font-size:1.05rem}
+.s{color:var(--dim);font-size:.9rem}
+.clock{font-variant-numeric:tabular-nums;font-size:1.6rem;font-weight:700;letter-spacing:.5px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 10px}
+.tile .s{font-size:.8rem}
+.tile b{display:block;font-size:1rem;margin-top:2px}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #2c2c2c}
+ul.list li:first-child{border-top:0}
+ul.list li > div{flex:1;min-width:0}
+ul.list button{min-height:48px;padding:0 14px;font-size:.95rem}
+.tag{display:inline-block;font-size:.78rem;border:1px solid var(--line);border-radius:8px;padding:1px 7px;margin-inline-start:6px;color:var(--dim)}
+.tag.rd{color:var(--red);border-color:#9b3a33}.tag.gr{color:var(--green);border-color:#2f7a45}
+nav{position:fixed;bottom:0;inset-inline:0;background:#181818;border-top:1px solid var(--line);display:flex;padding:6px 8px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;border:0;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--dim);font-size:.85rem}
+nav button[aria-current="page"]{color:#fff;font-weight:700}
+nav .ic{font-size:1.4rem;line-height:1}
+nav button[aria-current="page"] .ic{color:var(--red)}
+.sel{display:flex;gap:8px;margin-bottom:10px}
+.sel select{flex:1;min-height:52px;border-radius:14px;background:#2a2a2a;border:1px solid var(--line);padding:0 10px}
+.prog{display:flex;gap:10px;align-items:center;padding:12px;border-radius:14px;background:var(--card);border:1px solid var(--line);margin-bottom:8px}
+.prog.now{border-color:#2f7a45}
+.prog .tm{font-variant-numeric:tabular-nums;color:var(--dim);font-size:.9rem;min-width:3.4em}
+.prog > div{flex:1;min-width:0}
+.prog .acts{flex:0 0 auto;display:flex;flex-direction:column;gap:6px}
+.prog .acts button{min-height:46px;font-size:.9rem;padding:0 12px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:360px;margin:0 auto 14px}
+.pad button{min-height:68px;font-size:1.4rem}
+.pad .ok{background:#2f6fd6;border-color:#8fb8ff;color:#fff;font-weight:700;font-size:1.2rem;border-radius:50%;aspect-ratio:1;min-height:0}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:360px;margin:0 auto 14px}
+.keys button{min-height:58px;font-size:1rem}
+.num{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:360px;margin:0 auto}
+.num button{min-height:56px;font-size:1.3rem;font-variant-numeric:tabular-nums}
+.numout{text-align:center;font-size:1.6rem;min-height:2.2rem;font-variant-numeric:tabular-nums;letter-spacing:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#toast{position:fixed;inset-inline:14px;bottom:calc(env(safe-area-inset-bottom) + 84px);background:#2b2b2b;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:.95rem;display:none}
+#toast.on{display:block}
+.empty{color:var(--dim);padding:6px 0}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}button:active{transform:none}}
+@media (prefers-contrast: more){:root{--line:#8a8a8a;--dim:#e0e0e0}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Recut</h1>
+  <span class="conn" id="conn" role="status">מתחבר…</span>
+</header>
+
+<main>
+<section id="pHome" aria-labelledby="hHome">
+  <h2 id="hHome" class="sr">בית</h2>
+  <div id="recBox"></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card"><h2>הבא בתור</h2><ul class="list" id="upList"></ul></div>
+  <div class="card" id="recentCard" hidden><h2>לאחרונה</h2><ul class="list" id="recentList"></ul></div>
+</section>
+
+<section id="pGuide" aria-labelledby="hGuide" hidden>
+  <h2 id="hGuide">לוח שידורים</h2>
+  <div class="sel">
+    <label class="sr" for="gCh">ערוץ</label><select id="gCh"></select>
+    <label class="sr" for="gDay">יום</label><select id="gDay"></select>
+  </div>
+  <div id="gList"></div>
+</section>
+
+<section id="pRemote" aria-labelledby="hRemote" hidden>
+  <h2 id="hRemote">שלט לסטרימר</h2>
+  <div class="sel" id="tvSelRow" hidden><label class="sr" for="tvSel">סטרימר</label><select id="tvSel"></select></div>
+  <p class="s" id="tvNone" hidden>אין סטרימר מחובר. מחברים אותו ב-Recut במחשב: 📺 ← לשונית "סטרימר".</p>
+  <div class="keys">
+    <button data-k="power" aria-label="הפעלה או כיבוי">⏻</button>
+    <button data-k="home" aria-label="מסך הבית">⌂ בית</button>
+    <button data-k="back" aria-label="חזור">↩ חזור</button>
+  </div>
+  <div class="pad" role="group" aria-label="חצים">
+    <span></span><button data-k="up" aria-label="למעלה">▲</button><span></span>
+    <button data-k="right" aria-label="ימינה">▶</button>
+    <button data-k="ok" class="ok" aria-label="אישור">OK</button>
+    <button data-k="left" aria-label="שמאלה">◀</button>
+    <span></span><button data-k="down" aria-label="למטה">▼</button><span></span>
+  </div>
+  <div class="keys">
+    <button data-k="volup" aria-label="הגבר קול">🔊 +</button>
+    <button data-k="playpause" aria-label="נגן או השהה">⏯</button>
+    <button data-k="chup" aria-label="ערוץ הבא">ערוץ +</button>
+    <button data-k="voldown" aria-label="הנמך קול">🔉 −</button>
+    <button data-k="mute" aria-label="השתק">🔇</button>
+    <button data-k="chdown" aria-label="ערוץ קודם">ערוץ −</button>
+  </div>
+  <div class="card">
+    <h2>מעבר לערוץ</h2>
+    <div class="numout" id="numOut" aria-live="polite"></div>
+    <div class="num" id="numPad" role="group" aria-label="מספרים"></div>
+  </div>
+</section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<nav aria-label="ניווט">
+  <button id="nHome" aria-current="page"><span class="ic" aria-hidden="true">●</span>בית</button>
+  <button id="nGuide"><span class="ic" aria-hidden="true">▦</span>לוח שידורים</button>
+  <button id="nRemote"><span class="ic" aria-hidden="true">✛</span>שלט</button>
+</nav>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const pad2 = n => String(n).padStart(2, '0');
+const hhmm = t => { const d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+const dayLabel = t => { const d = new Date(t), n = new Date(); const k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+  return k === 0 ? 'היום' : k === 1 ? 'מחר' : k === -1 ? 'אתמול' : ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1); };
+const hms = s => { s = Math.max(0, Math.round(s)); return pad2(Math.floor(s / 3600)) + ':' + pad2(Math.floor(s % 3600 / 60)) + ':' + pad2(s % 60); };
+const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+
+// the secret comes in the address from the QR code; keep it (home-screen apps have their own storage)
+let token = '';
+try { const m = /[#&]t=([\w-]+)/.exec(location.hash); if (m) { token = m[1]; localStorage.setItem('recutToken', token); } else token = localStorage.getItem('recutToken') || ''; } catch (_) {}
+{ const l = document.createElement('link'); l.rel = 'manifest'; l.href = '/manifest.webmanifest?t=' + encodeURIComponent(token); document.head.appendChild(l); }
+
+const api = async (path, opts = {}) => {
+  const r = await fetch('/api/' + path, Object.assign({ cache: 'no-store' }, opts, { headers: Object.assign({ 'x-recut-token': token, 'Content-Type': 'application/json' }, opts.headers || {}) }));
+  if (r.status === 401) throw Object.assign(new Error('קוד השלט לא תקף - סרוק שוב את קוד ה-QR ב-Recut'), { auth: true });
+  return r;
+};
+const post = async (path, body) => (await api(path, { method: 'POST', body: JSON.stringify(body) })).json();
+let toastT = 0;
+const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3500); };
+const cmd = async (c, args) => { try { const r = await post('cmd', { cmd: c, args }); toast(r.ok ? (r.msg || 'בוצע') : ('⚠️ ' + (r.err || 'לא הצליח'))); refresh(); return r; } catch (e) { toast('⚠️ ' + e.message); } };
+
+/* ---------- tabs ---------- */
+const PAGES = { Home: 'pHome', Guide: 'pGuide', Remote: 'pRemote' };
+let page = 'Home';
+function show(name) {
+  page = name;
+  for (const [n, id] of Object.entries(PAGES)) { $(id).hidden = n !== name; const b = $('n' + n); if (n === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  if (name === 'Guide') loadGuide();
+  window.scrollTo(0, 0);
+}
+Object.keys(PAGES).forEach(n => { $('n' + n).onclick = () => show(n); });
+
+/* ---------- home ---------- */
+let S = null, bigThumb = false, frameUrl = '';
+async function refresh() {
+  try {
+    const r = await api('state'); S = await r.json();
+    $('conn').textContent = S.ok ? 'מחובר' : 'Recut לא פתוח'; $('conn').className = 'conn' + (S.ok ? '' : ' bad');
+  } catch (e) {
+    $('conn').textContent = e.auth ? 'צריך לסרוק שוב' : 'אין חיבור למחשב'; $('conn').className = 'conn bad';
+    if (e.auth) toast('⚠️ ' + e.message);
+    return;
+  }
+  renderHome();
+}
+function renderHome() {
+  const box = $('recBox'); box.innerHTML = '';
+  const recs = S.rec || [];
+  const thumb = label => {
+    const b = el('button', 'thumb' + (bigThumb ? ' open' : '')); b.setAttribute('aria-label', bigThumb ? 'הקטן את התמונה' : 'הגדל את התמונה החיה');
+    const img = el('img'); img.alt = 'תמונה חיה מ-' + label; img.className = 'live'; if (frameUrl) img.src = frameUrl; b.appendChild(img);
+    b.onclick = () => { bigThumb = !bigThumb; renderHome(); };
+    return b;
+  };
+  for (const r of recs) {
+    const c = el('div', 'card rec');
+    c.appendChild(el('div', 'recl', '● מקליט עכשיו'));
+    const row = el('div', 'row' + (bigThumb ? ' wide' : ''));
+    row.appendChild(thumb(r.name));
+    const info = el('div');
+    info.appendChild(el('div', 't', r.name));
+    const clk = el('div', 'clock', hms((Date.now() - r.since) / 1000)); clk.dataset.since = r.since; clk.setAttribute('aria-label', 'זמן הקלטה'); info.appendChild(clk);
+    if (r.until) info.appendChild(el('div', 's', 'עד ' + hhmm(r.until)));
+    if (r.kind === 'catchup') info.appendChild(el('div', 's', '↺ מהקאצ\'אפ'));
+    row.appendChild(info); c.appendChild(row);
+    const st = el('button', 'big stop', '■ עצור הקלטה'); st.style.marginTop = '12px'; st.setAttribute('aria-label', 'עצור את ההקלטה של ' + r.name);
+    st.onclick = () => { if (confirm('לעצור את ההקלטה של "' + r.name + '"?')) cmd('stop', { label: r.label }); };
+    c.appendChild(st); box.appendChild(c);
+  }
+  if (!recs.length) {
+    const c = el('div', 'card');
+    c.appendChild(el('div', 't', 'לא מקליט כרגע'));
+    if (S.vod) c.appendChild(el('div', 's', 'סדרה מ-VOD: ' + S.vod));
+    if (S.hasPreview) { const row = el('div', 'row' + (bigThumb ? ' wide' : '')); row.style.marginTop = '10px'; row.appendChild(thumb('ה-HDMI')); row.appendChild(el('div', 's', 'מה שעל המסך עכשיו')); c.appendChild(row); }
+    const go = el('button', 'big go', '⏺ הקלט עכשיו'); go.style.marginTop = '12px'; go.setAttribute('aria-label', 'התחל להקליט עכשיו מכרטיס הלכידה');
+    go.onclick = () => cmd('recNow');
+    c.appendChild(go); box.appendChild(c);
+  }
+  // tiles
+  const tiles = $('tiles'); tiles.innerHTML = '';
+  const gb = b => b == null ? '—' : (b / 1e9 >= 100 ? Math.round(b / 1e9) : (b / 1e9).toFixed(1)) + 'GB';
+  const tile = (lbl, val, ok) => { const t = el('div', 'tile'); t.appendChild(el('div', 's', lbl)); const v = el('b', '', val); if (ok === false) v.style.color = 'var(--red)'; t.appendChild(v); tiles.appendChild(t); };
+  tile('דיסק פנוי', gb(S.disk && S.disk.free), !(S.disk && S.disk.free < 10e9));
+  tile('סטרימר', S.tvList && S.tvList.length ? 'מחובר' : 'לא מחובר', !!(S.tvList && S.tvList.length));
+  tile('ניווט AI', S.ai ? 'מוכן' : 'לא מוגדר', !!S.ai);
+  // upcoming
+  const up = $('upList'); up.innerHTML = '';
+  const items = (S.items || []).filter(i => i.status !== 'recording');
+  if (!items.length) up.appendChild(el('li', 'empty', 'אין הקלטות מתוזמנות. אפשר לתזמן מ"לוח שידורים".'));
+  for (const it of items.slice(0, 8)) {
+    const li = el('li'); const d = el('div');
+    const t = el('div', 't', it.title);
+    if (it.type === 'catchup') t.appendChild(el('span', 'tag', '↺ קאצ\'אפ'));
+    else if (it.type === 'vod') t.appendChild(el('span', 'tag', 'VOD'));
+    else if (it.rule) t.appendChild(el('span', 'tag', '🔁 סדרה'));
+    d.appendChild(t);
+    d.appendChild(el('div', 's', it.type === 'catchup' ? 'שודר ' + dayLabel(it.air) + ' ' + hhmm(it.air) + (it.note ? ' · ' + it.note : '') : dayLabel(it.start) + ' ' + hhmm(it.start) + (it.ch ? ' · ' + it.ch : '')));
+    li.appendChild(d);
+    if (it.status === 'pending') {
+      const b = el('button', '', 'בטל'); b.setAttribute('aria-label', 'בטל את ' + it.title);
+      b.onclick = () => { if (confirm('לבטל את "' + it.title + '"?')) cmd('cancel', { id: it.id }); };
+      li.appendChild(b);
+    } else li.appendChild(el('span', 'tag rd', 'מתחיל…'));
+    up.appendChild(li);
+  }
+  // recent
+  const rl = $('recentList'); rl.innerHTML = '';
+  $('recentCard').hidden = !(S.recent && S.recent.length);
+  const ST = { done: ['gr', '✓ הוקלט'], failed: ['rd', '✕ נכשל'], missed: ['rd', '✕ פוספס'] };
+  for (const it of S.recent || []) {
+    const li = el('li'); const d = el('div');
+    const t = el('div', 't', it.title); const s2 = ST[it.status] || ['', it.status]; t.appendChild(el('span', 'tag ' + s2[0], s2[1])); d.appendChild(t);
+    if (it.note) d.appendChild(el('div', 's', it.note));
+    li.appendChild(d); rl.appendChild(li);
+  }
+}
+// clocks tick every second without a server round-trip
+setInterval(() => { document.querySelectorAll('.clock[data-since]').forEach(c => { c.textContent = hms((Date.now() - +c.dataset.since) / 1000); }); }, 1000);
+// live picture: fetched with the token (an <img src> can't send it)
+let frameBusy = false;
+async function loadFrame() {
+  if (frameBusy || document.hidden || page !== 'Home' || !S || !(S.rec && S.rec.length || S.hasPreview)) return;
+  frameBusy = true;
+  try {
+    const r = await api('frame');
+    if (r.status === 200) { const u = URL.createObjectURL(await r.blob()); if (frameUrl) URL.revokeObjectURL(frameUrl); frameUrl = u; document.querySelectorAll('img.live').forEach(i => { i.src = u; }); }
+  } catch (_) {} finally { frameBusy = false; }
+}
+
+/* ---------- guide ---------- */
+let channels = null;
+for (let k = -7; k < 7; k++) { const d = new Date(); d.setDate(d.getDate() + k); const o = el('option', '', dayLabel(d.getTime())); o.value = String(k); $('gDay').appendChild(o); }
+$('gDay').value = '0';
+async function loadGuide() {
+  const box = $('gList');
+  if (!channels) {
+    box.textContent = 'טוען ערוצים…';
+    try { channels = (await (await api('channels')).json()).list || []; } catch (e) { box.textContent = '⚠️ ' + e.message; return; }
+    const sel = $('gCh'); sel.innerHTML = '';
+    for (const c of channels) { const o = el('option', '', c.name + (c.num ? ' (' + c.num + ')' : '')); o.value = c.id; sel.appendChild(o); }
+    try { const last = localStorage.getItem('recutRemoteCh'); if (last && channels.some(c => c.id === last)) sel.value = last; } catch (_) {}
+  }
+  loadDay();
+}
+$('gCh').onchange = () => { try { localStorage.setItem('recutRemoteCh', $('gCh').value); } catch (_) {} loadDay(); };
+$('gDay').onchange = () => loadDay();
+let dayList = [];
+async function loadDay() {
+  const box = $('gList'); box.textContent = 'טוען…';
+  const d = new Date(); d.setDate(d.getDate() + +$('gDay').value);
+  try { dayList = (await (await api('day?id=' + encodeURIComponent($('gCh').value) + '&ymd=' + ymd(d))).json()).list || []; }
+  catch (e) { box.textContent = '⚠️ ' + e.message; return; }
+  renderGuide();
+}
+function renderGuide() {
+  const box = $('gList'); box.innerHTML = '';
+  const c = (channels || []).find(x => x.id === $('gCh').value); if (!c) return;
+  if (!dayList.length) { box.appendChild(el('p', 'empty', 'אין שידורים ללוח הזה.')); return; }
+  const now = Date.now(), items = (S && S.items) || [], rules = (S && S.rules) || [];
+  let nowRow = null;
+  for (const p of dayList) {
+    const row = el('div', 'prog' + (p.start <= now && p.end > now ? ' now' : ''));
+    row.appendChild(el('div', 'tm', hhmm(p.start)));
+    const mid = el('div'); const t = el('div', 't', p.title);
+    const sch = items.find(i => i.type !== 'catchup' && i.chId === c.id && Math.abs(i.start - p.start) < 60e3);
+    const cat = items.find(i => i.type === 'catchup' && i.chId === c.id && Math.abs(i.air - p.start) < 60e3);
+    const rule = rules.some(r => r.chId === c.id && r.title === p.title);
+    if (p.start <= now && p.end > now) t.appendChild(el('span', 'tag gr', 'עכשיו'));
+    if (sch) t.appendChild(el('span', 'tag rd', sch.status === 'recording' ? '● מקליט' : '✓ מתוזמן'));
+    if (cat) t.appendChild(el('span', 'tag', '↺ בתור'));
+    mid.appendChild(t);
+    if (p.desc) { const ds = el('div', 's', p.desc); ds.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden'; mid.appendChild(ds); }
+    row.appendChild(mid);
+    const acts = el('div', 'acts');
+    const ch = { id: c.id, name: c.name, num: c.num };
+    const P = { title: p.title, start: p.start, end: p.end };
+    if (p.end <= now) {
+      if (cat && cat.status === 'pending') { const b = el('button', '', 'בטל'); b.setAttribute('aria-label', 'בטל קאצ\'אפ של ' + p.title); b.onclick = () => cmd('cancel', { id: cat.id }).then(() => setTimeout(renderGuide, 500)); acts.appendChild(b); }
+      else if (!cat) { const b = el('button', 'go', '↺ קאצ\'אפ'); b.setAttribute('aria-label', 'הקלט מקאצ\'אפ את ' + p.title + ' משעה ' + hhmm(p.start)); b.onclick = () => cmd('catch', { ch, p: P }).then(() => setTimeout(renderGuide, 500)); acts.appendChild(b); }
+    } else {
+      if (sch && sch.status === 'pending') { const b = el('button', '', 'בטל'); b.setAttribute('aria-label', 'בטל הקלטה של ' + p.title); b.onclick = () => cmd('cancel', { id: sch.id }).then(() => setTimeout(renderGuide, 500)); acts.appendChild(b); }
+      else if (!sch) { const b = el('button', 'go', p.start <= now ? '⏺ מעכשיו' : '⏺ הקלט'); b.setAttribute('aria-label', 'הקלט את ' + p.title + ' בשעה ' + hhmm(p.start)); b.onclick = () => cmd('record', { ch, p: P }).then(() => setTimeout(renderGuide, 500)); acts.appendChild(b); }
+      const b2 = el('button', '', rule ? '🔁 סדרה ✓' : '🔁 סדרה'); b2.setAttribute('aria-pressed', String(rule));
+      b2.setAttribute('aria-label', rule ? 'הפסק להקליט את כל הסדרה ' + p.title : 'הקלט את כל הפרקים של ' + p.title);
+      b2.onclick = () => cmd('series', { ch, title: p.title }).then(() => setTimeout(renderGuide, 500)); acts.appendChild(b2);
+    }
+    row.appendChild(acts); box.appendChild(row);
+    if (p.start <= now && p.end > now) nowRow = row;
+  }
+  if (nowRow && +$('gDay').value === 0) nowRow.scrollIntoView({ block: 'center' });
+}
+
+/* ---------- streamer remote ---------- */
+const tvHost = () => $('tvSel').value || undefined;
+function syncTv() {
+  const list = (S && S.tvList) || [];
+  $('tvNone').hidden = !!list.length; $('tvSelRow').hidden = list.length < 2;
+  const sel = $('tvSel'), cur = sel.value;
+  if (sel.options.length !== list.length) { sel.innerHTML = ''; for (const t of list) { const o = el('option', '', t.name); o.value = t.host; sel.appendChild(o); } if (cur) sel.value = cur; }
+}
+const keyNames = { up: 'למעלה', down: 'למטה', left: 'שמאלה', right: 'ימינה', ok: 'אישור', back: 'חזור', home: 'בית', power: 'הפעלה', volup: 'קול +', voldown: 'קול −', mute: 'השתק', chup: 'ערוץ +', chdown: 'ערוץ −', playpause: 'נגן/השהה' };
+document.querySelectorAll('[data-k]').forEach(b => {
+  b.onclick = async () => {
+    try { const r = await post('key', { keys: [b.dataset.k], host: tvHost() }); if (!r.ok) toast('⚠️ ' + (r.err || 'הסטרימר לא ענה')); else $('toast').classList.remove('on'); }
+    catch (e) { toast('⚠️ ' + e.message); }
+  };
+});
+let num = '';
+const numPad = $('numPad');
+[1, 2, 3, 4, 5, 6, 7, 8, 9].forEach(n => { const b = el('button', '', String(n)); b.onclick = () => { if (num.length < 4) num += n; $('numOut').textContent = num; }; numPad.appendChild(b); });
+{ const del = el('button', '', '⌫'); del.setAttribute('aria-label', 'מחק ספרה'); del.onclick = () => { num = num.slice(0, -1); $('numOut').textContent = num; }; numPad.appendChild(del); }
+{ const z = el('button', '', '0'); z.onclick = () => { if (num.length < 4) num += '0'; $('numOut').textContent = num; }; numPad.appendChild(z); }
+{ const go = el('button', 'go', 'עבור'); go.setAttribute('aria-label', 'עבור לערוץ'); go.onclick = async () => {
+  if (!num) { toast('הקלד מספר ערוץ'); return; }
+  try { const r = await post('key', { number: num, host: tvHost() }); toast(r.ok ? 'עובר לערוץ ' + num : '⚠️ ' + (r.err || 'לא הצליח')); } catch (e) { toast('⚠️ ' + e.message); }
+  num = ''; $('numOut').textContent = '';
+}; numPad.appendChild(go); }
+
+/* ---------- polling: only while the app is on screen ---------- */
+const tickAll = async () => { if (document.hidden) return; await refresh(); syncTv(); };
+setInterval(tickAll, 3000);
+setInterval(loadFrame, 2000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickAll(); loadFrame(); } });
+if (!token) { $('conn').textContent = 'צריך לסרוק את קוד ה-QR'; $('conn').className = 'conn bad'; toast('פתח את Recut במחשב ← 📺 ← הגדרות ← "שלט מהנייד" וסרוק את הקוד.'); }
+else tickAll().then(loadFrame);
+</script>
+</body>
+</html>
