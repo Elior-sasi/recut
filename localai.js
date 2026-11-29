@@ -45,7 +45,9 @@ function create(baseDir, log = () => {}) {
     return new Promise((res, rej) => {
       fs.mkdirSync(dir, { recursive: true });
       // Windows 10+ ships bsdtar, which opens zip files
-      execFile(process.platform === 'win32' ? 'tar' : 'unzip', process.platform === 'win32' ? ['-xf', zip, '-C', dir] : ['-o', '-q', zip, '-d', dir],
+      // Windows 10+ ships bsdtar (opens .zip); elsewhere tar handles .tar.gz and unzip .zip
+      const useTar = process.platform === 'win32' || /\.tar\.gz$/.test(zip);
+      execFile(useTar ? 'tar' : 'unzip', useTar ? ['-xf', zip, '-C', dir] : ['-o', '-q', zip, '-d', dir],
         { windowsHide: true }, err => err ? rej(err) : res());
     });
   }
@@ -63,10 +65,14 @@ function create(baseDir, log = () => {}) {
   async function install(progress = () => {}) {
     fs.mkdirSync(baseDir, { recursive: true });
     // 1. the engine
-    const rel = await json('https://api.github.com/repos/ggml-org/llama.cpp/releases/latest');
-    const plat = process.platform === 'win32' ? [/bin-win-vulkan-x64\.zip$/, /bin-win-cpu-x64\.zip$/] : [/bin-ubuntu-vulkan-x64\.zip$/, /bin-ubuntu-x64\.zip$/];
-    const asset = plat.map(re => (rel.assets || []).find(a => re.test(a.name))).find(Boolean);
-    if (!asset) throw new Error('no llama.cpp build for this computer');
+    // newest release that already has a build for this computer (a fresh release can still be uploading)
+    const rels = await json('https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=8');
+    const plat = process.platform === 'win32'
+      ? [/bin-win-vulkan-x64\.zip$/i, /win.*vulkan.*x64.*\.zip$/i, /bin-win-cpu-x64\.zip$/i, /win.*cpu.*x64.*\.zip$/i]
+      : [/bin-ubuntu-vulkan-x64\.(zip|tar\.gz)$/i, /bin-ubuntu-x64\.(zip|tar\.gz)$/i];
+    let rel = null, asset = null;
+    for (const r of rels) { for (const re of plat) { asset = (r.assets || []).find(a => re.test(a.name)); if (asset) break; } if (asset) { rel = r; break; } }
+    if (!asset) throw new Error('no llama.cpp build for this computer (' + ((rels[0] && rels[0].assets) || []).map(a => a.name).slice(0, 12).join(', ') + ')');
     // 2. the model: pick the 4-bit weights + the vision part from the official Qwen repo
     const info = await json('https://huggingface.co/api/models/' + MODEL_REPO);
     const files = (info.siblings || []).map(s => s.rfilename);
@@ -74,7 +80,7 @@ function create(baseDir, log = () => {}) {
     const mmproj = files.find(f => /mmproj/i.test(f) && /Q8_0\.gguf$/i.test(f)) || files.find(f => /mmproj/i.test(f) && /F16\.gguf$/i.test(f));
     if (!model || !mmproj) throw new Error('model files not found');
     const jobs = [
-      { url: asset.browser_download_url, file: path.join(baseDir, 'engine.zip'), label: 'מנוע' },
+      { url: asset.browser_download_url, file: path.join(baseDir, /\.tar\.gz$/.test(asset.name) ? 'engine.tar.gz' : 'engine.zip'), label: 'מנוע' },
       { url: `https://huggingface.co/${MODEL_REPO}/resolve/main/${encodeURIComponent(mmproj)}`, file: path.join(modelDir, mmproj), label: 'ראייה' },
       { url: `https://huggingface.co/${MODEL_REPO}/resolve/main/${encodeURIComponent(model)}`, file: path.join(modelDir, model), label: 'מודל' }
     ];
