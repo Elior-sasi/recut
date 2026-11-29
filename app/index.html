@@ -3625,7 +3625,8 @@ if (NATIVE_APP) (() => {
         const num = $('tvTestNum').value || '1';
         $('tvStat').textContent = 'מחליף ל-' + num + ' ב-' + t.name + '…';
         const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host: t.host });
-        $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתצוגה של כרטיס הלכידה שהערוץ התחלף.' : '⚠️ ' + r.err;
+        $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.' : '⚠️ ' + r.err;
+        if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
       };
       const fb = el('button', 'btn'); fb.textContent = 'נתק';
       fb.setAttribute('aria-label', 'נתק את ' + t.name);
@@ -3672,7 +3673,8 @@ if (NATIVE_APP) (() => {
     if (!num) { $('tvStat').textContent = '⚠️ הקלד מספר ערוץ לבדיקה'; return; }
     $('tvStat').textContent = 'מחליף לערוץ ' + num + '…';
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
-    $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתצוגה של כרטיס הלכידה שהערוץ התחלף.' : '⚠️ ' + r.err;
+    $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.' : '⚠️ ' + r.err;
+        if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
   };
 
   /* AI: built-in (local) or a key */
