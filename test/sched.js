@@ -12,6 +12,8 @@ app.whenReady().then(() => setTimeout(async () => {
   win.webContents.on('console-message', e => { if (e.level === 'error') errs.push(e.message); });
   await wait(2500);
   const js = c => win.webContents.executeJavaScript(c, true);
+  await js(`localStorage.removeItem('recutSched'); location.reload()`).catch(() => {});
+  await wait(3000);
   const out = {};
   // guide renders
   await js(`document.getElementById('tvBtn').click()`);
@@ -24,13 +26,14 @@ app.whenReady().then(() => setTimeout(async () => {
   await wait(800);
   out.seriesItems = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.ruleId).length`);
   // catch-up: one past airing straight away, two more by marking them
+  const catch0 = await js(`(JSON.parse(localStorage.getItem('recutSched')||'{"items":[]}').items||[]).filter(i=>i.type==='catchup'&&i.status==='pending').length`);
   await js(`[...document.querySelectorAll('#tvList .prog.past')][0].querySelector('.pa .btn.primary').click()`);
   await wait(300);
   await js(`[...document.querySelectorAll('#tvList .prog.past')].slice(1,3).forEach(r=>{const c=r.querySelector('.catchk input'); c.checked=true; c.dispatchEvent(new Event('change'));})`);
   out.catchBar = await js(`!document.getElementById('tvCatchBar').hidden && document.getElementById('tvCatchN').textContent`);
   await js(`document.getElementById('tvCatchGo').click()`);
   await wait(300);
-  out.catchItems = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.type==='catchup'&&i.status==='pending').length`);
+  out.catchItems = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.type==='catchup'&&i.status==='pending').length - ${catch0}`);
   out.catchTags = await js(`[...document.querySelectorAll('#tvList .prog.past .tag')].filter(t=>t.textContent.includes('קאצ')).length`);
   await js(`document.getElementById('tabSched').click()`);
   await wait(500);

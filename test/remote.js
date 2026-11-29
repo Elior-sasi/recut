@@ -2,6 +2,9 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path'), http = require('http');
 process.env.RECUT_EPG_MOCK = '1';
+const os = require('os');
+const DRV = fs.mkdtempSync(path.join(os.tmpdir(), 'recut-drive-'));
+process.env.RECUT_DRIVE_MOCK = DRV;
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 require('../main.js');
@@ -21,6 +24,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const js = c => win.webContents.executeJavaScript(c, true);
   await js(`(async()=>{const d=(await navigator.mediaDevices.enumerateDevices()).find(x=>x.kind==='videoinput');
     localStorage.setItem('recutLastHdmi', JSON.stringify({devId:d.deviceId, devLabel:d.label, choice:'__none', w:640, h:480, fps:30}));})()`);
+  await js(`localStorage.removeItem('recutSched'); localStorage.removeItem('recutRaws');`);
   await js(`localStorage.setItem('recutBg', JSON.stringify({padB:0,padA:0,tray:false,login:false,wake:false,hotkey:false,tune:false,ads:false,remote:true})); location.reload()`).catch(() => {});
   await wait(3500);
   const out = {};
@@ -58,6 +62,27 @@ app.whenReady().then(() => setTimeout(async () => {
   const fr = await req('GET', '/api/frame', token);
   out.frame = fr.status === 200 && fr.type === 'image/jpeg' && fr.body.length > 500;
   out.stop = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'stop', args: {} })).body).ok;
+  // library + playing a file on the phone (with byte ranges, like Safari asks)
+  const vidPath = path.join(DRV, 'פרק בדיקה.mp4'); fs.writeFileSync(vidPath, Buffer.alloc(200000, 7));
+  await js(`window.__recutTest.fakeLib = [{ name: 'פרק בדיקה.mp4', path: ${JSON.stringify(vidPath)}, size: 200000, mtime: Date.now(), raw: false }]`);
+  const lib = JSON.parse((await req('GET', '/api/library', token)).body);
+  out.library = lib.ok && lib.files.length === 1 && !('path' in lib.files[0]);
+  const vr = await new Promise(res => http.get({ host: '127.0.0.1', port: 18090, path: '/api/video?id=' + lib.files[0].id + '&t=' + token, headers: { Range: 'bytes=100-199' } }, rs => { const ch = []; rs.on('data', c => ch.push(c)); rs.on('end', () => res({ status: rs.statusCode, len: Buffer.concat(ch).length, range: rs.headers['content-range'] })); }));
+  out.video = vr.status === 206 && vr.len === 100 && vr.range === 'bytes 100-199/200000';
+  out.videoNoToken = (await req('GET', '/api/video?id=' + lib.files[0].id)).status;
+  out.videoBadId = (await req('GET', '/api/video?id=nope&t=' + token)).status;
+  // Google Drive (mock: "uploading" copies into a folder)
+  await js(`window.recut.drive.enqueue(${JSON.stringify(vidPath)}, 'Recut')`);
+  await wait(2500);
+  out.drive = fs.existsSync(path.join(DRV, 'Recut', 'פרק בדיקה.mp4'));
+  out.driveState = JSON.parse((await req('GET', '/api/library', token)).body).files[0].drive;
+  // watch for a programme in every channel
+  out.watchAdd = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'watchAdd', args: { q: 'הסדרה שלי', act: 'notify' } })).body).ok;
+  await wait(6000);
+  st = JSON.parse((await req('GET', '/api/state', token)).body);
+  out.watchHits = st.watch && st.watch[0] && st.watch[0].hits.length;
+  // raw recordings registry (disk clean-up)
+  out.raws = await js(`window.__recutRawDone('גולמי.mp4', 5e9); window.__recutUsed('גולמי.mp4'); JSON.parse(localStorage.getItem('recutRaws')).filter(r=>r.used).length`);
   // the phone page itself renders (in a window, like Safari would)
   const w2 = new BrowserWindow({ width: 390, height: 844, show: false });
   await w2.loadURL('http://127.0.0.1:18090/#t=' + token);
@@ -67,13 +92,17 @@ app.whenReady().then(() => setTimeout(async () => {
   await w2.webContents.executeJavaScript(`document.getElementById('nGuide').click()`); await wait(1500);
   out.phoneGuide = await w2.webContents.executeJavaScript(`document.querySelectorAll('#gList .prog').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-guide.png'), (await w2.webContents.capturePage()).toPNG());
+  await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
+  out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
+  if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-lib.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.getElementById('nRemote').click()`); await wait(500);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-pad.png'), (await w2.webContents.capturePage()).toPNG());
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
-    /מחובר/.test(out.phone) && out.phoneGuide > 5 && !errs.length;
+    /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.phoneLib === 1 && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

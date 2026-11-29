@@ -31,6 +31,14 @@ jobs:
           New-Item -ItemType Directory -Force resources/ffmpeg | Out-Null
           Get-ChildItem ff -Recurse -Include ffmpeg.exe | Copy-Item -Destination resources/ffmpeg
           resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
+      - name: rclone (Google Drive upload)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/rclone/rclone/releases/download/v1.71.2/rclone-v1.71.2-windows-amd64.zip -OutFile rc.zip
+          Expand-Archive rc.zip -DestinationPath rc
+          New-Item -ItemType Directory -Force resources/rclone | Out-Null
+          Get-ChildItem rc -Recurse -Include rclone.exe | Copy-Item -Destination resources/rclone
+          resources/rclone/rclone.exe version
       - name: Self test (real app window + export engine on Windows)
         run: npx electron test/run.js
       - name: Self test (TV guide + a scheduled recording from a fake capture card)

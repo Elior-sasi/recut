@@ -102,7 +102,28 @@ nav button[aria-current="page"] .ic{color:var(--red)}
     <label class="sr" for="gCh">ערוץ</label><select id="gCh"></select>
     <label class="sr" for="gDay">יום</label><select id="gDay"></select>
   </div>
+  <details class="card" id="watchCard">
+    <summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600">🔔 חיפוש והתראה בכל הערוצים</summary>
+    <label class="s" for="wQ" style="display:block;margin:8px 0 4px">שם של סדרה, סרט או תוכנית</label>
+    <input id="wQ" type="search" enterkeyhint="search" style="width:100%;min-height:52px;border-radius:14px;background:#2a2a2a;border:1px solid var(--line);padding:0 12px" placeholder="למשל: וואן פיס">
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button id="wNotify" style="flex:1">🔔 רק להתריע</button>
+      <button id="wRecord" class="go" style="flex:1">⏺ להתריע ולהקליט</button>
+    </div>
+    <ul class="list" id="wList" style="margin-top:8px"></ul>
+  </details>
   <div id="gList"></div>
+</section>
+
+<section id="pLib" aria-labelledby="hLib" hidden>
+  <h2 id="hLib">ספרייה</h2>
+  <div class="card" id="player" hidden>
+    <video id="vid" controls playsinline preload="metadata" style="width:100%;border-radius:12px;background:#000"></video>
+    <div class="t" id="vidName" style="margin-top:8px"></div>
+    <button id="vidClose" style="margin-top:8px;width:100%">סגור את הנגן</button>
+  </div>
+  <p class="s" id="libInfo" role="status" aria-live="polite"></p>
+  <ul class="list card" id="libList"></ul>
 </section>
 
 <section id="pRemote" aria-labelledby="hRemote" hidden>
@@ -141,7 +162,8 @@ nav button[aria-current="page"] .ic{color:var(--red)}
 
 <nav aria-label="ניווט">
   <button id="nHome" aria-current="page"><span class="ic" aria-hidden="true">●</span>בית</button>
-  <button id="nGuide"><span class="ic" aria-hidden="true">▦</span>לוח שידורים</button>
+  <button id="nGuide" aria-label="לוח שידורים"><span class="ic" aria-hidden="true">▦</span>לוח</button>
+  <button id="nLib"><span class="ic" aria-hidden="true">▤</span>ספרייה</button>
   <button id="nRemote"><span class="ic" aria-hidden="true">✛</span>שלט</button>
 </nav>
 
@@ -172,12 +194,14 @@ const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.ad
 const cmd = async (c, args) => { try { const r = await post('cmd', { cmd: c, args }); toast(r.ok ? (r.msg || 'בוצע') : ('⚠️ ' + (r.err || 'לא הצליח'))); refresh(); return r; } catch (e) { toast('⚠️ ' + e.message); } };
 
 /* ---------- tabs ---------- */
-const PAGES = { Home: 'pHome', Guide: 'pGuide', Remote: 'pRemote' };
+const PAGES = { Home: 'pHome', Guide: 'pGuide', Lib: 'pLib', Remote: 'pRemote' };
 let page = 'Home';
 function show(name) {
   page = name;
   for (const [n, id] of Object.entries(PAGES)) { $(id).hidden = n !== name; const b = $('n' + n); if (n === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  if (name === 'Guide') loadGuide();
+  if (name === 'Guide') { loadGuide(); renderWatch(); }
+  if (name === 'Lib') loadLib();
+  if (name !== 'Lib') { const v = $('vid'); if (!v.paused) v.pause(); }
   window.scrollTo(0, 0);
 }
 Object.keys(PAGES).forEach(n => { $('n' + n).onclick = () => show(n); });
@@ -341,6 +365,49 @@ function renderGuide() {
   }
   if (nowRow && +$('gDay').value === 0) nowRow.scrollIntoView({ block: 'center' });
 }
+
+/* ---------- watch for a programme ---------- */
+function renderWatch() {
+  const ul = $('wList'); ul.innerHTML = '';
+  for (const w of (S && S.watch) || []) {
+    const li = el('li'); const d = el('div');
+    const t = el('div', 't', w.q); t.appendChild(el('span', 'tag', w.act === 'record' ? '⏺ מקליט' : '🔔 מתריע')); d.appendChild(t);
+    d.appendChild(el('div', 's', !w.scanned ? 'מחפש…' : w.hits.length ? w.hits.slice(0, 3).map(h => h.ch + ' ' + dayLabel(h.start) + ' ' + hhmm(h.start)).join(' · ') : 'לא משודר בשבוע הקרוב'));
+    li.appendChild(d);
+    const b = el('button', '', 'הסר'); b.setAttribute('aria-label', 'הסר את החיפוש ' + w.q); b.onclick = () => cmd('watchDel', { id: w.id }).then(() => setTimeout(renderWatch, 400));
+    li.appendChild(b); ul.appendChild(li);
+  }
+}
+const addW = act => { const q = $('wQ').value.trim(); if (q.length < 2) { toast('כתוב שם של לפחות 2 אותיות'); $('wQ').focus(); return; } cmd('watchAdd', { q, act }).then(r => { if (r && r.ok) $('wQ').value = ''; setTimeout(renderWatch, 400); }); };
+$('wNotify').onclick = () => addW('notify'); $('wRecord').onclick = () => addW('record');
+
+/* ---------- library ---------- */
+const mbgb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + 'GB' : Math.round(b / 1e6) + 'MB';
+const DRV = { queued: '⏳ ממתין ל-Drive', uploading: '⬆ עולה ל-Drive', done: '☁️ ב-Drive', failed: '✕ ההעלאה נכשלה' };
+async function loadLib() {
+  $('libInfo').textContent = 'טוען…'; const ul = $('libList'); ul.innerHTML = '';
+  let r; try { r = await (await api('library')).json(); } catch (e) { $('libInfo').textContent = '⚠️ ' + e.message; return; }
+  if (!r.ok) { $('libInfo').textContent = '⚠️ ' + (r.err || 'לא הצלחתי לקרוא את התיקייה'); return; }
+  const total = r.files.reduce((t, f) => t + f.size, 0);
+  $('libInfo').textContent = r.files.length ? r.files.length + ' קבצים בתיקייה "' + r.dir + '" · ' + mbgb(total) : 'אין עדיין קבצים בתיקייה "' + r.dir + '".';
+  for (const f of r.files) {
+    const li = el('li'); const d = el('div');
+    const t = el('div', 't', f.name.replace(/\.[^.]+$/, '')); t.style.wordBreak = 'break-word';
+    if (f.raw) t.appendChild(el('span', 'tag', 'גולמי'));
+    if (f.drive) t.appendChild(el('span', 'tag' + (f.drive === 'done' ? ' gr' : f.drive === 'failed' ? ' rd' : ''), DRV[f.drive] || ''));
+    d.appendChild(t); d.appendChild(el('div', 's', dayLabel(f.mtime) + ' ' + hhmm(f.mtime) + ' · ' + mbgb(f.size)));
+    const acts = el('div'); acts.style.cssText = 'display:flex;gap:6px;margin-top:6px;flex-wrap:wrap';
+    const play = el('button', 'go', '▶ נגן'); play.setAttribute('aria-label', 'נגן את ' + f.name);
+    play.onclick = () => { const v = $('vid'); v.src = '/api/video?id=' + f.id + '&t=' + encodeURIComponent(token); $('vidName').textContent = f.name; $('player').hidden = false; window.scrollTo(0, 0); v.play().catch(() => {}); };
+    acts.appendChild(play);
+    if (r.driveOn && f.drive !== 'done' && f.drive !== 'uploading' && f.drive !== 'queued') { const up = el('button', '', '☁️ העלה'); up.setAttribute('aria-label', 'העלה ל-Drive את ' + f.name); up.onclick = () => cmd('libUpload', { name: f.name }).then(() => setTimeout(loadLib, 800)); acts.appendChild(up); }
+    const del = el('button', '', '🗑 מחק'); del.setAttribute('aria-label', 'מחק את ' + f.name);
+    del.onclick = () => { if (confirm('למחוק את "' + f.name + '" מהמחשב?' + (f.drive === 'done' ? '\nהעותק ב-Drive נשאר.' : '\nאין ממנו עותק ב-Drive.'))) cmd('libDelete', { name: f.name }).then(() => setTimeout(loadLib, 500)); };
+    acts.appendChild(del);
+    d.appendChild(acts); li.appendChild(d); ul.appendChild(li);
+  }
+}
+$('vidClose').onclick = () => { const v = $('vid'); v.pause(); v.removeAttribute('src'); v.load(); $('player').hidden = true; };
 
 /* ---------- streamer remote ---------- */
 const tvHost = () => $('tvSel').value || undefined;

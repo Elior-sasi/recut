@@ -54,6 +54,18 @@ contextBridge.exposeInMainWorld('recut', {
     uninstallLocal: () => ipcRenderer.invoke('ai:uninstallLocal'),
     onProgress: cb => ipcRenderer.on('ai:progress', (_e, p) => cb(p))
   },
+  drive: {
+    status: () => ipcRenderer.invoke('drive:status'),
+    connect: () => ipcRenderer.invoke('drive:connect'),
+    disconnect: () => ipcRenderer.invoke('drive:disconnect'),
+    enqueue: (file, folder) => ipcRenderer.invoke('drive:enqueue', file, folder),
+    retry: id => ipcRenderer.invoke('drive:retry', id),
+    clearDone: () => ipcRenderer.invoke('drive:clearDone'),
+    states: files => ipcRenderer.invoke('drive:states', files),
+    onUpdate: cb => ipcRenderer.on('drive:update', (_e, st) => cb(st)),
+    onDone: cb => ipcRenderer.on('drive:done', (_e, f) => cb(f))
+  },
+  onNotifyReq: cb => ipcRenderer.on('bg:notifyReq', (_e, t, b) => cb(t, b)),
   remote: {
     config: on => ipcRenderer.invoke('remote:config', on),
     newToken: () => ipcRenderer.invoke('remote:newToken'),

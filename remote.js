@@ -8,7 +8,7 @@ const os = require('os');
 const crypto = require('crypto');
 const https = require('https');
 
-function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, epg, ipcMain }) {
+function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, epg, ipcMain, drive }) {
   let server = null, cfg = Object.assign({ port: 18090, token: '' }, readJson('remote.json', {}));
   if (!cfg.token) { cfg.token = crypto.randomBytes(18).toString('base64url'); writeJson('remote.json', cfg); }
   let state = { ok: false }, frame = null, frameAt = 0, wantUntil = 0, diskPath = '';
@@ -34,8 +34,9 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
   // only the home network (and Tailscale's 100.64/10) may talk to the remote
   const PRIVATE = [/^127\./, /^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^::1$/, /^f[cd]/i, /^fe80:/i];
   const isPrivate = ip => { const a = String(ip || '').replace(/^::ffff:/, ''); return PRIVATE.some(r => r.test(a)); };
-  const tokenOk = req => {
-    const got = Buffer.from(String(req.headers['x-recut-token'] || ''));
+  let libMap = new Map(); // id → path, only files the page listed (the phone never sends a path)
+  const tokenOk = (req, q) => {
+    const got = Buffer.from(String(req.headers['x-recut-token'] || q || ''));
     const want = Buffer.from(cfg.token);
     return got.length === want.length && crypto.timingSafeEqual(got, want);
   };
@@ -92,7 +93,8 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       fs.createReadStream(iconFile).pipe(res); return;
     }
     if (!p.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
-    if (!tokenOk(req)) { json(res, 401, { ok: false, err: 'קוד השלט לא תקף - סרוק שוב את הקוד מ-Recut' }); return; }
+    // the video player can't send headers: the token rides in the query for this one
+    if (!tokenOk(req, p === '/api/video' ? u.searchParams.get('t') : '')) { json(res, 401, { ok: false, err: 'קוד השלט לא תקף - סרוק שוב את הקוד מ-Recut' }); return; }
     try {
       if (p === '/api/state') {
         wantUntil = Date.now() + 8000; send('remote:wantFrame', true);
@@ -112,6 +114,32 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
         const host = b.host || undefined;
         if (b.number != null) { await tv.tune({ number: String(b.number).replace(/\D/g, '').slice(0, 5), host }); json(res, 200, { ok: true }); return; }
         await tv.keys((b.keys || []).slice(0, 4), host); json(res, 200, { ok: true }); return;
+      }
+      if (p === '/api/library') {
+        const r = await ask('library', {});
+        if (!r.ok) { json(res, 200, r); return; }
+        libMap = new Map();
+        const files = (r.files || []).map(f => { const id = crypto.createHash('sha1').update(f.path).digest('hex').slice(0, 16); libMap.set(id, f.path); return { id, name: f.name, size: f.size, mtime: f.mtime, raw: !!f.raw, drive: drive ? drive.state(f.path) : '' }; });
+        json(res, 200, { ok: true, files, dir: r.dir || '', driveOn: !!r.driveOn }); return;
+      }
+      if (p === '/api/video') {
+        const file = libMap.get(u.searchParams.get('id') || '');
+        if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+        const size = fs.statSync(file).size;
+        const ext = path.extname(file).toLowerCase();
+        const type = ext === '.webm' ? 'video/webm' : ext === '.mkv' ? 'video/x-matroska' : ext === '.mov' ? 'video/quicktime' : 'video/mp4';
+        const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+        if (m) {
+          let a = m[1] === '' ? Math.max(0, size - (+m[2] || 0)) : +m[1];
+          let b = m[1] !== '' && m[2] !== '' ? Math.min(+m[2], size - 1) : size - 1;
+          if (a >= size || a > b) { res.writeHead(416, { 'Content-Range': 'bytes */' + size }); res.end(); return; }
+          res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${b}/${size}`, 'Content-Length': b - a + 1, 'Cache-Control': 'no-store' });
+          fs.createReadStream(file, { start: a, end: b }).pipe(res);
+        } else {
+          res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size, 'Cache-Control': 'no-store' });
+          fs.createReadStream(file).pipe(res);
+        }
+        return;
       }
       if (p === '/api/cmd' && req.method === 'POST') { const b = await body(req); json(res, 200, await ask(String(b.cmd || ''), b.args)); return; }
       json(res, 404, { ok: false });

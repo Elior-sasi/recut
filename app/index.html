@@ -240,6 +240,17 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <button class="btn primary" id="mAdd">➕ תזמן</button>
       </div>
     </div>
+    <div class="tvbox">
+      <h4>🔔 התראה על תוכנית - חיפוש בכל הערוצים</h4>
+      <p class="tvnote">כתוב שם של סדרה, סרט או תוכנית. Recut מחפש אותו בלוח של השבוע הקרוב (בערוצים המועדפים ★, ואם אין - בערוצים הראשיים) כל כמה שעות, ומתריע או מתזמן הקלטה כשהוא מופיע.</p>
+      <div class="tvrow">
+        <label>שם <input type="text" id="wQ" placeholder="למשל: וואן פיס" aria-label="שם התוכנית לחיפוש" style="width:220px"></label>
+        <label>מה לעשות <select id="wAct" aria-label="מה לעשות כשנמצא"><option value="notify">רק להתריע</option><option value="record">להתריע ולהקליט</option></select></label>
+        <button class="btn primary" id="wAdd">➕ הוסף</button>
+      </div>
+      <div class="tvnote" id="wStat" role="status" aria-live="polite"></div>
+      <div class="tvlist" id="watchList"></div>
+    </div>
     <div class="tvbox"><h4>סדרות שמוקלטות אוטומטית</h4><div class="tvlist" id="rulesList"></div></div>
     <div class="tvbox"><h4>הקלטות</h4><div class="tvlist" id="schedList"></div></div>
   </div>
@@ -336,6 +347,29 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
       </div>
       </details>
       <div class="tvnote" id="aiStat" role="status"></div>
+    </div>
+    <div class="tvbox">
+      <h4>☁️ העלאה ל-Google Drive</h4>
+      <p class="tvnote">כל פרק שנשמר בתיקיית השמירה עולה אוטומטית לתיקייה ב-Drive שלך. Recut מקבל גישה רק לקבצים שהוא עצמו מעלה - לא לשאר ה-Drive.</p>
+      <div class="tvrow">
+        <button class="btn primary" id="drConnect">התחבר ל-Google Drive</button>
+        <button class="btn" id="drDisconnect" hidden>התנתק</button>
+        <span class="tvnote" id="drStat" role="status" aria-live="polite"></span>
+      </div>
+      <div id="drOpts" hidden>
+        <label class="tvchk"><input type="checkbox" id="sDrive"> להעלות אוטומטית כל קובץ שנשמר</label>
+        <div class="tvrow"><label>תיקייה ב-Drive <input type="text" id="sDriveFolder" aria-label="שם התיקייה ב-Drive" style="width:180px"></label></div>
+        <label class="tvchk"><input type="checkbox" id="sDriveDel"> אחרי שהקובץ עלה ל-Drive - למחוק אותו מהמחשב (חוסך מקום)</label>
+        <div class="tvlist" id="drList"></div>
+      </div>
+    </div>
+    <div class="tvbox">
+      <h4>🧹 מקום בדיסק</h4>
+      <div class="tvnote" id="dkFree" role="status"></div>
+      <label class="tvchk"><input type="checkbox" id="sRawAuto"> למחוק אוטומטית הקלטה גולמית <input type="number" id="sRawDays" min="0" max="60" style="width:64px" aria-label="אחרי כמה ימים"> ימים אחרי ששמרת ממנה פרקים</label>
+      <div class="tvrow"><label>להתריע כשנשארים פחות מ- <input type="number" id="sLowGb" min="1" max="2000" style="width:80px" aria-label="סף התראה בג'יגה"> GB פנויים</label></div>
+      <div class="tvrow"><button class="btn" id="dkShow">הצג הקלטות גולמיות</button><button class="btn" id="dkCleanUsed">מחק את כל מה שכבר נשמר ממנו</button></div>
+      <div class="tvlist" id="dkList"></div>
     </div>
     <div class="tvbox">
       <h4>📱 שלט מהנייד</h4>
@@ -646,6 +680,7 @@ async function saveOut(blob, name, dirOk) {
     const fh = await outDir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
     await w.write(blob); await w.close();
+    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, name); } catch (_) {}
     return 'folder';
   }
   return (await saveBlobDialog(blob, name)) ? 'dialog' : 'cancel';
@@ -1083,6 +1118,7 @@ document.getElementById('qsaveall').onclick = async () => {
       if (outDir && dirOk) {
         st.textContent = 'שומר...';
         await saveOut(out, item.name, dirOk);
+        rawUsed(item.job.blob);
         st.textContent = '✅ נשמר (' + mb(out.size) + ')';
         item.status = 'done'; bar.style.width = '100%'; done++;
       } else {
@@ -1352,6 +1388,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
           for (const pn of s2.partNames) { try { await outDir.removeEntry(pn); } catch (_) {} }
           sinkSt.textContent = '';
           let file = await outFh.getFile(); // disk-backed, memory-cheap
+          try { if (window.__recutRawDone) window.__recutRawDone(finalName, file.size); } catch (_) {}
           if (chunks.length) file = new Blob([file, ...chunks], { type: mtype }); // rare degraded tail
           chunks = [];
           if (file.size) { const cc = await addClipCard(file, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, s2.base); if (recOpts.onDone) recOpts.onDone(cc, recSec); }
@@ -1464,6 +1501,8 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   return ctl;
 }
 /* a scheduled file name that never overwrites: "שם - 2026-11-29 2130" */
+const RAW_BY_BLOB = new WeakMap(); // recording blob → its raw file name in the save folder
+const rawUsed = blob => { try { if (window.__recutUsed) window.__recutUsed(RAW_BY_BLOB.get(blob)); } catch (_) {} };
 function uniqueName(name) {
   const d = new Date();
   return sanitize(name + ' - ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes()));
@@ -2212,6 +2251,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   const inExt = mime.includes('mp4') ? 'mp4' : 'webm';
   card.srcBlob = blob; card.srcExt = inExt; card.srcHasAudio = hasAudio;
   const rawName = preName ? preName + '.' + inExt : null; // the direct-to-disk raw file, if any
+  if (rawName) RAW_BY_BLOB.set(blob, rawName);
   const delRawBtn = card.querySelector('.delraw');
   const offerRawDelete = () => { if (rawName && outDir) delRawBtn.style.display = ''; };
   delRawBtn.onclick = async () => {
@@ -2292,6 +2332,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       const name = clipName(outBlob.fmt || job.fmt);
       if (outDir && dirOk) {
         await saveOut(outBlob, name, dirOk);
+        rawUsed(blob);
         status(`✅ נשמר בתיקייה "${outDir.name}": ${name} (${mb(outBlob.size)})` + driveNote(), 'ok');
         notifyDone('הקידוד והשמירה הסתיימו: ' + name);
         offerRawDelete();
@@ -2621,7 +2662,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '' };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, rawAuto: false, rawDays: 3, lowGb: 20 };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -3319,7 +3360,8 @@ if (NATIVE_APP) (() => {
       $('vCardRow').hidden = cs.length < 2;
     }
     if (name === 'Set') { renderAiStat(); renderLocalAi(); }
-    if (name === 'Set') renderSet();
+    if (name === 'Set') { renderSet(); renderDisk(); if (R.drive) R.drive.status().then(renderDrive); }
+    if (name === 'Sched') renderWatch();
   };
   tabs.forEach((t, i) => {
     $('tab' + t).onclick = () => showTab(t);
@@ -3661,14 +3703,14 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
   for (const [id, k] of Object.entries(SETS)) {
     $(id).onchange = () => {
       const e = $(id);
-      cfg[k] = e.type === 'checkbox' ? e.checked : Math.max(0, Math.min(+e.max || 60, +e.value || 0));
+      cfg[k] = e.type === 'checkbox' ? e.checked : e.type === 'text' ? (e.value.trim().replace(/[\\/:*?"<>|]/g, '_') || 'Recut') : Math.max(0, Math.min(+e.max || 60, +e.value || 0));
       LS.set('recutBg', cfg); applyCfg(); afterChange();
       if (k === 'remote' || k === 'ntfy') applyRemote();
     };
@@ -3712,7 +3754,7 @@ if (NATIVE_APP) (() => {
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
       rules: store.rules.map(r => ({ chId: r.chId, title: r.title })),
-      ai: ready.ai, vod: vod ? vod.name : '', hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
+      watch: watchState(), ai: ready.ai, vod: vod ? vod.name : '', hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
     };
   }
   const previewSrc = () => sources.find(x => x.recording() && x.kind === 'hdmi') || sources.find(x => x.recording()) || sources.find(x => x.kind === 'hdmi' && x.hasSignal && x.hasSignal());
@@ -3751,11 +3793,237 @@ if (NATIVE_APP) (() => {
           const ch = a.ch || {}, p = a.p || {};
           const n = queueCatch([{ c: { id: String(ch.id), name: String(ch.name || ''), num: ch.num }, p: { title: String(p.title || ''), start: +p.start, end: +p.end } }]);
           res.msg = n ? '↺ בתור לקאצ\'אפ' + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ול-AI)') : 'כבר בתור';
-        } else res = { ok: false, err: 'פקודה לא מוכרת' };
+        } else if (EXTRA_CMD[c]) res = await EXTRA_CMD[c](a || {});
+        else res = { ok: false, err: 'פקודה לא מוכרת' };
       } catch (e) { res = { ok: false, err: e.message || String(e) }; }
       R.remote.reply(id, res);
     });
   }
+
+  /* ---------- raw recordings: which ones were already used, and cleaning them up ---------- */
+  let raws = LS.get('recutRaws', []);
+  const saveRaws = () => { raws = raws.slice(-400); LS.set('recutRaws', raws); };
+  window.__recutRawDone = (name, size) => { raws = raws.filter(r => r.name !== name); raws.push({ name, size, t: Date.now(), used: false }); saveRaws(); };
+  window.__recutUsed = name => { const r = name && raws.find(x => x.name === name); if (r && !r.used) { r.used = true; r.usedAt = Date.now(); saveRaws(); } };
+  const inQueue = name => queue.some(q => (q.status === 'pending' || q.status === 'encoding' || q.status === 'error') && q.job && RAW_BY_BLOB.get(q.job.blob) === name);
+  async function delFromFolder(name) {
+    if (!outDir) throw new Error('לא נבחרה תיקיית שמירה');
+    await outDir.removeEntry(name);
+    raws = raws.filter(r => r.name !== name); saveRaws();
+  }
+  async function cleanRaws(onlyOld) {
+    let n = 0, bytes = 0;
+    for (const r of [...raws]) {
+      if (!r.used || inQueue(r.name)) continue;
+      if (onlyOld && Date.now() - r.usedAt < cfg.rawDays * 86400e3) continue;
+      try { await delFromFolder(r.name); n++; bytes += r.size || 0; }
+      catch (e) { if (e && e.name === 'NotFoundError') { raws = raws.filter(x => x !== r); saveRaws(); } }
+    }
+    return { n, bytes };
+  }
+  const gbs = b => (b / 1e9 >= 100 ? Math.round(b / 1e9) : (b / 1e9).toFixed(1)) + 'GB';
+  async function diskTick() {
+    if (cfg.rawAuto && outDir) { const r = await cleanRaws(true); if (r.n) notify('Recut - פינוי מקום', 'נמחקו ' + r.n + ' הקלטות גולמיות שכבר נשמרו מהן פרקים (' + gbs(r.bytes) + ')'); }
+    const p = window.__recutDiskPath; if (!p) return;
+    const free = await R.bg.diskFree(p); if (free == null) return;
+    if (!$('paneSet').hidden) renderDisk(free);
+    const day = new Date().toDateString();
+    if (free < cfg.lowGb * 1e9 && LS.get('recutLowWarn', '') !== day) {
+      LS.set('recutLowWarn', day);
+      const used = raws.filter(r => r.used), sz = used.reduce((t, r) => t + (r.size || 0), 0);
+      notify('Recut - הדיסק מתמלא', 'נשארו ' + gbs(free) + '.' + (used.length ? ' אפשר לפנות ' + gbs(sz) + ' מ-' + used.length + ' הקלטות גולמיות שכבר שמרת מהן פרקים (📺 ← הגדרות ← מקום בדיסק).' : ''));
+    }
+  }
+  setInterval(diskTick, 10 * 60e3); setTimeout(diskTick, 60e3);
+  async function renderDisk(free) {
+    const p = window.__recutDiskPath;
+    if (free == null && p) free = await R.bg.diskFree(p);
+    const used = raws.filter(r => r.used);
+    $('dkFree').textContent = (free != null ? 'פנוי בדיסק של ההקלטות: ' + gbs(free) + '. ' : '') + raws.length + ' הקלטות גולמיות ידועות' + (used.length ? ', ' + used.length + ' מהן כבר נשמרו (' + gbs(used.reduce((t, r) => t + (r.size || 0), 0)) + ')' : '') + '.';
+  }
+  function renderRawList() {
+    const box = $('dkList'); box.innerHTML = '';
+    if (!raws.length) { box.innerHTML = '<div class="tvnote">אין הקלטות גולמיות ברשימה.</div>'; return; }
+    for (const r of [...raws].sort((a, b) => b.t - a.t)) {
+      const row = el('div', 'prog');
+      const t = el('div', 'pt'); t.textContent = dayLabel(r.t) + ' ' + hhmm(r.t);
+      const mid = el('div'); const n = el('div', 'pn'); n.textContent = r.name;
+      const tg = el('span', 'tag ' + (r.used ? 'ok' : 'dim')); tg.textContent = r.used ? '✓ נשמרו ממנה פרקים' : 'עוד לא נשמר ממנה כלום'; n.appendChild(tg);
+      mid.appendChild(n); const ds = el('div', 'pd'); ds.textContent = r.size ? gbs(r.size) : ''; mid.appendChild(ds);
+      const act = el('div', 'pa'); const b = el('button', 'btn'); b.textContent = '🗑 מחק'; b.setAttribute('aria-label', 'מחק את ' + r.name);
+      b.onclick = async () => {
+        if (!confirm('למחוק את "' + r.name + '" מהתיקייה?' + (r.used ? '' : '\nעוד לא נשמר ממנה אף פרק!'))) return;
+        try { await delFromFolder(r.name); } catch (e) { alert('המחיקה נכשלה: ' + (e.message || e)); }
+        renderRawList(); renderDisk();
+      };
+      act.appendChild(b); row.append(t, mid, act); box.appendChild(row);
+    }
+  }
+  $('dkShow').onclick = renderRawList;
+  $('dkCleanUsed').onclick = async () => {
+    const used = raws.filter(r => r.used && !inQueue(r.name));
+    if (!used.length) { $('dkFree').textContent = 'אין הקלטות גולמיות שכבר נשמרו מהן פרקים.'; return; }
+    if (!confirm('למחוק ' + used.length + ' הקלטות גולמיות שכבר נשמרו מהן פרקים (' + gbs(used.reduce((t, r) => t + (r.size || 0), 0)) + ')?\nהפרקים השמורים לא נמחקים.')) return;
+    const r = await cleanRaws(false); renderRawList(); renderDisk();
+    $('dkFree').textContent = 'נמחקו ' + r.n + ' הקלטות (' + gbs(r.bytes) + ').';
+  };
+
+  /* ---------- Google Drive ---------- */
+  const fileNames = new Map(); // path → name in the save folder (to delete after upload)
+  window.__recutAfterSave = async (fh, name) => {
+    if (!R.drive || !cfg.drive) return;
+    let p = ''; try { p = R.pathOf(await fh.getFile()); } catch (_) {}
+    if (!p) return;
+    if (!window.__recutDiskPath) window.__recutDiskPath = p;
+    fileNames.set(p, name);
+    const st = await R.drive.status();
+    if (st.connected) R.drive.enqueue(p, cfg.driveFolder);
+  };
+  if (R.onNotifyReq) R.onNotifyReq((t, b) => notify(t, b));
+  const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל' };
+  function renderDrive(st) {
+    if (!st) return;
+    $('drConnect').hidden = st.connected; $('drDisconnect').hidden = !st.connected; $('drOpts').hidden = !st.connected;
+    $('drStat').textContent = !st.available ? '⚠️ רכיב ההעלאה חסר - עדכן את Recut' : st.connected ? '✓ מחובר' : 'לא מחובר';
+    const box = $('drList'); box.innerHTML = '';
+    for (const it of [...st.items].reverse().slice(0, 12)) {
+      const row = el('div', 'prog');
+      const t = el('div', 'pt'); t.textContent = it.status === 'uploading' ? it.pct + '%' : hhmm(it.t);
+      const mid = el('div'); const n = el('div', 'pn'); n.textContent = it.name;
+      const tg = el('span', 'tag ' + (it.status === 'done' ? 'ok' : it.status === 'failed' ? 'bad' : 'rec')); tg.textContent = DST[it.status] || it.status; n.appendChild(tg); mid.appendChild(n);
+      if (it.err) { const ds = el('div', 'pd'); ds.textContent = it.err; mid.appendChild(ds); }
+      const act = el('div', 'pa');
+      if (it.status === 'failed' || (it.status === 'queued' && it.err)) { const b = el('button', 'btn'); b.textContent = 'נסה שוב'; b.onclick = () => R.drive.retry(it.id); act.appendChild(b); }
+      row.append(t, mid, act); box.appendChild(row);
+    }
+  }
+  if (R.drive) {
+    R.drive.onUpdate(st => { if (!$('paneSet').hidden) renderDrive(st); });
+    R.drive.onDone(async p => {
+      if (!cfg.driveDel || !outDir) return;
+      const name = fileNames.get(p) || p.split(/[\\/]/).pop();
+      try { await outDir.removeEntry(name); } catch (_) {}
+    });
+    $('drConnect').onclick = async () => {
+      $('drStat').textContent = 'נפתח דפדפן - התחבר שם לחשבון Google ואשר את הגישה…';
+      const r = await R.drive.connect();
+      if (!r.ok) $('drStat').textContent = '⚠️ ' + r.err;
+      renderDrive(await R.drive.status());
+    };
+    $('drDisconnect').onclick = async () => { if (!confirm('להתנתק מ-Google Drive? קבצים שכבר עלו נשארים ב-Drive.')) return; await R.drive.disconnect(); renderDrive(await R.drive.status()); };
+  }
+
+  /* ---------- watch for a programme in every channel ---------- */
+  store.watch = store.watch || []; store.watchSeen = store.watchSeen || {};
+  const norm = t => String(t || '').replace(/[֑-ׇ]/g, '').replace(/["'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let watchBusy = false, epgChans = null;
+  async function watchChannels() {
+    if (!epgChans) { try { epgChans = await R.epg.channels(); } catch (_) { return []; } }
+    const want = new Set([...favs, ...Object.keys(chNums).filter(k => chNums[k] != null)]);
+    let list = epgChans.filter(c => want.has(c.id));
+    if (!list.length) list = [...epgChans].sort((a, b) => (+a.num || 9999) - (+b.num || 9999)).slice(0, 25);
+    return list.slice(0, 40);
+  }
+  async function scanWatch(only) {
+    if (watchBusy || !store.watch.length) return;
+    watchBusy = true;
+    try {
+      const rules = only ? [only] : store.watch;
+      const chans = await watchChannels();
+      const hits = new Map(rules.map(w => [w.id, []]));
+      for (const c of chans) for (let k = 0; k < 7; k++) {
+        const d = new Date(); d.setDate(d.getDate() + k);
+        let list = []; try { list = await R.epg.day(c.id, ymd(d)); } catch (_) { continue; }
+        for (const p of list) {
+          if (p.end < Date.now()) continue;
+          for (const w of rules) if (norm(p.title).includes(norm(w.q))) hits.get(w.id).push({ title: p.title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end });
+        }
+        await new Promise(r => setTimeout(r, 120));
+      }
+      let fresh = 0, added = 0;
+      for (const w of rules) {
+        const hs = hits.get(w.id).sort((a, b) => a.start - b.start);
+        w.hits = hs.slice(0, 20).map(h => ({ title: h.title, ch: h.ch, start: h.start }));
+        const news = hs.filter(h => !store.watchSeen[w.id + '|' + h.chId + '|' + h.start]);
+        news.forEach(h => { store.watchSeen[w.id + '|' + h.chId + '|' + h.start] = h.end; });
+        if (w.act === 'record') for (const h of news) {
+          if (store.items.some(i => i.chId === h.chId && Math.abs(i.start - h.start) < 60e3 && i.type !== 'catchup')) continue;
+          store.items.push({ id: uid(), title: h.title, ch: h.ch, chId: h.chId, num: h.num, start: h.start, end: h.end, status: 'pending', watchId: w.id }); added++;
+        }
+        if (news.length && w.seenOnce) { fresh += news.length; notify('Recut - "' + w.q + '" משודר', news.slice(0, 3).map(h => h.title + ' · ' + h.ch + ' · ' + dayLabel(h.start) + ' ' + hhmm(h.start)).join('\n') + (news.length > 3 ? '\nועוד ' + (news.length - 3) : '') + (w.act === 'record' ? '\n⏺ תוזמן להקלטה' : '')); }
+        else if (news.length && w.act === 'record') notify('Recut - "' + w.q + '" תוזמן', news.length + ' שידורים תוזמנו להקלטה');
+        w.seenOnce = true; w.scanned = Date.now();
+      }
+      for (const k of Object.keys(store.watchSeen)) if (store.watchSeen[k] < Date.now() - 86400e3) delete store.watchSeen[k];
+      save();
+    } finally { watchBusy = false; }
+    if (!$('paneSched').hidden) renderWatch();
+  }
+  setTimeout(() => scanWatch(), 90e3); setInterval(() => scanWatch(), 6 * 3600e3);
+  function watchState() { return (store.watch || []).map(w => ({ id: w.id, q: w.q, act: w.act, hits: (w.hits || []).slice(0, 8), scanned: w.scanned || 0 })); }
+  function addWatch(q, act) {
+    q = String(q || '').trim().slice(0, 80);
+    if (norm(q).length < 2) return { ok: false, err: 'כתוב שם של לפחות 2 אותיות' };
+    if (store.watch.some(w => norm(w.q) === norm(q))) return { ok: false, err: 'כבר קיים' };
+    const w = { id: uid(), q, act: act === 'record' ? 'record' : 'notify' };
+    store.watch.push(w); save(); scanWatch(w);
+    return { ok: true, msg: '🔔 מחפש את "' + q + '" בכל הערוצים…' };
+  }
+  function delWatch(id) {
+    store.watch = store.watch.filter(w => w.id !== id);
+    store.items = store.items.filter(i => !(i.watchId === id && i.status === 'pending'));
+    save(); return { ok: true, msg: 'הוסר' };
+  }
+  function renderWatch() {
+    const box = $('watchList'); box.innerHTML = '';
+    if (!store.watch.length) { box.innerHTML = '<div class="tvnote">אין חיפושים.</div>'; return; }
+    for (const w of store.watch) {
+      const row = el('div', 'prog');
+      const t = el('div', 'pt'); t.textContent = w.act === 'record' ? '⏺ מקליט' : '🔔 מתריע';
+      const mid = el('div'); const n = el('div', 'pn'); n.textContent = w.q; mid.appendChild(n);
+      const ds = el('div', 'pd'); ds.style.webkitLineClamp = 'unset';
+      ds.textContent = !w.scanned ? 'מחפש…' : (w.hits && w.hits.length ? 'נמצא: ' + w.hits.slice(0, 4).map(h => h.title + ' (' + h.ch + ', ' + dayLabel(h.start) + ' ' + hhmm(h.start) + ')').join(' · ') : 'לא משודר בשבוע הקרוב');
+      mid.appendChild(ds);
+      const act = el('div', 'pa'); const b = el('button', 'btn'); b.textContent = 'הסר'; b.setAttribute('aria-label', 'הסר את החיפוש ' + w.q);
+      b.onclick = () => { delWatch(w.id); renderWatch(); }; act.appendChild(b);
+      row.append(t, mid, act); box.appendChild(row);
+    }
+  }
+  $('wAdd').onclick = () => { const r = addWatch($('wQ').value, $('wAct').value); $('wStat').textContent = r.ok ? r.msg : '⚠️ ' + r.err; if (r.ok) $('wQ').value = ''; renderWatch(); };
+  $('wQ').onkeydown = e => { if (e.key === 'Enter') $('wAdd').click(); };
+
+  /* ---------- the phone: library + watch commands ---------- */
+  const VIDEO = /\.(mp4|mkv|webm|mov|m4v|ts)$/i;
+  const EXTRA_CMD = {
+    async library() {
+      if (!outDir && window.__recutTest && window.__recutTest.fakeLib) return { ok: true, files: window.__recutTest.fakeLib, dir: 'בדיקה', driveOn: false };
+      if (!outDir) return { ok: false, err: 'לא נבחרה תיקיית שמירה ב-Recut (📁 למעלה)' };
+      const files = [];
+      for await (const [name, h] of outDir.entries()) {
+        if (h.kind !== 'file' || !VIDEO.test(name) || /\.part$/i.test(name)) continue;
+        try { const f = await h.getFile(); const p = R.pathOf(f); if (p) files.push({ name, path: p, size: f.size, mtime: f.lastModified, raw: raws.some(r => r.name === name) }); } catch (_) {}
+        if (files.length > 400) break;
+      }
+      files.sort((a, b) => b.mtime - a.mtime);
+      return { ok: true, files: files.slice(0, 200), dir: outDir.name, driveOn: !!(R.drive && cfg.drive && (await R.drive.status()).connected) };
+    },
+    async libDelete(a) {
+      if (!outDir) return { ok: false, err: 'לא נבחרה תיקיית שמירה' };
+      const name = String(a.name || '');
+      if (!VIDEO.test(name) || /[\\/]/.test(name)) return { ok: false, err: 'שם לא תקין' };
+      if (inQueue(name)) return { ok: false, err: 'יש פרקים בתור שעוד צריכים את הקובץ הזה' };
+      try { await delFromFolder(name); return { ok: true, msg: '🗑 נמחק' }; } catch (e) { return { ok: false, err: e.message || String(e) }; }
+    },
+    async libUpload(a) {
+      if (!outDir || !R.drive) return { ok: false, err: 'אין תיקיית שמירה' };
+      const st = await R.drive.status(); if (!st.connected) return { ok: false, err: 'Recut לא מחובר ל-Google Drive (📺 ← הגדרות)' };
+      const name = String(a.name || ''); if (/[\\/]/.test(name)) return { ok: false, err: 'שם לא תקין' };
+      try { const h = await outDir.getFileHandle(name); const p = R.pathOf(await h.getFile()); fileNames.set(p, name); await R.drive.enqueue(p, cfg.driveFolder); return { ok: true, msg: '☁️ בתור להעלאה' }; }
+      catch (e) { return { ok: false, err: e.message || String(e) }; }
+    },
+    async watchAdd(a) { return addWatch(a.q, a.act); },
+    async watchDel(a) { return delWatch(String(a.id || '')); }
+  };
 
   applyCfg();
   afterChange();

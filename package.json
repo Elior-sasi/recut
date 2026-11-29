@@ -23,6 +23,7 @@
       "background.js",
       "localai.js",
       "remote.js",
+      "drive.js",
       "app/**",
       "build/icons/**"
     ],
@@ -37,6 +38,13 @@
       {
         "from": "resources/tessdata",
         "to": "tessdata"
+      },
+      {
+        "from": "resources/rclone",
+        "to": "rclone",
+        "filter": [
+          "rclone.exe"
+        ]
       }
     ],
     "win": {

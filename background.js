@@ -116,11 +116,22 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:discover', () => tvDiscover());
 
   /* ---------- the phone remote (web app on the home network) ---------- */
+  /* ---------- Google Drive: saved episodes go up automatically (rclone, scope drive.file) ---------- */
+  const sendWin = (ch, ...a) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
+  const drive = require('./drive').create({ app, dataFile, readJson, writeJson, send: sendWin, notify: (t, b) => sendWin('bg:notifyReq', t, b) });
+  ipcMain.handle('drive:status', () => drive.status());
+  ipcMain.handle('drive:connect', () => drive.connect());
+  ipcMain.handle('drive:disconnect', () => drive.disconnect());
+  ipcMain.handle('drive:enqueue', (_e, file, folder) => drive.enqueue(file, folder));
+  ipcMain.handle('drive:retry', (_e, id) => drive.retry(id));
+  ipcMain.handle('drive:clearDone', () => drive.clearDone());
+  ipcMain.handle('drive:states', (_e, files) => (files || []).map(f => drive.state(f)));
+
   const tvStat = () => { const l = tvList(); return l.length ? { list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; };
   require('./remote').create({
     getWin, appDir: path.join(__dirname, 'app'), iconFile: path.join(iconDir, 'normal.png'),
     dataFile, readJson, writeJson, ipcMain,
-    tv: { status: tvStat, tune: tvTune, keys: tvKeys }, epg: { channels: epgChannels, day: epgDay }
+    tv: { status: tvStat, tune: tvTune, keys: tvKeys }, epg: { channels: epgChannels, day: epgDay }, drive
   });
 
   return { hookWindow, show, startHidden: process.argv.includes('--hidden') || process.argv.includes('--wake') };
