@@ -131,7 +131,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .tvpane{padding:14px 16px;overflow:auto;max-height:calc(92vh - 70px)}
 .tvrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .tvrow label{display:flex;gap:6px;align-items:center}
-.tvrow select,.tvrow input[type=text],.tvrow input[type=search],.tvrow input[type=number],.tvrow input[type=date],.tvrow input[type=time]{background:#1b1b1d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 9px;font:inherit;font-size:14px;min-height:38px}
+.tvrow select,.tvrow input[type=text],.tvrow input[type=password],.tvrow input[type=datetime-local],.tvrow input[type=search],.tvrow input[type=number],.tvrow input[type=date],.tvrow input[type=time]{background:#1b1b1d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 9px;font:inherit;font-size:14px;min-height:38px}
 .tvrow input[type=number]{width:72px}
 .tvlist{display:flex;flex-direction:column;gap:6px}
 .prog{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
@@ -147,8 +147,11 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .tvnote{color:var(--dim);font-size:13px;line-height:1.6}
 .tvbox{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
 .tvbox h4{margin:0 0 8px;font-size:15px}
-.tvchk{display:flex;gap:8px;align-items:center;min-height:36px}
-.tvchk input{width:20px;height:20px}
+[hidden]{display:none!important}
+#tvDlg label{font-size:14px;color:var(--txt);margin-bottom:0}
+#tvDlg label.tvchk{display:flex!important;flex-direction:row!important;gap:10px;align-items:center;justify-content:flex-start;text-align:start;min-height:40px;margin:2px 0;cursor:pointer}
+#tvDlg .tvchk input{width:20px;height:20px;flex:none;margin:0}
+#tvDlg .tvrow label{flex-direction:row!important;align-items:center;gap:6px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
