@@ -2966,15 +2966,22 @@ if (NATIVE_APP) (() => {
   async function aiNavigate(ctl, host, goal) {
     const video = ctl.card.querySelector('video');
     const hist = [];
+    let empty = 0;
     for (let step = 1; step <= 30; step++) {
-      vStat('🤖 ניווט AI: צעד ' + step + '…');
+      vStat('🤖 ניווט AI: צעד ' + step + ' - מסתכל על המסך…');
       const r = await R.ai.step(grab(video, 1280, 0.8), goal, hist.slice(-24));
       if (r.error) return { ok: false, err: r.error };
       if (r.stop) return { ok: false, err: r.say || 'המסך דורש פעולה ידנית' };
       if (r.done) return { ok: true, say: r.say };
-      if (!r.keys.length) { await new Promise(x => setTimeout(x, 1500)); continue; }
-      vStat('🤖 ' + (r.say || '') + ' (' + r.keys.join(' ') + ')');
-      await R.tv.keys(r.keys, host);
+      if (!r.keys.length) {
+        if (++empty >= 3) return { ok: false, err: 'ה-AI לא החליט על לחיצות (ענה: ' + (r.raw || 'כלום') + ')' };
+        vStat('🤖 צעד ' + step + ': ה-AI לא בחר מקש' + (r.say ? ' - ' + r.say : '') + ', מנסה שוב');
+        await new Promise(x => setTimeout(x, 1500)); continue;
+      }
+      empty = 0;
+      vStat('🤖 צעד ' + step + ': ' + (r.say || '') + ' (' + r.keys.join(' ') + ')');
+      const kr = await R.tv.keys(r.keys, host);
+      if (kr && kr.ok === false) return { ok: false, err: 'הסטרימר לא קיבל את הלחיצות: ' + (kr.err || '') };
       hist.push(...r.keys);
       await new Promise(x => setTimeout(x, 1800));
     }

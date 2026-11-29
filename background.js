@@ -412,7 +412,9 @@ Reply with JSON only: {"keys":[...],"done":false,"say":"short Hebrew note"}.
 Allowed keys: up, down, left, right, ok, back, home. At most 4 keys per reply.
 Set "done": true only when the focus is on the Play/Watch button (or the episode tile) of exactly the requested episode, so that pressing OK starts it. Do not press ok on that final step.
 If a login, payment, PIN or error screen appears, reply {"keys":[],"done":false,"stop":true,"say":"..."}.
-The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).`;
+The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).
+If you see the streamer's home screen, first open the TV provider's app (yes / STING+ / NEXT TV / HOT) with the arrows and ok.
+Always press at least one key unless done or stop is true.`;
 let aiLast = 0;
 async function aiStep(img, goal, history, retry = 0) {
   const a = aiCfg();
@@ -451,7 +453,11 @@ async function aiStep(img, goal, history, retry = 0) {
     }
     const m = /\{[\s\S]*\}/.exec(text);
     const out = m ? JSON.parse(m[0]) : {};
-    return { keys: (out.keys || []).map(String).filter(k => /^(up|down|left|right|ok|back|home)$/.test(k)).slice(0, 4), done: !!out.done, stop: !!out.stop, say: String(out.say || '') };
+    // small models write keys in many ways: "Right", "DPAD_RIGHT", "select", one "key" string...
+    const SYN = { center: 'ok', select: 'ok', enter: 'ok', confirm: 'ok', dpad_center: 'ok', 'אישור': 'ok', return: 'back', 'חזור': 'back', 'ימינה': 'right', 'שמאלה': 'left', 'למעלה': 'up', 'למטה': 'down' };
+    const raw = [].concat(out.keys || out.key || out.actions || out.action || []).flatMap(k => typeof k === 'string' ? k.split(/[\s,]+/) : [k && (k.key || k.name)]);
+    const keys = raw.map(k => String(k || '').trim().toLowerCase().replace(/^keycode_/, '').replace(/^dpad_/, '')).map(k => SYN[k] || k).filter(k => /^(up|down|left|right|ok|back|home)$/.test(k)).slice(0, 4);
+    return { keys, done: !!out.done, stop: !!out.stop, say: String(out.say || out.reason || ''), raw: String(text || '').slice(0, 160) };
   } catch (e) { return { error: String(e && e.message || e) }; }
 }
 
