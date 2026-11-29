@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dl/
+resources/ffmpeg/
+test/out_*
+test/o2_*
+test/*.png
+test/in*.mp4
+*.log

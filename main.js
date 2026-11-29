@@ -1,0 +1,263 @@
+// Recut - main process
+const { app, BrowserWindow, session, ipcMain, desktopCapturer, nativeImage, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn, execFile } = require('child_process');
+
+app.setAppUserModelId('il.eliorsasi.recut');
+
+/* ---------- ffmpeg location ---------- */
+function ffmpegPath() {
+  if (process.env.RECUT_FFMPEG) return process.env.RECUT_FFMPEG;
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const packed = path.join(process.resourcesPath || '', 'ffmpeg', exe);
+  if (fs.existsSync(packed)) return packed;
+  const dev = path.join(__dirname, 'resources', 'ffmpeg', exe);
+  if (process.platform === 'win32' && fs.existsSync(dev)) return dev;
+  return 'ffmpeg'; // dev on Linux/macOS: system ffmpeg
+}
+const FF = ffmpegPath();
+
+/* temp workspace for the engine (replaces the in-browser virtual FS) */
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'recut-'));
+const safe = n => {
+  const b = path.basename(String(n));
+  if (!b || b === '.' || b === '..') throw new Error('bad name');
+  return path.join(WORK, b);
+};
+function cleanup() { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch (_) {} }
+
+/* ---------- encoder capability probe ---------- */
+let capsPromise = null;
+function runQuick(args, ms = 20000) {
+  return new Promise(res => {
+    execFile(FF, args, { timeout: ms, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => res({ ok: !err, out: String(stdout || '') + String(stderr || '') }));
+  });
+}
+async function probeCaps() {
+  const list = await runQuick(['-hide_banner', '-encoders']);
+  const has = n => new RegExp('\\s' + n + '\\s').test(list.out);
+  // a listed NVENC encoder can still fail without an NVIDIA GPU/driver - test a tiny encode
+  const works = async enc => {
+    if (!has(enc)) return false;
+    const r = await runQuick(['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+      'color=black:s=256x256:d=0.2', '-c:v', enc, '-f', 'null', '-']);
+    return r.ok;
+  };
+  const [h264n, hevcn, av1n] = [await works('h264_nvenc'), await works('hevc_nvenc'), await works('av1_nvenc')];
+  return {
+    ok: list.ok,
+    h264: h264n ? 'h264_nvenc' : 'libx264',
+    hevc: hevcn ? 'hevc_nvenc' : (has('libx265') ? 'libx265' : null),
+    av1: av1n ? 'av1_nvenc' : (has('libsvtav1') ? 'libsvtav1' : null),
+    gpu: h264n || hevcn || av1n
+  };
+}
+
+/* ---------- running jobs ---------- */
+const procs = new Map();
+let nextJob = 1;
+function parseTime(s) {
+  const m = /(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(s);
+  return m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : null;
+}
+function targetLength(args) {
+  // -t LEN, or -to END minus -ss START, when given for the output
+  const iT = args.lastIndexOf('-t');
+  if (iT >= 0 && args[iT + 1]) return parseFloat(args[iT + 1]);
+  const iTo = args.indexOf('-to'), iSs = args.indexOf('-ss');
+  if (iTo >= 0) return parseFloat(args[iTo + 1]) - (iSs >= 0 ? parseFloat(args[iSs + 1]) : 0);
+  return null;
+}
+
+function setupIpc() {
+  ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
+  ipcMain.handle('ff:put', (_e, name, chunk, append) => {
+    const p = safe(name);
+    if (append) fs.appendFileSync(p, Buffer.from(chunk)); else fs.writeFileSync(p, Buffer.from(chunk));
+    return true;
+  });
+  ipcMain.handle('ff:size', (_e, name) => fs.statSync(safe(name)).size);
+  ipcMain.handle('ff:read', (_e, name, off, len) => {
+    const fd = fs.openSync(safe(name), 'r');
+    try {
+      const buf = Buffer.alloc(len);
+      const n = fs.readSync(fd, buf, 0, len, off);
+      return new Uint8Array(buf.buffer, buf.byteOffset, n);
+    } finally { fs.closeSync(fd); }
+  });
+  ipcMain.handle('ff:del', (_e, name) => { try { fs.unlinkSync(safe(name)); } catch (_) {} return true; });
+  ipcMain.handle('ff:cancel', (_e, id) => { const p = procs.get(id); if (p) p.kill(); return true; });
+
+  ipcMain.handle('ff:exec', (e, args) => new Promise(resolve => {
+    const id = nextJob++;
+    const wc = e.sender;
+    const want = targetLength(args);
+    let dur = want;
+    const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', ...args.map(String)],
+      { cwd: WORK, windowsHide: true });
+    procs.set(id, p);
+    let buf = '';
+    p.stderr.on('data', d => {
+      buf += d.toString();
+      const lines = buf.split(/\r|\n/);
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        if (!wc.isDestroyed()) wc.send('ff:log', line);
+        if (dur == null) { const m = /Duration:\s*([\d:.]+)/.exec(line); if (m) dur = parseTime(m[1]); }
+        const t = /time=\s*([\d:.]+)/.exec(line);
+        if (t && dur) {
+          const pr = Math.max(0, Math.min(1, parseTime(t[1]) / dur));
+          if (!wc.isDestroyed()) wc.send('ff:progress', pr);
+        }
+      }
+    });
+    p.on('error', err => { procs.delete(id); if (!wc.isDestroyed()) wc.send('ff:log', String(err)); resolve(1); });
+    p.on('close', code => {
+      procs.delete(id);
+      if (buf && !wc.isDestroyed()) wc.send('ff:log', buf);
+      if (!wc.isDestroyed()) wc.send('ff:progress', 1);
+      resolve(code == null ? 1 : code);
+    });
+  }));
+
+  ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('app:openExternal', (_e, url) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+  });
+}
+
+/* ---------- recording indicator: icon turns white with a blinking red dot ---------- */
+const ICON_DIR = path.join(__dirname, 'build', 'icons');
+const img = n => nativeImage.createFromPath(path.join(ICON_DIR, n + '.png'));
+function reducedMotion() {
+  try { const { systemPreferences } = require('electron'); return !!systemPreferences.getAnimationSettings().prefersReducedMotion; } catch (_) { return false; }
+}
+
+function webContentsOf(req) {
+  const w = BrowserWindow.getAllWindows().find(x => x.webContents.mainFrame === req.frame.top);
+  return (w || BrowserWindow.getAllWindows()[0]).webContents;
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 900, minHeight: 600,
+    backgroundColor: '#1d1d1d',
+    title: 'Recut',
+    icon: path.join(__dirname, 'build', 'icons', 'normal.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false // keep recording timers accurate when minimized
+    }
+  });
+  win.removeMenu();
+
+  const icons = { normal: img('normal'), on: img('rec_on'), off: img('rec_off'), badge: img('badge') };
+  let blink = null;
+  win.on('page-title-updated', (ev, title) => {
+    const rec = /^🔴/.test(title);
+    if (rec === !!win.__rec) return;
+    win.__rec = rec;
+    clearInterval(blink); blink = null;
+    if (rec) {
+      win.setIcon(icons.on);
+      if (process.platform === 'win32') win.setOverlayIcon(icons.badge, 'מקליט'); // also shows when the app is pinned
+      if (!reducedMotion()) {
+        let on = true;
+        blink = setInterval(() => { on = !on; if (!win.isDestroyed()) win.setIcon(on ? icons.on : icons.off); }, 700);
+      }
+    } else {
+      win.setIcon(icons.normal);
+      if (process.platform === 'win32') win.setOverlayIcon(null, '');
+    }
+  });
+  win.on('closed', () => clearInterval(blink));
+
+  // links open in the real browser, not inside Recut
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (ev, url) => {
+    if (!url.startsWith('file://')) { ev.preventDefault(); if (/^https:\/\//.test(url)) shell.openExternal(url); }
+  });
+
+  win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  if (process.env.RECUT_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
+  return win;
+}
+
+app.whenReady().then(() => {
+  const ses = session.defaultSession;
+  // the app only ever loads its own local page - allow camera/mic/screen/folder access without prompts
+  const allowed = new Set(['media', 'display-capture', 'fileSystem', 'fullscreen', 'clipboard-sanitized-write', 'mediaKeySystem']);
+  ses.setPermissionRequestHandler((wc, perm, cb, details) => {
+    const local = (details && (details.requestingUrl || '')).startsWith('file://');
+    cb(local && allowed.has(perm));
+  });
+  ses.setPermissionCheckHandler((wc, perm, origin) => allowed.has(perm));
+  ses.setDevicePermissionHandler(() => true);
+
+  // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
+  let pickSeq = 0;
+  ses.setDisplayMediaRequestHandler(async (req, cb) => {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false
+      });
+      if (process.env.RECUT_DEBUG) console.log('picker: sources', sources.length);
+      const wc = req.frame && req.frame.top ? webContentsOf(req) : BrowserWindow.getAllWindows()[0].webContents;
+      const own = BrowserWindow.getAllWindows().map(w => w.getMediaSourceId());
+      const list = sources
+        .filter(s => !own.includes(s.id)) // never offer Recut's own window
+        .map(s => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() }));
+
+      const token = ++pickSeq;
+      const choice = await new Promise(resolve => {
+        const h = (_e, t, c) => { if (t === token) { ipcMain.removeListener('pick-source-reply', h); resolve(c); } };
+        ipcMain.on('pick-source-reply', h);
+        if (process.env.RECUT_DEBUG) console.log('picker: sending', list.length);
+        wc.send('pick-source', token, list);
+      });
+      const src = choice && sources.find(s => s.id === choice.id);
+      if (!src) { cb({}); return; }
+      const grant = { video: src };
+      if (choice.audio && process.platform === 'win32') grant.audio = 'loopback'; // system sound
+      cb(grant);
+    } catch (err) { console.error('display picker failed:', err); cb({}); }
+  });
+
+  setupIpc();
+  const win = createWindow();
+  setupUpdates(win);
+});
+
+/* ---------- self-update from GitHub releases (public repo - no token needed) ---------- */
+function setupUpdates(win) {
+  if (!app.isPackaged) return;
+  let updater;
+  try { updater = require('electron-updater').autoUpdater; } catch (_) { return; }
+  updater.autoDownload = true;
+  updater.autoInstallOnAppQuit = true; // a downloaded update installs the next time Recut closes
+  const send = (ch, v) => { if (!win.isDestroyed()) win.webContents.send(ch, v); };
+  updater.on('update-downloaded', info => send('update-ready', info.version));
+  updater.on('error', err => console.warn('update check failed:', err && err.message));
+  ipcMain.handle('update:install', () => {
+    if (win.__rec) return false; // never restart in the middle of a recording
+    setImmediate(() => updater.quitAndInstall(true, true));
+    return true;
+  });
+  const check = () => updater.checkForUpdates().catch(() => {});
+  setTimeout(check, 8000);
+  setInterval(check, 4 * 3600 * 1000);
+}
+
+app.on('window-all-closed', () => { for (const p of procs.values()) { try { p.kill(); } catch (_) {} } cleanup(); app.quit(); });
+app.on('before-quit', cleanup);

@@ -1,0 +1,54 @@
+name: Build Windows app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+# a newer push replaces a build still running
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Version (1.<build number>.0 - the updater needs a rising number)
+        shell: pwsh
+        run: npm version "1.${{ github.run_number }}.0" --no-git-tag-version --allow-same-version
+      - name: FFmpeg (BtbN GPL build - NVENC, x265, SVT-AV1)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          New-Item -ItemType Directory -Force resources/ffmpeg | Out-Null
+          Get-ChildItem ff -Recurse -Include ffmpeg.exe | Copy-Item -Destination resources/ffmpeg
+          resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
+      - name: Self test (real app window + export engine on Windows)
+        run: npx electron test/run.js
+      - name: Package + publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --x64 --publish always
+      - name: Installer smoke test (silent install, start, uninstall)
+        shell: pwsh
+        run: |
+          $p = Start-Process .\dist\Recut-Setup.exe -ArgumentList "/S" -PassThru
+          $p.WaitForExit()
+          $exe = "$env:LOCALAPPDATA\Programs\recut\Recut.exe"
+          if (!(Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" ; throw "not installed" }
+          $a = Start-Process $exe -PassThru
+          Start-Sleep 15
+          if ($a.HasExited) { throw "app exited right after start" }
+          Stop-Process -Id $a.Id -Force
+          Get-Process Recut -ErrorAction SilentlyContinue | Stop-Process -Force
+          $u = Get-ChildItem "$env:LOCALAPPDATA\Programs\recut" -Filter "Uninstall*.exe" | Select-Object -First 1
+          if ($u) { Start-Process $u.FullName -ArgumentList "/S" -Wait }
+          Write-Host "INSTALLER SMOKE OK"

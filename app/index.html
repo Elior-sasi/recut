@@ -1,0 +1,2162 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recut — הקלטה, חיתוך ושמירה במקום אחד</title>
+<style>
+/* ---- Premiere-style dark theme ---- */
+:root{--bg:#1e1e1e;--panel:#252526;--panel2:#2d2d30;--deep:#141414;--line:#3a3a3d;--acc:#2d8ceb;--red:#e5484d;--green:#3fb950;--txt:#d6d6d6;--dim:#969696}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
+header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:linear-gradient(180deg,#333338,#28282c);border-bottom:1px solid var(--deep);flex-wrap:wrap;position:sticky;top:0;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+h1{font-size:14px;margin:0;margin-inline-end:auto;font-weight:600;letter-spacing:.3px}
+h1 b{color:var(--acc)}
+h1 small{color:var(--dim);font-weight:400;font-size:11px;margin-inline-start:8px}
+#bar2{display:flex;align-items:center;gap:10px;padding:6px 14px;background:var(--panel);border-bottom:1px solid var(--deep);font-size:12px;color:var(--dim);flex-wrap:wrap}
+.btn{background:linear-gradient(180deg,#3c3c41,#333338);border:1px solid #4c4c52;color:var(--txt);border-radius:6px;padding:6px 12px;font-size:12.5px;cursor:pointer;transition:all .13s;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.btn:hover:not(:disabled){background:linear-gradient(180deg,#45454b,#3a3a40);border-color:var(--acc);box-shadow:0 0 8px rgba(45,140,235,.3)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:linear-gradient(180deg,#3f97f2,#2678cc);border-color:#2678cc;color:#fff}
+.btn.primary:hover:not(:disabled){background:linear-gradient(180deg,#54a5f7,#2f83da)}
+.btn.ghost{background:transparent}
+.btn.small{padding:4px 9px;font-size:12px}
+.btn.recstop{width:40px;height:40px;border-radius:50%;background:#3a3a3d;border:2px solid var(--red);color:var(--red);font-size:15px;line-height:1}
+.btn.recstop.on{background:var(--red);color:#fff;border-color:var(--red)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:12px;padding:12px}
+@media(max-width:520px){#grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid #101012;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 12px rgba(0,0,0,.5)}
+.chead{display:flex;align-items:center;gap:8px;padding:7px 10px;background:linear-gradient(180deg,#313136,#2a2a2f);border-bottom:1px solid var(--deep)}
+.chead .title{font-weight:600;font-size:12.5px;color:var(--txt)}
+.badge{font-size:10.5px;color:var(--dim);background:var(--deep);border:1px solid var(--line);border-radius:3px;padding:2px 6px;direction:ltr;unicode-bidi:isolate}
+.badge.live{color:#fff;background:var(--red);border-color:var(--red)}
+.x{margin-inline-start:auto;background:none;border:none;color:var(--dim);font-size:14px;cursor:pointer}
+.x:hover{color:var(--red)}
+.vwrap{position:relative;background:#000;overflow:hidden}
+.cropbox{position:absolute;border:2px dashed #4db3ff;box-shadow:0 0 0 9999px rgba(0,0,0,.45);cursor:move;z-index:5;touch-action:none}
+.cropbox .chd{position:absolute;width:12px;height:12px;background:#4db3ff;border:1px solid #fff;border-radius:2px}
+.chd.hnw{left:-7px;top:-7px;cursor:nwse-resize}
+.chd.hne{right:-7px;top:-7px;cursor:nesw-resize}
+.chd.hsw{left:-7px;bottom:-7px;cursor:nesw-resize}
+.chd.hse{right:-7px;bottom:-7px;cursor:nwse-resize}
+.vwrap.theater{position:fixed;inset:0;z-index:100;background:#000}
+.vwrap.theater video{width:100%;height:100%;aspect-ratio:auto;object-fit:contain}
+video{width:100%;aspect-ratio:16/9;background:#000;display:block}
+.rectimer{position:absolute;top:8px;inset-inline-start:8px;display:none;align-items:center;gap:7px;background:rgba(0,0,0,.6);border-radius:3px;padding:4px 10px;direction:ltr;font-variant-numeric:tabular-nums;font-size:16px;font-weight:700;color:#ff6b6f}
+.rectimer .dot{width:10px;height:10px;border-radius:50%;background:var(--red);animation:blink 1s infinite}
+.nosig{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:rgba(0,0,0,.45);color:#ffd28a;font-size:13px;line-height:1.8;padding:14px;white-space:pre-wrap}
+@keyframes blink{0%,60%{opacity:1}61%,100%{opacity:.15}}
+.row{display:flex;align-items:center;gap:7px;padding:8px 10px;flex-wrap:wrap}
+.frow{display:flex;align-items:center;gap:7px;padding:7px 10px;background:var(--panel2);border-bottom:1px solid var(--deep)}
+.frow label{font-size:11.5px;color:var(--dim);white-space:nowrap}
+.fname{flex:1;min-width:120px;background:var(--deep);border:1px solid var(--line);color:var(--txt);border-radius:3px;padding:5px 8px;font-size:12.5px;direction:ltr;text-align:left}
+.fname:focus{outline:none;border-color:var(--acc)}
+.fext{color:var(--dim);font-size:12px;direction:ltr}
+.timer{font-variant-numeric:tabular-nums;color:var(--dim);font-size:15px;font-weight:600}
+.timer.on{color:#ff6b6f}
+.tlwrap{overflow-x:auto;margin:2px 10px;direction:ltr}
+.tlwrap::-webkit-scrollbar{height:8px}
+.tlwrap::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+.tl{position:relative;height:56px;width:100%;background:#161616;border:1px solid var(--deep);border-radius:3px;direction:ltr;background-repeat:no-repeat}
+.tl .sel{position:absolute;top:0;bottom:0;background:rgba(45,140,235,.25);border-inline:2px solid var(--acc);pointer-events:none}
+.tl input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
+.tl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:3px;height:56px;background:var(--acc);box-shadow:0 0 4px #000}
+.mini{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dim)}
+.autoval{width:52px;background:var(--deep);border:1px solid var(--line);color:var(--txt);border-radius:3px;padding:4px 4px;font-size:12.5px;direction:ltr;text-align:center}
+.autoval:focus{outline:none;border-color:var(--acc)}
+.alabel{font-size:12px;color:var(--txt)}
+.cdline{font-size:12px;color:var(--dim)}
+.cdline b{color:var(--txt);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;font-weight:600}
+.vu{position:relative;flex:1;min-width:120px;height:12px;background:#0d0d0d;border:1px solid var(--line);border-radius:3px;direction:ltr;overflow:hidden}
+.vufill{height:100%;width:0;background:linear-gradient(90deg,#3fb950,#d9c53c 70%,#e5484d);transition:width .05s linear}
+.vupeak{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:0}
+.vol{width:70px;accent-color:var(--acc)}
+.hint{font-size:11px;color:var(--dim);padding:0 10px 5px;opacity:.75}
+.tinfo{font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--dim);padding:1px 12px}
+.tinfo b{color:var(--txt);font-weight:600;direction:ltr;unicode-bidi:isolate}
+select{background:var(--deep);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font-size:12px}
+select:focus{outline:none;border-color:var(--acc)}
+.pbar{height:5px;background:var(--deep);border-radius:3px;margin:0 10px;overflow:hidden;display:none}
+.pbar .pfill{height:100%;width:0;background:var(--acc);transition:width .2s}
+.pct{font-size:11.5px;color:var(--acc);padding:2px 10px 0;direction:ltr;text-align:left;min-height:15px;font-variant-numeric:tabular-nums;font-weight:600}
+.status{font-size:11.5px;color:var(--dim);padding:5px 10px 9px;min-height:16px;white-space:pre-wrap}
+.status.err{color:#ff8589}
+.status.ok{color:#7ee2a8}
+#empty{grid-column:1/-1;text-align:center;color:var(--dim);padding:60px 20px;font-size:14px;line-height:2}
+dialog{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:18px;min-width:320px;max-width:92vw}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+#srcPick{width:min(980px,94vw)}
+#srcPick h4{margin:14px 0 8px;font-size:15px;color:var(--txt)}
+.spgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
+.spitem{display:flex;flex-direction:column;gap:6px;align-items:stretch;background:#262626;border:2px solid var(--line);border-radius:6px;padding:8px;color:var(--txt);cursor:pointer;font:inherit;font-size:14px;text-align:start;min-height:44px}
+.spitem img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:3px}
+.spitem span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spitem:hover{border-color:#5a5a5a}
+.spitem:focus-visible,.spitem[aria-pressed="true"]{outline:none;border-color:#4d8dff;box-shadow:0 0 0 2px #4d8dff}
+dialog h3{margin:0 0 12px;font-size:14px}
+dialog label{display:flex;flex-direction:column;gap:4px;margin-bottom:11px;font-size:12px;color:var(--dim)}
+dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
+.card:focus{outline:1px solid var(--acc);outline-offset:-1px}
+.card.expanded{position:fixed;inset:0;z-index:60;border-radius:0;overflow-y:auto;box-shadow:none}
+.card.expanded video{aspect-ratio:auto;height:56vh;width:100%;object-fit:contain}
+.card.expanded .tl{height:72px}
+.card.expanded .tl input[type=range]::-webkit-slider-thumb{height:72px}
+.admk{position:absolute;bottom:0;height:7px;background:#ff9f2e;opacity:.85;cursor:pointer;z-index:3}
+.segmk{position:absolute;top:0;height:7px;background:var(--green);opacity:.85;z-index:2;pointer-events:none}
+.segchip{background:#20303f;border:1px solid var(--acc);border-radius:3px;padding:2px 6px;font-size:11px;direction:ltr;display:inline-flex;align-items:center;gap:4px;margin-inline-end:4px}
+#errbar{display:none;background:#3a1114;color:#ffb3b5;border-bottom:1px solid var(--red);padding:9px 14px;font-size:12.5px;white-space:pre-wrap;line-height:1.6}
+#qpanel{position:fixed;top:0;bottom:0;inset-inline-start:0;width:320px;max-width:85vw;background:var(--panel2);border-inline-end:1px solid var(--deep);z-index:30;display:none;flex-direction:column;box-shadow:0 0 24px rgba(0,0,0,.6)}
+#qpanel.open{display:flex}
+#qpanel .qhead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--deep);font-weight:600;font-size:13px}
+#qlist{flex:1;overflow-y:auto;padding:8px}
+.qitem{background:var(--panel);border:1px solid var(--deep);border-radius:4px;padding:8px 10px;margin-bottom:8px}
+.qitem .qname{font-size:12.5px;font-weight:600;direction:ltr;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qitem .qmeta{font-size:11px;color:var(--dim);display:flex;gap:8px;align-items:center;margin-top:3px}
+.qitem .qst{flex:1;white-space:pre-wrap}
+.qitem .qx{background:none;border:none;color:var(--dim);cursor:pointer;float:inline-end;font-size:13px}
+.qitem .qx:hover{color:var(--red)}
+.qbar{height:4px;background:var(--deep);border-radius:2px;overflow:hidden;margin-top:6px}
+.qbar div{height:100%;width:0;background:var(--acc);transition:width .2s}
+.qfoot{padding:10px 12px;border-top:1px solid var(--deep);display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+  <h1><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAHdElNRQfqCx0LGhV/Dd3GAAAINElEQVR42uWbbXCUVxXHf+fZ3WSDElOQJCSAdVospcRUqVCHvJDRJk7bGf1gR6t+6AsttVpQmNHqB2fUmY4znbS0jjBYiFMVO3SsOoVpDbQ0IYACfSXJBIkWiRATAiEvwG4S9jl+uLts2Lfsss8mm/ifeSaTPPe5uf//vfecc8+9V0gALasE1RyEpajUIVoN3IpKEZCHkB1QAHwIvUAHaDPIHlTbEUal9UDcT2NSMMRxIboCeBioA0pArKnmOqEQhpEN+l+gEdgGchS4Iq0tiQXQ8koIKIjMA9YBjwKFU80rPUXoA3kB2ITShxVAjh2KFkDLKkAF0MWIPAPcDWR3jycPG/Q1lA1AJxbIsQNhAbS8CgI2CItRtoFUZc38dgwKKvuBR4ATYCNtB4M9HLAB5gH1CDOQPKG+rgLqgXkhc2bpsgoAF8I6VO5lZrIfpwH3GPumLi2rCI4AYSXKo8hMZn9VBEF4BGQFCBbgQXkIkWls7VNGEaoPoepxA8tAah2r2law7avRSdIQufaJB1Xz2KH6FSxr4u+i/2EdcJsbqAVK0yYeaticG+DmT4I3N3kNAgEYHobec9B/AcbGwqRi/Y/iIvjc7VBcCH3n4e334XR3WMjkUApa6waqg1MhfQGW3gI/eAKWLQG3O3kB1Ab/CJzrh7YOeKMZDr8DFy+FhQiRX7kcNj4Ot9wMLpcZbSdPwaat0HTQlElGBMO5WrSs4iTIjWmT9+bCL34CX6hKW0v8fvjb27Dtd/BBe1iABSXw3FOGfCS6TsP6H0Pnh0a0pNrNSSu4sEkPoaG/ZHH65AG8XqipgKd/CnffZQSwbVi1Ej51U+xvFi2AmsrwSEkGokUWkOdIo10uM+ydREkx/Gg91K42TnzB/MTDe0GJaUfyyHNnvee/oQDWr4WTXcZAJsLAgBkpSRtCEYe7LAaGL8LR92BkNH6Q6fXColJYWAoeT/T7haXwwNfh5Vehtw+K5kWXGRyCA4fN8E/WBgCZF6DnLPy8Hvr74/eMZZmerqmAB78BpfOjy1Svgj+/Blt+A99bCwUfC7+7eAkadsC7x1IiPzkCEAyMAgmGZsA2PfvSn+DUafjZkzA/wjbnz4aqz8OzW4zF/2K1KdN3Hva1GLcZCKQYDE2KAOOQqHEhV3foqBHi+49Fl//0bZA3C/7+jplWbrchHQjEDpySQHYlPETMiGk6AGfPRb8vLoSCfLCCRK9cMaK5XNdFPvsEIGgPzl+AvhgCeHPhI7PC0V7K8f90EIDQwihO05INcqatALZt3FxxDFd32Wcsfpq9nr0ChHx4bQ3MnRP9vrvH+HsHBZgkL6BhgvFg22Hy9305dpn3WuHS5WkmgFgm0svzxm+4y22GfV0NfO0rMKcgukz/ADQfSjnSm3oBSorNMnlsLL4AuTkmqJk7Jz65N5qg44Sj5CdHgFl58Jmy9Or4xz/hty+HM0UOIruMYCx090D9ZrMadHDuhzC5oXCq6PwXPP0rOHTERH//NwIMDsHeJnhxJ3x4KmPkJ0eAQAB8/mgX6HFDbm5sYh0nTJLzwkCqGZ4sFKC7B556FgaHw2TVNumrDd82Ke5ILC83sUDDjhQzPNkogM9vUt3nL1xL5IN2Ex88ud54ivHweODB++E/p+Gv+8zfMiRC5r2AAJbLuC+XK/xYFuxqhJdeMdMkEvmzYd1aKFsa3GnKDKbODYoYv97wB3izJXaZRaVmE6SkOGMiTG0cYFkwMATPbYW247HL3HE7fOdhkwewnV0KT70AAC4L/t0Fz2w2CdRYuKcWvvlVU3ZG5gMsC468C5sbzJo/Eh43PHA/3FWd2s7PtBEglNqaAqOYHQIQYRT3TZ5RzB4BGGcUN22F9gRG8Vv3GVfqwFTILgEYZxTrExjFFZ81U8IBU+CcAD6/SVhGYnAYRkZSi+QmMoqjo8FdoGwRQMTs/e1961oDNjIKjftiCzNRfSGjuOOPZgPkKvkxaHzLbLo6AGfWAiImSHlxJ1zyQeWdRoi9TfBq4/VtYIjA2BXY9nuzKly9yhi+N/fDX14Pl0m36VpW6ZxTDfnoWXnmp8+f/u7NNXUCPp8jO0IhOLsaDDXK5w//nm5DM1FnhACKE+YknktKx1WFiGYsH6DqBvzJnBNSwFZF4xCSnBzEweyNjo2h441f0poJliR55lfF5wZ6UW6c6Isev4+O4SFGYkRg4rIo/+EGiiruRGOFsdeBji3b6dr1esqi5loWt87OZ743qbNfvW6gAyHhOcFR2+b9wQHO+H0xdbLcLpbc9Ams5eWOkAcY2vkK3b7LSIonzxQYsW3m5uSSM9EegmiHBdpkblQkhu1E2DVJSLKtNtDsBtkD+l2QhfFK5lgW5fkFeMRMgchRIC4LT9cZAu3HHZsCHx0cotCbh5XCFNDgFFg6O3/i3lfOILJHtKzCA2wxt8MkYeUB2447VKy8PMTjnFe1/X50dDRlB2UBLsua4CvFXA3icTfKGMJ2lHsR4h6bFcCdSFW/3/gTh+AimEzNDHoRGlDGLBBQOYLIC2gaEz3yvL8TT0agCvJrkMOIYElbC0AA5XmE3ZmSPCuggMpu0F+C2tLaEloNWoD2oboRZf80MvipsRf2AxtB+kIRqgUgbc3Bs3fSCawBdpn9qxkCxQbZjeoaoBNRpO0gRF2dLQuetxc+DjwB8hhQ6NBqYUqYA2fNnOd5lD7ERloPXi2R+PI0egewBuFLKCVIll+eDsMGukEbge0oR4CAtEXfIk/Yr1pWAZBjrsxTB6xGZAmouT6fyW3blKAK+FB6EY4DTSB7gXZgNNat8RD+B4qG5uEj01RGAAAAAElFTkSuQmCC" alt="" width="22" height="22" style="vertical-align:-5px;border-radius:5px;margin-inline-end:6px"><b>Recut</b><small>הקלטה · חיתוך · שמירה — במקום אחד</small></h1>
+  <button class="btn primary" id="addScreen">🖥️ הקלטת מסך</button>
+  <button class="btn primary" id="addDevice">📡 מקור HDMI</button>
+  <button class="btn" id="qtoggle">📚 רשימת פרקים (<span id="qcount">0</span>)</button>
+</header>
+<div id="bar2">
+  <button class="btn small" id="pickDir">📁 <span id="dirName">בחר תיקיית שמירה קבועה</span></button>
+  <label class="mini">🏷️ תבנית שם פרק:
+    <input id="nameTpl" class="fname" style="max-width:210px;flex:none" placeholder="למשל: המלך שאמאן - פרק {n}">
+  </label>
+  <button class="btn small" id="tplReset" title="אפס את מונה הפרקים ל־1">אפס מונה</button>
+  <span id="dirHint">טיפ: בחר תיקייה בתוך Google Drive (עם Drive for Desktop מותקן) — וכל שמירה תעלה לענן אוטומטית. התיקייה נשמרת עד שתחליף אותה.</span>
+</div>
+<div id="errbar"></div>
+
+<div id="qpanel">
+  <div class="qhead">📚 רשימת פרקים לשמירה<button class="x" id="qclose" title="הסתר">✕</button></div>
+  <div id="qlist"></div>
+  <div class="qfoot">
+    <button class="btn primary" id="qsaveall">💾 שמור את כולם</button>
+    <span id="qstatus"></span>
+  </div>
+</div>
+
+<div id="grid">
+  <div id="empty">
+    עדיין אין מקורות.<br>
+    לחץ <b>📡 מקור HDMI</b> כדי לבחור את כרטיס הלכידה שלך (עד 4K, לפי יכולת הכרטיס),<br>
+    או <b>🖥️ הקלטת מסך</b> להקלטת מסך/חלון. אפשר לפתוח כמה מקורות ולהקליט במקביל.
+  </div>
+</div>
+
+<dialog id="srcPick" aria-labelledby="srcPickTitle">
+  <h3 id="srcPickTitle">מה להקליט?</h3>
+  <h4>מסכים</h4>
+  <div class="spgrid" id="spScreens" role="group" aria-label="מסכים"></div>
+  <h4>חלונות</h4>
+  <div class="spgrid" id="spWindows" role="group" aria-label="חלונות"></div>
+  <label class="chk" style="margin-top:12px"><input type="checkbox" id="spAudio" checked> כולל צליל המחשב</label>
+  <div class="row" style="padding:0;justify-content:flex-end">
+    <button class="btn ghost" id="spCancel">ביטול</button>
+    <button class="btn primary" id="spOk" disabled>הקלט את זה</button>
+  </div>
+</dialog>
+<dialog id="devDlg">
+  <h3>📡 בחירת מקור לכידה</h3>
+  <label>מכשיר (כרטיס הלכידה מופיע כאן)
+    <select id="devSel"></select>
+  </label>
+  <label>רזולוציה מבוקשת
+    <select id="resSel">
+      <option value="3840x2160">4K — ‎3840×2160</option>
+      <option value="2560x1440">QHD — ‎2560×1440</option>
+      <option value="1920x1080" selected>Full HD — ‎1920×1080</option>
+      <option value="1280x720">HD — ‎1280×720</option>
+    </select>
+  </label>
+  <label>קצב פריימים
+    <select id="fpsSel"><option value="60">60</option><option value="30" selected>30</option></select>
+  </label>
+  <label>איכות הקלטה (הבחירה נשמרת כברירת מחדל קבועה)
+    <select id="qSel">
+      <option value="0.55" selected>איכות גבוהה, גודל קובץ בינוני — ‎~3GB לשעה ב־1080p</option>
+      <option value="1">איכות ללא הבחנה, גודל קובץ גדול — ‎~5.4GB לשעה</option>
+      <option value="1.8">כמעט ללא אובדן, גודל קובץ עצום — ‎~10GB לשעה</option>
+      <option value="0.3">חיסכון מרבי, להקלטות ארוכות — ‎~1.6GB לשעה</option>
+    </select>
+  </label>
+  <label id="recCodecWrap" style="display:none">קודק הקלטה (נשמר קבוע, חל גם על הקלטת מסך)
+    <select id="recCodecSel">
+      <option value="h264">H.264 - תואם לכל מקום</option>
+      <option value="hevc">HEVC - קובץ קטן בערך פי 2</option>
+      <option value="av1">AV1 - הקובץ הכי קטן</option>
+    </select>
+  </label>
+  <label>ערוץ אודיו (השמע מה־HDMI)
+    <select id="audSel"></select>
+  </label>
+  <div class="row" style="padding:0;justify-content:flex-end">
+    <button class="btn ghost" id="devCancel">ביטול</button>
+    <button class="btn primary" id="devOpen">פתח מקור</button>
+  </div>
+</dialog>
+
+<script type="module">
+const NATIVE_APP = !!(window.recut && window.recut.native);
+
+const grid = document.getElementById('grid');
+const empty = document.getElementById('empty');
+
+/* ---------- visible error reporting ---------- */
+const errbar = document.getElementById('errbar');
+function showErr(msg) { errbar.style.display = 'block'; errbar.textContent = msg; }
+// benign media interruptions (pause during play, source closed mid-load) are not real errors
+const benignErr = m => /abort|interrupted|user agent|play\(\) request|fetching process/i.test(String(m || ''));
+window.addEventListener('error', e => { if (benignErr(e.message)) return; showErr('⚠️ שגיאת דף: ' + (e.message || e.type)); });
+window.addEventListener('unhandledrejection', e => {
+  const m = (e.reason && (e.reason.message || e.reason)) || '';
+  if (benignErr(m)) { e.preventDefault && e.preventDefault(); return; }
+  showErr('⚠️ שגיאה: ' + (m || 'לא ידועה'));
+});
+const safePlay = vd => { try { const p = vd.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {} };
+/* friendly explanation when a clip's source file vanished from disk */
+const fsGoneMsg = e => /could not be found|NotFoundError|NotReadableError.*file/i.test(String(e && (e.name + ' ' + e.message)))
+  ? 'קובץ המקור של הקליפ כבר לא נמצא בדיסק — כנראה נמחק ("מחק מקור גולמי"?), הוזז, או ש־OneDrive/Drive העביר אותו לענן בלבד.\nפתרון: קליק ימני על התיקייה ← "שמור תמיד במכשיר זה" (OneDrive) / "Available offline" (Drive), והקלט מחדש.'
+  : null;
+/* keep the machine awake while recording — prevents frozen video / audio desync */
+let wakeLock = null, activeRecs = 0;
+async function keepAwake(on) {
+  try {
+    if (on && navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { const wl = wakeLock; wakeLock = null; await wl.release(); }
+  } catch (_) {}
+}
+/* system notification + beep when encoding finishes */
+async function notifyDone(msg) {
+  try {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification('🎬 Recut', { body: msg });
+    }
+  } catch (_) {}
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ac = new AC();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 880; g.gain.value = 0.12;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime + 0.18);
+    setTimeout(() => { try { ac.close(); } catch (_) {} }, 600);
+  } catch (_) {}
+}
+const askNotifyPerm = () => { try { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission(); } catch (_) {} };
+/* taskbar icon: red dot while recording */
+function setRecIcon(on) {
+  try {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      x.font = '50px serif';
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText('🎬', 32, 35);
+      if (on) {
+        x.fillStyle = '#e5484d';
+        x.beginPath(); x.arc(47, 47, 15, 0, 7); x.fill();
+        x.strokeStyle = '#fff'; x.lineWidth = 4; x.stroke();
+      }
+      let l = document.querySelector('link[rel="icon"]');
+      if (!l) { l = document.createElement('link'); l.rel = 'icon'; document.head.appendChild(l); }
+      l.href = c.toDataURL('image/png');
+    }
+  } catch (_) {}
+  document.title = (on ? '🔴 מקליט — ' : '') + 'Recut — הקלטה, חיתוך ושמירה במקום אחד';
+}
+setRecIcon(false);
+if (NATIVE_APP) {
+  /* running inside the Recut desktop app - browser checks don't apply */
+} else if (window.top !== window.self) {
+  showErr('⚠️ הקובץ נפתח בתוך תצוגה מקדימה/מסגרת — הרשאות מצלמה והקלטת מסך חסומות כאן.\nשמור את הקובץ למחשב ופתח אותו ישירות ב־Chrome (לחיצה כפולה על הקובץ).');
+} else if (!navigator.mediaDevices || !window.MediaRecorder) {
+  showErr('⚠️ הדפדפן הזה לא חושף את ממשקי ההקלטה (mediaDevices / MediaRecorder).\nפתח את הקובץ ב־Chrome או Edge עדכניים, לא בתצוגה מקדימה של אפליקציה אחרת.');
+} else if (navigator.userAgent.includes('Firefox')) {
+  showErr('ℹ️ זוהה Firefox. הכלי יעבוד, אבל ב־Firefox ההקלטה נשמרת כ־WebM שנתקע בקבצים גדולים, ואין תיקיית שמירה קבועה.\nמומלץ מאוד לפתוח את הקובץ הזה ב־Chrome או Edge — שם ההקלטה היא MP4 שנחתך חלק גם באורך מלא.');
+}
+
+/* ---------- helpers ---------- */
+const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+const fmtTime = t => {
+  if (!isFinite(t) || t < 0) t = 0;
+  return `${pad(Math.floor(t / 60))}:${pad(Math.floor(t % 60))}.${pad(Math.floor((t % 1) * 1000), 3)}`;
+};
+const fmtClock = s => `${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}`;
+const fmtHMS = s => `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(Math.floor(s % 60))}`;
+const stamp = () => {
+  const d = new Date();
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+};
+const mb = b => (b / 1048576).toFixed(1) + ' MB';
+const sanitize = s => (s || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+function hideEmpty() { empty.style.display = 'none'; }
+
+const REC_MIMES = {
+  hevc: ['video/mp4;codecs="hvc1.1.6.L120.B0,mp4a.40.2"', 'video/mp4;codecs=hvc1', 'video/mp4;codecs=hev1'],
+  av1: ['video/mp4;codecs="av01.0.08M.08,mp4a.40.2"', 'video/mp4;codecs=av01', 'video/mp4;codecs=av1']
+};
+const recSupported = c => c === 'h264' || (REC_MIMES[c] || []).some(m => { try { return MediaRecorder.isTypeSupported(m); } catch (_) { return false; } });
+// HEVC/AV1 reach the same picture quality at a lower bitrate - that's where the smaller files come from
+const REC_BITRATE = { h264: 1, hevc: 0.6, av1: 0.5 };
+function recCodecPref() {
+  if (!NATIVE_APP) return 'h264';
+  let c = 'h264';
+  try { c = localStorage.getItem('recutRecCodec') || 'h264'; } catch (_) {}
+  return recSupported(c) ? c : 'h264';
+}
+function pickMime(codec) {
+  for (const m of (REC_MIMES[codec] || [])) { try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (_) {} }
+  const cands = [
+    'video/mp4;codecs="avc1.640033,mp4a.40.2"',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+    'video/webm;codecs=h264,opus',
+    'video/webm;codecs=h264',
+    'video/webm;codecs=vp9,opus',
+    'video/webm'
+  ];
+  for (const m of cands) if (MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+
+function bitrateFor(w, h) {
+  const px = (w || 1920) * (h || 1080);
+  if (px >= 3840 * 2160 * 0.9) return 45e6;
+  if (px >= 2560 * 1440 * 0.9) return 24e6;
+  return 12e6;
+}
+
+/* ---------- persistent output folder (Drive sync friendly) ---------- */
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('studio-db', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(k, v) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const t = db.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(v, k);
+    t.oncomplete = res; t.onerror = () => rej(t.error);
+  });
+}
+async function idbGet(k) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const t = db.transaction('kv', 'readonly');
+    const g = t.objectStore('kv').get(k);
+    g.onsuccess = () => res(g.result); g.onerror = () => rej(g.error);
+  });
+}
+
+let outDir = null;
+const dirNameEl = document.getElementById('dirName');
+function updDir() { dirNameEl.textContent = outDir ? ('תיקייה: ' + outDir.name + ' ✓') : 'בחר תיקיית שמירה קבועה'; }
+document.getElementById('pickDir').onclick = async () => {
+  if (!window.showDirectoryPicker) { showErr('⚠️ הדפדפן לא תומך בבחירת תיקייה קבועה (נדרש Chrome/Edge עדכני).'); return; }
+  try {
+    outDir = await window.showDirectoryPicker({ mode: 'readwrite' });
+    try { await idbSet('outdir', outDir); } catch (_) { /* folder kept for this session only */ }
+    updDir();
+  } catch (e) { /* cancelled */ }
+};
+(async () => { // restore saved folder
+  try {
+    if (typeof indexedDB === 'undefined') return;
+    const h = await idbGet('outdir');
+    if (h) { outDir = h; updDir(); }
+  } catch (_) {}
+})();
+async function ensureDirPerm() {
+  if (!outDir) return false;
+  try {
+    if (await outDir.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
+    return (await outDir.requestPermission({ mode: 'readwrite' })) === 'granted';
+  } catch (e) { return false; }
+}
+async function saveBlobDialog(blob, name) {
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: name });
+      const w = await h.createWritable();
+      await w.write(blob); await w.close();
+      return true;
+    } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+  return true;
+}
+// returns: 'folder' | 'dialog' | 'cancel'
+async function saveOut(blob, name, dirOk) {
+  if (outDir && dirOk) {
+    const fh = await outDir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable();
+    await w.write(blob); await w.close();
+    return 'folder';
+  }
+  return (await saveBlobDialog(blob, name)) ? 'dialog' : 'cancel';
+}
+
+/* ---------- ffmpeg (loaded on first export) ---------- */
+let ffmpeg = null, ffmpegLoading = null, curProgFill = null, curProgText = null, curProgStart = 0, lastFFLog = '';
+const FF_CDNS = [
+  { name: 'unpkg',    core: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd' },
+  { name: 'jsdelivr', core: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd' }
+];
+/* self-contained classic worker — no cross-origin module imports, robust on file:// */
+const FF_WORKER_SRC = `
+self.onmessage = async function (e) {
+  var id = e.data.id, type = e.data.type, data = e.data.data;
+  try {
+    var res;
+    if (type === 'load') {
+      // core script is embedded in this worker blob; wasm arrives as a transferred ArrayBuffer
+      self.core = await self.createFFmpegCore({ wasmBinary: data.wasm });
+      self.core.setLogger(function (m) { self.postMessage({ type: 'log', data: m }); });
+      self.core.setProgress(function (p) { self.postMessage({ type: 'progress', data: p }); });
+      res = true;
+    } else if (type === 'exec') {
+      self.core.setTimeout(-1);
+      self.core.exec.apply(self.core, ['-nostdin', '-y'].concat(data.args));
+      res = self.core.ret;
+      self.core.reset();
+    } else if (type === 'write') { self.core.FS.writeFile(data.path, data.buf); res = true; }
+    else if (type === 'read') { res = self.core.FS.readFile(data.path); }
+    else if (type === 'del') { self.core.FS.unlink(data.path); res = true; }
+    if (res instanceof Uint8Array) self.postMessage({ id: id, type: 'ok', data: res }, [res.buffer]);
+    else self.postMessage({ id: id, type: 'ok', data: res });
+  } catch (err) {
+    self.postMessage({ id: id, type: 'err', data: String(err && err.message || err) });
+  }
+};
+`;
+let ffLogHook = null;
+function makeFFClient(coreText, wasmBuf) {
+  // embed the whole core inside the worker blob — no importScripts, no cross-blob fetches (file:// safe)
+  const w = new Worker(URL.createObjectURL(new Blob([coreText, '\n;\n', FF_WORKER_SRC], { type: 'text/javascript' })));
+  const pend = {};
+  let nid = 1;
+  w.onmessage = e => {
+    const m = e.data;
+    if (m.type === 'log') {
+      const msg = m.data && m.data.message;
+      if (msg) { lastFFLog = msg; if (ffLogHook) ffLogHook(msg); }
+      return;
+    }
+    if (m.type === 'progress') {
+      const pct = Math.max(0, Math.min(100, ((m.data && m.data.progress) || 0) * 100));
+      if (curProgFill) curProgFill.style.width = Math.max(2, pct) + '%';
+      if (curProgText) {
+        let t = pct.toFixed(0) + '%';
+        if (curProgStart && pct > 2 && pct < 100) {
+          const el2 = (performance.now() - curProgStart) / 1000;
+          const rem = el2 * (100 - pct) / pct;
+          if (isFinite(rem) && rem >= 1) t += ' · נותרו ~' + fmtClock(Math.round(rem));
+        }
+        curProgText.textContent = t;
+      }
+      return;
+    }
+    const p = pend[m.id];
+    if (!p) return;
+    delete pend[m.id];
+    if (m.type === 'ok') p.res(m.data); else p.rej(new Error(m.data));
+  };
+  w.onerror = ev => {
+    const err = new Error('שגיאת worker: ' + (ev.message || 'לא ידועה'));
+    for (const k of Object.keys(pend)) { pend[k].rej(err); delete pend[k]; }
+  };
+  const call = (type, data, trans) => new Promise((res, rej) => {
+    const id = nid++;
+    pend[id] = { res, rej };
+    w.postMessage({ id, type, data }, trans || []);
+  });
+  return {
+    load: () => call('load', { wasm: wasmBuf }, [wasmBuf]),
+    writeFile: (path, buf) => call('write', { path, buf }, [buf.buffer]),
+    exec: args => call('exec', { args }),
+    readFile: path => call('read', { path }),
+    deleteFile: path => call('del', { path })
+  };
+}
+const withTimeout = (p, ms, what) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' — נתקע')), ms))]);
+// download with live progress + stall detection (aborts if no data arrives for 20s)
+async function fetchProgress(url, type, onPct, stallMs = 20000) {
+  const ctrl = new AbortController();
+  let stallTimer = setTimeout(() => ctrl.abort(), stallMs);
+  const bump = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => ctrl.abort(), stallMs); };
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = +r.headers.get('Content-Length') || 0;
+    if (!r.body) return await r.blob();
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bump();
+      chunks.push(value);
+      got += value.length;
+      if (onPct && total) onPct(got / total);
+    }
+    return new Blob(chunks, { type });
+  } finally { clearTimeout(stallTimer); }
+}
+async function loadFFFrom(cdn, onStatus) {
+  const coreBlob = await fetchProgress(`${cdn.core}/ffmpeg-core.js`, 'text/javascript');
+  const wasmBlob = await fetchProgress(`${cdn.core}/ffmpeg-core.wasm`, 'application/wasm',
+    p => { if (onStatus) onStatus(`מוריד את מנוע ההמרה מ־${cdn.name}: ${Math.round(p * 100)}% (חד־פעמי, ~31MB)`); });
+  if (onStatus) onStatus('מרכיב את המנוע...');
+  const f = makeFFClient(await coreBlob.text(), await wasmBlob.arrayBuffer());
+  await withTimeout(f.load(), 40000, 'אתחול המנוע');
+  return f;
+}
+/* ---------- native engine (Recut desktop app): real ffmpeg + GPU encoders ---------- */
+const NATIVE = NATIVE_APP;
+let nativeCaps = null;
+async function getCaps() {
+  if (!NATIVE) return null;
+  if (!nativeCaps) nativeCaps = await window.recut.caps();
+  return nativeCaps;
+}
+function makeNativeClient() {
+  const R = window.recut;
+  R.onLog(msg => { lastFFLog = msg; if (ffLogHook) ffLogHook(msg); });
+  R.onProgress(pr => {
+    const pct = Math.max(0, Math.min(100, pr * 100));
+    if (curProgFill) curProgFill.style.width = Math.max(2, pct) + '%';
+    if (curProgText) {
+      let t = pct.toFixed(0) + '%';
+      if (curProgStart && pct > 2 && pct < 100) {
+        const el2 = (performance.now() - curProgStart) / 1000;
+        const rem = el2 * (100 - pct) / pct;
+        if (isFinite(rem) && rem >= 1) t += ' · נותרו ~' + fmtClock(Math.round(rem));
+      }
+      curProgText.textContent = t;
+    }
+  });
+  const SL = 32 * 1024 * 1024;
+  return {
+    native: true,
+    writeFile: (path, buf) => R.put(path, buf, false),
+    // streams a Blob/File to the engine in slices - no 2GB limit, low memory
+    writeBlob: async (path, blob) => {
+      if (!blob.size) return R.put(path, new Uint8Array(0), false);
+      for (let off = 0; off < blob.size; off += SL) {
+        const part = new Uint8Array(await blob.slice(off, off + SL).arrayBuffer());
+        await R.put(path, part, off > 0);
+      }
+    },
+    exec: args => R.exec(args),
+    readFile: async path => {
+      const n = await R.size(path);
+      return R.read(path, 0, n);
+    },
+    readBlob: async (path, type) => {
+      const n = await R.size(path), parts = [];
+      for (let off = 0; off < n; off += SL) parts.push(await R.read(path, off, Math.min(SL, n - off)));
+      return new Blob(parts, { type });
+    },
+    deleteFile: path => R.del(path)
+  };
+}
+async function ffPut(ff, name, blob) {
+  if (ff.writeBlob) return ff.writeBlob(name, blob);
+  return ff.writeFile(name, new Uint8Array(await blob.arrayBuffer()));
+}
+/* encoder args for a full re-encode; codec = 'h264' | 'hevc' | 'av1' */
+async function videoEncArgs(codec) {
+  const caps = await getCaps();
+  const sw264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'];
+  if (!caps) return { args: sw264, label: 'H.264 (מעבד)' };
+  const enc = caps[codec] || caps.h264;
+  const T = {
+    h264_nvenc: ['-c:v', 'h264_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-pix_fmt', 'yuv420p'],
+    hevc_nvenc: ['-c:v', 'hevc_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '24', '-b:v', '0', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1'],
+    av1_nvenc:  ['-c:v', 'av1_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '30', '-b:v', '0', '-pix_fmt', 'yuv420p'],
+    libx264:    sw264,
+    libx265:    ['-c:v', 'libx265', '-preset', 'fast', '-crf', '24', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1'],
+    libsvtav1:  ['-c:v', 'libsvtav1', '-preset', '8', '-crf', '32', '-pix_fmt', 'yuv420p']
+  };
+  const names = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
+  const used = enc === caps[codec] ? codec : 'h264';
+  return { args: T[enc] || sw264, label: names[used] + (/nvenc/.test(enc) ? ' (כרטיס מסך)' : ' (מעבד)'), codec: used };
+}
+
+// hooks for the automated self-test (no effect in normal use)
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c) };
+async function getFFmpeg(onStatus) {
+  if (ffmpeg) return ffmpeg;
+  if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
+  if (!ffmpegLoading) {
+    ffmpegLoading = (async () => {
+      let lastErr = null;
+      for (const cdn of FF_CDNS) {
+        try {
+          if (onStatus) onStatus(`מתחבר לשרת ${cdn.name}...`);
+          ffmpeg = await loadFFFrom(cdn, onStatus);
+          return ffmpeg;
+        } catch (e) {
+          lastErr = e;
+          console.warn('ffmpeg load failed from ' + cdn.name, e);
+          if (onStatus) onStatus(`השרת ${cdn.name} לא מגיב — עובר לשרת גיבוי...`);
+        }
+      }
+      throw new Error('טעינת מנוע ההמרה נכשלה משני השרתים (בדוק חיבור אינטרנט). פרטים: ' + (lastErr && lastErr.message || lastErr));
+    })();
+    ffmpegLoading.catch(() => { ffmpegLoading = null; });
+  }
+  return ffmpegLoading;
+}
+
+/* ---------- shared trim engine (used by editor + episode queue) ---------- */
+/* Smart Cut: re-encode only the few frames at the edges, stream-copy the body.
+   Frame-accurate at near-copy speed. Returns false if not applicable (caller falls back). */
+async function smartCut(ff, job, inName, outName, say, srcCodec) {
+  const ext = job.fmt;
+  const junk = ['sc_head.' + ext, 'sc_mid.' + ext, 'sc_tail.' + ext, 'sc_list.txt'];
+  try {
+    const kfs = [];
+    ffLogHook = m => { const r = /pts_time:([\d.]+)/.exec(m); if (r) kfs.push(parseFloat(r[1])); };
+    say('⚡ מאתר נקודות מפתח (סריקה מהירה)...');
+    await ff.exec(['-skip_frame', 'nokey', '-i', inName, '-vf', 'showinfo', '-an', '-f', 'null', '-']);
+    ffLogHook = null;
+    kfs.sort((a, b) => a - b);
+    const K1 = kfs.find(t => t >= job.s + 0.02);
+    let K2 = null;
+    for (let i = kfs.length - 1; i >= 0; i--) { if (kfs[i] <= job.e - 0.02) { K2 = kfs[i]; break; } }
+    if (K1 == null || K2 == null || K2 <= K1 || (K2 - K1) < 2) return false; // selection too short / no keyframes
+    const EDGE = {
+      h264: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
+      hevc: ['-c:v', 'libx265', '-preset', 'fast', '-crf', '22', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1'],
+      av1: ['-c:v', 'libsvtav1', '-preset', '8', '-crf', '30', '-pix_fmt', 'yuv420p']
+    };
+    if (!EDGE[srcCodec || 'h264']) return false;
+    const enc = [...EDGE[srcCodec || 'h264'],
+                 ...(job.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an'])];
+    const parts = [];
+    if (K1 - job.s > 0.04) {
+      say('⚡ מקודד שוליים (התחלה, ' + (K1 - job.s).toFixed(1) + ' שנ׳)...');
+      if (await ff.exec(['-ss', job.s.toFixed(3), '-i', inName, '-t', (K1 - job.s).toFixed(3), ...enc, 'sc_head.' + ext])) return false;
+      parts.push('sc_head.' + ext);
+    }
+    say('⚡ מעתיק את גוף הקטע ללא קידוד...');
+    if (await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-t', (K2 - K1).toFixed(3), '-c', 'copy', '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
+    parts.push('sc_mid.' + ext);
+    if (job.e - K2 > 0.04) {
+      say('⚡ מקודד שוליים (סוף, ' + (job.e - K2).toFixed(1) + ' שנ׳)...');
+      if (await ff.exec(['-ss', K2.toFixed(3), '-i', inName, '-t', (job.e - K2).toFixed(3), ...enc, 'sc_tail.' + ext])) return false;
+      parts.push('sc_tail.' + ext);
+    }
+    say('⚡ מחבר את החלקים...');
+    await ff.writeFile('sc_list.txt', new TextEncoder().encode(parts.map(p => "file '" + p + "'").join('\n') + '\n'));
+    if (await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sc_list.txt', '-c', 'copy', outName])) return false;
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    ffLogHook = null;
+    for (const f2 of junk) { try { await ff.deleteFile(f2); } catch (_) {} }
+  }
+}
+
+// multi-segment: trim each range and stitch into one file (always re-encodes)
+function buildConcatArgs(job, inName, outName, venc) {
+  const parts = [];
+  job.segs.forEach(([s, e], i) => {
+    parts.push(`[0:v]trim=start=${s.toFixed(3)}:end=${e.toFixed(3)},setpts=PTS-STARTPTS[v${i}]`);
+    if (job.hasAudio) parts.push(`[0:a]atrim=start=${s.toFixed(3)}:end=${e.toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`);
+  });
+  const n = job.segs.length;
+  const pads = job.segs.map((_, i) => job.hasAudio ? `[v${i}][a${i}]` : `[v${i}]`).join('');
+  parts.push(`${pads}concat=n=${n}:v=1:a=${job.hasAudio ? 1 : 0}${job.hasAudio ? '[vc][ac]' : '[vc]'}`);
+  let vOut = '[vc]';
+  if (job.vf) { parts.push(`[vc]${job.vf}[vs]`); vOut = '[vs]'; }
+  const args = ['-i', inName, '-filter_complex', parts.join(';'), '-map', vOut];
+  if (job.hasAudio) args.push('-map', '[ac]', '-c:a', 'aac', '-b:a', '192k');
+  args.push(...venc, '-movflags', '+faststart', outName);
+  return args;
+}
+
+// job: {blob, inExt, hasAudio, s, e, segs?, fmt, precise, vf}
+async function processTrim(job, ui) {
+  const say = (ui && ui.status) ? ui.status : (() => {});
+  const ff = await getFFmpeg(say);
+  const inName = 'in.' + job.inExt;
+  let outName = 'out.' + job.fmt;
+  say('מעביר את הווידאו למנוע...');
+  await ffPut(ff, inName, job.blob);
+
+  /* resolve the video filter chain: crop (manual / ratio / auto black-bar) + scale */
+  let effVf = job.vf || null;
+  if (job.crop) {
+    let cropF = null;
+    if (job.crop.type === 'rect') {
+      const ev2 = n => Math.max(2, Math.round(n / 2) * 2);
+      cropF = `crop=${ev2(job.crop.w)}:${ev2(job.crop.h)}:${Math.max(0, Math.round(job.crop.x / 2) * 2)}:${Math.max(0, Math.round(job.crop.y / 2) * 2)}`;
+    } else if (job.crop.type === 'margins') {
+      const { l, r, t, b } = job.crop;
+      cropF = `crop=iw-${l + r}:ih-${t + b}:${l}:${t}`;
+    } else if (job.crop.type === 'ratio') {
+      const { a, b } = job.crop;
+      cropF = `crop=w='min(iw,ih*${a}/${b})':h='min(ih,iw*${b}/${a})'`;
+    } else if (job.crop.type === 'auto') {
+      say('🔍 מזהה פסים שחורים...');
+      let det = null;
+      ffLogHook = m => { const r = /crop=(\d+):(\d+):(\d+):(\d+)/.exec(m); if (r) det = r.slice(1).map(Number); };
+      const mid = Math.max(job.s, (job.s + job.e) / 2 - 5);
+      await ff.exec(['-ss', mid.toFixed(2), '-i', inName, '-t', '10', '-vf', 'cropdetect=24:2:1', '-an', '-f', 'null', '-']);
+      ffLogHook = null;
+      if (det && det[0] > 0 && det[1] > 0) cropF = `crop=${det[0]}:${det[1]}:${det[2]}:${det[3]}`;
+      else say('לא זוהו פסים שחורים — ממשיך בלי Crop');
+    }
+    if (cropF) effVf = effVf ? cropF + ',' + effVf : cropF;
+  }
+  if (job.stretch && job.stretch > 1.02) {
+    // stretch video timestamps back to real wall-clock length; audio is resampled to match
+    const sp = `setpts=PTS*${(+job.stretch).toFixed(4)}`;
+    effVf = effVf ? sp + ',' + effVf : sp;
+  }
+  job = Object.assign({}, job, {
+    vf: effVf,
+    precise: job.precise || (job.stretch > 1.02),
+    mode: (job.stretch > 1.02) ? 'precise' : job.mode
+  });
+
+  const codec = job.codec || 'h264';
+  const ve = await videoEncArgs(codec);
+  // what codec is the recording itself? (H.264 / HEVC / AV1)
+  let srcCodec = 'h264';
+  if (NATIVE) {
+    ffLogHook = m => { const r = /Video:\s*(h264|hevc|av1|vp9|vp8)/.exec(m); if (r) srcCodec = r[1]; };
+    await ff.exec(['-i', inName]);
+    ffLogHook = null;
+  }
+  // Smart Cut copies the body as-is, so the chosen codec must match the recording - otherwise full encode
+  if (ve.codec && ve.codec !== srcCodec && job.mode === 'smart') job = Object.assign({}, job, { precise: true, mode: 'precise' });
+  const outCodec = job.mode === 'fast' && !job.vf ? srcCodec : (ve.codec || 'h264');
+  if (outCodec === 'av1' && job.fmt === 'mov') job = Object.assign({}, job, { fmt: 'mp4' });
+  if (job.fmt !== outName.split('.').pop()) outName = 'out.' + job.fmt;
+  const s = job.s.toFixed(3), e = job.e.toFixed(3), len = (job.e - job.s).toFixed(3);
+  const audioArgs = job.hasAudio
+    ? ['-af', 'aresample=async=1', '-c:a', 'aac', '-b:a', '192k'] // active A/V resync while re-encoding
+    : ['-an'];
+  // -ss BEFORE -i: seeks straight to the cut point instead of decoding from 0 — still frame-accurate when re-encoding
+  const preciseArgs = ['-ss', s, '-i', inName, '-t', len,
+    ...(job.vf ? ['-vf', job.vf] : []),
+    ...ve.args,
+    ...audioArgs, '-movflags', '+faststart', outName];
+  const fastArgs = ['-fflags', '+genpts', '-ss', s, '-to', e, '-i', inName,
+    '-c', 'copy', '-avoid_negative_ts', 'make_zero', outName];
+  let code;
+  if (job.segs && job.segs.length > 1) {
+    say(`מחבר ${job.segs.length} קטעים ומקודד ל־${job.fmt.toUpperCase()}...`);
+    code = await ff.exec(buildConcatArgs(job, inName, outName, ve.args));
+  } else if (job.mode === 'smart' && !job.vf) {
+    const okSmart = await smartCut(ff, job, inName, outName, say, srcCodec);
+    if (okSmart) code = 0;
+    else {
+      say('Smart Cut לא זמין לקובץ/קטע הזה — עובר לקידוד מלא...');
+      code = await ff.exec(preciseArgs);
+    }
+  } else if (job.precise || job.vf) {
+    say(`מקודד ל־${job.fmt.toUpperCase()} · ${ve.label}...`);
+    code = await ff.exec(preciseArgs);
+  } else {
+    say(`חיתוך מהיר ל־${job.fmt.toUpperCase()}...`);
+    code = await ff.exec(fastArgs);
+    if (code !== 0) {
+      say('העתקה ישירה לא נתמכת לקודק הזה — עובר לקידוד...');
+      code = await ff.exec(preciseArgs);
+    }
+  }
+  if (code !== 0) throw new Error('FFmpeg החזיר שגיאה (קוד ' + code + ')' + (lastFFLog ? '\n' + lastFFLog : ''));
+  const mime = job.fmt === 'mov' ? 'video/quicktime' : 'video/mp4';
+  let out;
+  if (ff.readBlob) out = await ff.readBlob(outName, mime);
+  else { const data = await ff.readFile(outName); out = new Blob([data.buffer], { type: mime }); }
+  try { await ff.deleteFile(inName); await ff.deleteFile(outName); } catch (_) {}
+  out.fmt = job.fmt;
+  return out;
+}
+
+/* ---------- episode queue (batch export side panel) ---------- */
+const qpanel = document.getElementById('qpanel');
+const qlist = document.getElementById('qlist');
+const qcountEl = document.getElementById('qcount');
+const qstatusEl = document.getElementById('qstatus');
+const queue = [];
+document.getElementById('qtoggle').onclick = () => qpanel.classList.toggle('open');
+document.getElementById('qclose').onclick = () => qpanel.classList.remove('open');
+const qRefresh = () => { qcountEl.textContent = queue.filter(i => i.status !== 'removed').length; };
+function addToQueue(name, job, secs) {
+  const item = { name, job, secs, status: 'pending' };
+  const div = document.createElement('div');
+  div.className = 'qitem';
+  div.innerHTML = `<button class="qx" title="הסר מהרשימה">✕</button><div class="qname"></div>
+    <div class="qmeta"><span class="qst">ממתין</span><span class="qpc" style="direction:ltr"></span><span>${secs.toFixed(1)}s</span></div>
+    <div class="qbar"><div></div></div>`;
+  div.querySelector('.qname').textContent = name;
+  div.querySelector('.qx').onclick = () => {
+    if (item.status === 'encoding') return;
+    item.status = 'removed'; div.remove(); qRefresh();
+  };
+  qlist.appendChild(div);
+  item.el = div;
+  queue.push(item);
+  qRefresh();
+  qpanel.classList.add('open');
+}
+document.getElementById('qsaveall').onclick = async () => {
+  const btn = document.getElementById('qsaveall');
+  const items = queue.filter(i => i.status === 'pending' || i.status === 'error');
+  if (!items.length) { qstatusEl.textContent = 'אין פרקים ממתינים'; return; }
+  btn.disabled = true;
+  askNotifyPerm();
+  const dirOk = await ensureDirPerm(); // one permission for the whole batch
+  if (!outDir) qstatusEl.textContent = 'טיפ: קבע תיקיית שמירה קבועה ותיחסך תיבת שמירה לכל פרק';
+  let done = 0;
+  for (const item of items) {
+    if (item.status === 'removed') continue;
+    const st = item.el.querySelector('.qst'), pc = item.el.querySelector('.qpc'), bar = item.el.querySelector('.qbar div');
+    item.status = 'encoding';
+    try {
+      curProgFill = bar; curProgText = pc; curProgStart = performance.now();
+      const out = await processTrim(item.job, { status: m => { st.textContent = m; } });
+      if (outDir && dirOk) {
+        st.textContent = 'שומר...';
+        await saveOut(out, item.name, dirOk);
+        st.textContent = '✅ נשמר (' + mb(out.size) + ')';
+        item.status = 'done'; bar.style.width = '100%'; done++;
+      } else {
+        // no fixed folder: offer a per-episode Save-As button (needs a fresh click)
+        item.out = out;
+        st.textContent = '✅ מוכן (' + mb(out.size) + ')';
+        const b2 = document.createElement('button');
+        b2.className = 'btn small';
+        b2.textContent = '💾 שמור';
+        b2.onclick = async () => {
+          if (await saveBlobDialog(item.out, item.name)) { st.textContent = '✅ נשמר'; b2.remove(); item.out = null; }
+        };
+        item.el.querySelector('.qmeta').appendChild(b2);
+        item.status = 'done'; bar.style.width = '100%'; done++;
+      }
+    } catch (e) {
+      st.textContent = '❌ ' + (fsGoneMsg(e) || e.message || e);
+      item.status = 'error';
+    } finally { curProgFill = null; curProgText = null; }
+  }
+  qstatusEl.textContent = `נשמרו ${done} מתוך ${items.length}` + (outDir ? ` לתיקייה "${outDir.name}"` : '');
+  notifyDone(`רשימת הפרקים הושלמה — נשמרו ${done} מתוך ${items.length}`);
+  btn.disabled = false;
+};
+
+/* ---------- live VU meter (OBS-style level bar) ---------- */
+function startVU(stream, fill, peakEl) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !stream.getAudioTracks().length) return;
+    const ac = new AC();
+    const an = ac.createAnalyser(); an.fftSize = 1024;
+    ac.createMediaStreamSource(stream).connect(an);
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const buf = new Uint8Array(an.fftSize);
+    let peak = 0, peakT = 0;
+    (function loop() {
+      if (!fill.isConnected) { ac.close().catch(() => {}); return; }
+      an.getByteTimeDomainData(buf);
+      let max = 0;
+      for (let i = 0; i < buf.length; i++) { const d = Math.abs(buf[i] - 128) / 128; if (d > max) max = d; }
+      const pct = Math.min(100, max * 135);
+      fill.style.width = pct + '%';
+      const now = performance.now();
+      if (pct >= peak || now - peakT > 1500) { peak = pct; peakT = now; }
+      peakEl.style.left = peak + '%';
+      requestAnimationFrame(loop);
+    })();
+  } catch (e) { /* meter is optional */ }
+}
+
+/* ---------- source card (live preview + toggle record) ---------- */
+let srcCount = 0;
+function addSourceCard(stream, label, q = 1) {
+  hideEmpty();
+  srcCount++;
+  const myNum = srcCount;
+  const vt = stream.getVideoTracks()[0];
+  const st = vt.getSettings();
+  const fps = st.frameRate || 30;
+  const hasAudio = stream.getAudioTracks().length > 0;
+
+  const card = el('div', 'card');
+  card.innerHTML = `
+    <div class="chead">
+      <span class="title">${label} ${myNum}</span>
+      <span class="badge">${st.width || '?'}×${st.height || '?'} @ ${Math.round(fps)}fps${hasAudio ? ' · 🔊' : ''}</span>
+      <span class="badge live" style="display:none">● REC</span>
+      <button class="x pip" title="חלון צף — נשאר מעל הכל גם כשממזערים את הסטודיו">📌</button>
+      <button class="x sfs" style="margin-inline-start:0" title="מסך מלא">⛶</button>
+      <button class="x xclose" style="margin-inline-start:0" title="סגור מקור">✕</button>
+    </div>
+    <div class="vwrap">
+      <video autoplay muted playsinline></video>
+      <div class="rectimer"><span class="dot"></span><span class="rt">00:00</span></div>
+    </div>
+    <div class="row">
+      <button class="btn recstop" title="הקלט / עצור">●</button>
+      <span class="timer">00:00:00</span>
+      <span class="cdline">ההקלטה תסתיים בעוד: <b class="cdv">—</b></span>
+      <span class="mini sinkst" style="color:var(--green)"></span>
+    </div>
+    <div class="row" title="0 בכל השדות = ללא עצירה אוטומטית. אפשר לשנות גם באמצע הקלטה">
+      <span class="alabel">⏱ סיום ההקלטה תוך:</span>
+      <input class="autoval autoh" type="number" min="0" max="99" step="1" value="0"><span class="mini">שעות</span>
+      <input class="autoval autom" type="number" min="0" max="59" step="1" value="0"><span class="mini">דקות</span>
+      <input class="autoval autos" type="number" min="0" max="59" step="1" value="0"><span class="mini">שניות</span>
+    </div>
+    <div class="row" title="ההקלטה תתחיל ותיעצר אוטומטית בשעות שנבחרו (חלון הסטודיו חייב להישאר פתוח)">
+      <span class="alabel">🕒 הקלטה מתוזמנת:</span>
+      <label class="mini">מתחיל ב־<input type="time" class="schedt autoval" style="width:auto"></label>
+      <label class="mini">מסתיים ב־<input type="time" class="schede autoval" style="width:auto"></label>
+      <button class="btn small schedgo">הפעל תזמון</button>
+    </div>
+    <div class="row schedstrow" style="display:none"><span class="mini schedst" style="color:var(--acc);font-size:12.5px"></span></div>
+    ${hasAudio
+      ? `<div class="row"><button class="btn small mon" title="השמע/השתק את השמע של המקור ברמקולים">🔇 האזנה</button><div class="vu"><div class="vufill"></div><div class="vupeak"></div></div></div>`
+      : `<div class="row" style="color:var(--dim);font-size:11.5px">⚠️ אין ערוץ שמע ממקור זה — סגור ופתח מחדש את המקור ובחר "ערוץ אודיו" בחלון הבחירה</div>`}`;
+  grid.appendChild(card);
+
+  const video = card.querySelector('video');
+  video.srcObject = stream;
+  video.muted = true; // explicit: preview starts silent, the monitor button unmutes
+  safePlay(video);
+  card.querySelector('.sfs').onclick = () => {
+    const fn = video.requestFullscreen || video.webkitRequestFullscreen;
+    if (fn) fn.call(video);
+  };
+  /* real delivered-FPS meter — exposes capture cards that claim 30fps but deliver less */
+  if (video.requestVideoFrameCallback) {
+    const fpsEl = document.createElement('span');
+    fpsEl.className = 'badge';
+    fpsEl.textContent = 'FPS: —';
+    card.querySelector('.badge').after(fpsEl);
+    let fCount = 0, fWin = performance.now(), lowStreak = 0, fpsWarned = false;
+    const fcb = () => { fCount++; if (video.isConnected !== false) video.requestVideoFrameCallback(fcb); };
+    video.requestVideoFrameCallback(fcb);
+    const fpsInt = setInterval(() => {
+      if (!card.isConnected) { clearInterval(fpsInt); return; }
+      const now = performance.now();
+      const real = fCount * 1000 / (now - fWin);
+      fCount = 0; fWin = now;
+      fpsEl.textContent = 'בפועל: ' + real.toFixed(0) + 'fps';
+      const bad = real > 0 && real < fps * 0.7;
+      fpsEl.style.color = bad ? '#ff8589' : 'var(--green)';
+      lowStreak = bad ? lowStreak + 1 : 0;
+      if (lowStreak === 4 && !fpsWarned) {
+        fpsWarned = true;
+        showErr(`⚠️ כרטיס הלכידה מספק בפועל רק ~${real.toFixed(0)}fps במקום ${Math.round(fps)} — זה בדיוק מה שגורם לווידאו לצאת קצר ולא מסונכרן!\nפתרונות לפי הסדר:\n1) חבר את הכרטיס ליציאת USB 3.0 (כחולה) — לא USB2\n2) החלף כבל USB לקצר/איכותי\n3) פתח את המקור מחדש ברזולוציה 1280×720\n4) סגור תוכנות כבדות שרצות ברקע`);
+      }
+    }, 2000);
+  }
+
+  card.querySelector('.pip').onclick = async () => {
+    try {
+      if (document.pictureInPictureElement === video) { await document.exitPictureInPicture(); return; }
+      if (!video.requestPictureInPicture) { showErr('⚠️ חלון צף לא נתמך בדפדפן הזה'); return; }
+      await video.requestPictureInPicture();
+    } catch (e) { showErr('⚠️ פתיחת חלון צף נכשלה: ' + (e.message || e.name)); }
+  };
+
+  /* --- video-signal watchdog: audio can flow while video frames don't --- */
+  const noSig = el('div', 'nosig');
+  noSig.textContent = 'ממתין לאות וידאו…';
+  card.querySelector('.vwrap').appendChild(noSig);
+  let gotFrame = false;
+  const markFrame = () => { gotFrame = true; noSig.style.display = 'none'; };
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(markFrame);
+  else video.addEventListener('timeupdate', markFrame, { once: true });
+  setTimeout(() => {
+    if (!gotFrame) {
+      noSig.textContent = '⚠️ המכשיר פתוח אבל לא שולח וידאו.\nנסה לפי הסדר:\n1) סגור את הכרטיס הזה (✕) ופתח את המקור מחדש\n2) נתק וחבר מחדש את ה־USB של כרטיס הלכידה\n3) בדוק שכבל ה־HDMI מחובר ושהמקור דולק\n4) אם המקור מציג תוכן מוגן (HDCP) — ייתכן שהכרטיס חוסם וידאו';
+    }
+  }, 4000);
+  vt.addEventListener('mute', () => { if (gotFrame) { noSig.textContent = '⚠️ אות הווידאו נעצר — בדוק את מקור/כבל ה־HDMI'; noSig.style.display = 'flex'; } });
+  vt.addEventListener('unmute', () => { noSig.style.display = 'none'; });
+
+  if (hasAudio) {
+    const mon = card.querySelector('.mon');
+    mon.onclick = () => {
+      video.muted = !video.muted;
+      mon.textContent = video.muted ? '🔇 האזנה' : '🔊 מושמע';
+    };
+    startVU(stream, card.querySelector('.vufill'), card.querySelector('.vupeak'));
+  }
+  const recBtn = card.querySelector('.recstop');
+  const timerEl = card.querySelector('.timer');
+  const overlay = card.querySelector('.rectimer');
+  const overlayT = card.querySelector('.rt');
+  const liveBadge = card.querySelector('.badge.live');
+
+  let mr = null, chunks = [], t0 = 0, tick = null;
+  const recording = () => mr && mr.state !== 'inactive';
+  // OBS-style auto stop: hours/minutes/seconds, read live so it can be changed mid-recording
+  const cdv = card.querySelector('.cdv');
+  const getN = c => { const n = parseInt(card.querySelector(c).value, 10); return isFinite(n) && n > 0 ? n : 0; };
+  const autoSecs = () => getN('.autoh') * 3600 + getN('.autom') * 60 + getN('.autos');
+  const previewCD = () => { if (!recording()) { const l = autoSecs(); cdv.textContent = l > 0 ? fmtHMS(l) : '—'; } };
+  ['.autoh', '.autom', '.autos'].forEach(c => card.querySelector(c).addEventListener('input', previewCD));
+
+  let sink = null; // direct-to-disk recording state
+  const startRec = async () => {
+    const rc = recCodecPref();
+    const mime = pickMime(rc);
+    if (!mime) { showErr('⚠️ הדפדפן לא תומך בהקלטת וידאו (MediaRecorder)'); return; }
+    const usedRc = /hvc1|hev1/.test(mime) ? 'hevc' : /av01|av1/.test(mime) ? 'av1' : 'h264';
+    chunks = [];
+    try {
+      mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.round(bitrateFor(st.width, st.height) * q * REC_BITRATE[usedRc]) });
+    } catch (e) {
+      mr = new MediaRecorder(stream);
+    }
+    /* direct-to-disk in committed parts: each part is sealed on disk every ~5 minutes
+       (or 400MB), so a crash can only lose the current part — never the whole recording.
+       Sealing a part is cheap (no re-copy of everything, unlike keepExistingData). */
+    const sinkSt = card.querySelector('.sinkst');
+    sink = null;
+    if (outDir && await ensureDirPerm()) {
+      try {
+        const ext = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
+        const base = nextName();
+        const s2 = { base, ext, partNames: [], parts: [], fh: null, w: null, partBytes: 0, partStart: Date.now(), chain: Promise.resolve(), failed: false };
+        const openPart = async () => {
+          const pn = `${base}.part${s2.partNames.length + 1}.${ext}`;
+          s2.fh = await outDir.getFileHandle(pn, { create: true });
+          s2.w = await s2.fh.createWritable();
+          s2.partNames.push(pn);
+          s2.parts.push(s2.fh);
+          s2.partBytes = 0;
+          s2.partStart = Date.now();
+        };
+        s2.rotate = async () => { await s2.w.close(); await openPart(); };
+        await openPart();
+        sink = s2;
+        sinkSt.textContent = '💾 מקליט ישירות לתיקייה "' + outDir.name + '" — עמיד גם בקריסה';
+      } catch (_) { sink = null; }
+    }
+    if (!sink) sinkSt.textContent = outDir ? '' : 'טיפ: קבע תיקיית שמירה (📁 למעלה) להקלטה ישירה לדיסק — חובה להקלטות ארוכות';
+    let warnedNoSink = false;
+    mr.ondataavailable = e => {
+      if (!e.data || !e.data.size) return;
+      if (sink && !sink.failed) {
+        const chunk = e.data, s2 = sink;
+        s2.chain = s2.chain.then(async () => {
+          await s2.w.write(chunk);
+          s2.partBytes += chunk.size;
+          if (Date.now() - s2.partStart > 5 * 60000 || s2.partBytes > 4e8) await s2.rotate();
+        }).catch(() => { s2.failed = true; chunks.push(chunk); });
+      } else chunks.push(e.data);
+    };
+    mr.onstop = async () => {
+      clearInterval(tick);
+      activeRecs = Math.max(0, activeRecs - 1);
+      if (activeRecs === 0) keepAwake(false);
+      setRecIcon(activeRecs > 0);
+      timerEl.classList.remove('on'); timerEl.textContent = '00:00:00';
+      previewCD();
+      overlay.style.display = 'none';
+      liveBadge.style.display = 'none';
+      recBtn.textContent = '●'; recBtn.classList.remove('on');
+      sinkSt.textContent = '';
+      const recSec = Math.max(0, (Date.now() - t0) / 1000);
+      const mtype = mr.mimeType;
+      if (sink) {
+        const s2 = sink; sink = null;
+        try {
+          await s2.chain;
+          await s2.w.close();
+          sinkSt.textContent = '⏳ מאחד את חלקי ההקלטה לקובץ אחד...';
+          const finalName = s2.base + '.' + s2.ext;
+          const outFh = await outDir.getFileHandle(finalName, { create: true });
+          const w2 = await outFh.createWritable();
+          for (const p of s2.parts) await w2.write(await p.getFile()); // streamed, one pass
+          await w2.close();
+          for (const pn of s2.partNames) { try { await outDir.removeEntry(pn); } catch (_) {} }
+          sinkSt.textContent = '';
+          let file = await outFh.getFile(); // disk-backed, memory-cheap
+          if (chunks.length) file = new Blob([file, ...chunks], { type: mtype }); // rare degraded tail
+          chunks = [];
+          if (file.size) addClipCard(file, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, s2.base);
+        } catch (e2) {
+          sinkSt.textContent = '';
+          showErr('⚠️ איחוד קובץ ההקלטה נכשל: ' + (e2.message || e2) + '\nחלקי ההקלטה (‎.part‎) נשארו בתיקייה — אפשר לאחד אותם ידנית או לפנות אליי.');
+        }
+        return;
+      }
+      const blob = new Blob(chunks, { type: mtype });
+      chunks = [];
+      if (blob.size) addClipCard(blob, mtype, fps, `${label} ${myNum}`, hasAudio, recSec);
+    };
+    mr.start(1000);
+    activeRecs++; keepAwake(true); // never let the system sleep mid-recording
+    setRecIcon(true);
+    t0 = Date.now();
+    timerEl.classList.add('on');
+    overlay.style.display = 'flex';
+    liveBadge.style.display = '';
+    recBtn.textContent = '■'; recBtn.classList.add('on');
+    tick = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      const limit = autoSecs();
+      timerEl.textContent = fmtHMS(s);
+      if (limit > 0) {
+        const rem = Math.max(0, limit - s);
+        cdv.textContent = fmtHMS(rem);
+        overlayT.textContent = '-' + fmtHMS(rem); // countdown on the video
+        if (s >= limit && recording()) { mr.stop(); return; }
+      } else {
+        cdv.textContent = '—';
+        overlayT.textContent = fmtHMS(s);
+      }
+      if (!sink && !warnedNoSink && s > 600) {
+        warnedNoSink = true;
+        showErr('⚠️ אתה מקליט כבר 10 דקות בלי תיקיית שמירה קבועה — ההקלטה נצברת בזיכרון הדפדפן ועלולה לקרוס בהקלטות ארוכות.\nמומלץ: עצור, קבע תיקייה (📁 למעלה), והתחל מחדש — ואז ההקלטה נכתבת ישירות לדיסק ומוגנת.');
+      }
+    }, 300);
+  };
+
+  recBtn.onclick = () => { recording() ? mr.stop() : startRec(); };
+
+  /* scheduled recording — VCR style, with start + end times */
+  const schedT = card.querySelector('.schedt'), schedE = card.querySelector('.schede');
+  const schedBtn = card.querySelector('.schedgo'), schedSt = card.querySelector('.schedst');
+  const schedRow = card.querySelector('.schedstrow');
+  const secsBetween = (t1, t2) => {
+    const [h1, m1] = t1.split(':').map(Number), [h2, m2] = t2.split(':').map(Number);
+    let d = (h2 * 3600 + m2 * 60) - (h1 * 3600 + m1 * 60);
+    if (d <= 0) d += 86400; // crosses midnight
+    return d;
+  };
+  let schedArmed = false;
+  const schedInt = setInterval(() => {
+    if (!card.isConnected) { clearInterval(schedInt); return; }
+    if (!schedArmed || recording() || !schedT.value) return;
+    const [hh, mm] = schedT.value.split(':').map(Number);
+    const now = new Date();
+    if (now.getHours() === hh && now.getMinutes() === mm) {
+      schedArmed = false;
+      schedBtn.textContent = 'הפעל תזמון';
+      if (schedE.value) { // translate the end time into the auto-stop countdown
+        const d = secsBetween(schedT.value, schedE.value);
+        card.querySelector('.autoh').value = Math.floor(d / 3600);
+        card.querySelector('.autom').value = Math.floor((d % 3600) / 60);
+        card.querySelector('.autos').value = d % 60;
+        previewCD();
+      }
+      schedSt.textContent = '● ההקלטה החלה אוטומטית ב־' + schedT.value + (schedE.value ? ' · תיעצר ב־' + schedE.value : '');
+      startRec();
+    }
+  }, 2000);
+  schedBtn.onclick = () => {
+    schedRow.style.display = 'flex';
+    if (!schedT.value) { schedSt.textContent = '⚠️ בחר קודם שעת התחלה'; return; }
+    schedArmed = !schedArmed;
+    schedBtn.textContent = schedArmed ? '✕ בטל תזמון' : 'הפעל תזמון';
+    if (schedArmed) {
+      let txt = '⏳ מתוזמן: ההקלטה תתחיל ב־' + schedT.value;
+      if (schedE.value) txt += ' ותסתיים ב־' + schedE.value + ' (משך ' + fmtHMS(secsBetween(schedT.value, schedE.value)) + ')';
+      else if (autoSecs() > 0) txt += ' ותיעצר אחרי ' + fmtHMS(autoSecs());
+      else txt += ' — בלי שעת סיום (עצירה ידנית או בשדות "סיום ההקלטה תוך")';
+      txt += ' · השאר את החלון פתוח';
+      schedSt.textContent = txt;
+    } else schedSt.textContent = 'התזמון בוטל';
+  };
+
+  card.querySelector('.xclose').onclick = () => {
+    if (recording()) mr.stop();
+    stream.getTracks().forEach(t => t.stop());
+    card.remove();
+  };
+  vt.addEventListener('ended', () => {
+    if (recording()) mr.stop();
+    recBtn.disabled = true;
+    card.querySelector('.title').textContent += ' (המקור נותק)';
+  });
+}
+
+/* ---------- filmstrip thumbnails (optional, async) ---------- */
+async function buildThumbs(url, dur, tl) {
+  try {
+    const tv = document.createElement('video');
+    tv.muted = true; tv.preload = 'auto'; tv.src = url;
+    const once = (t, ev) => new Promise((res, rej) => {
+      t.addEventListener(ev, res, { once: true });
+      t.addEventListener('error', rej, { once: true });
+    });
+    await once(tv, 'loadedmetadata');
+    if (!isFinite(tv.duration) || tv.duration <= 0) { tv.currentTime = 1e7; await once(tv, 'seeked'); }
+    const W = Math.max(600, tl.clientWidth || 600), H = 56;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext && cv.getContext('2d');
+    if (!ctx) return;
+    const n = Math.min(20, Math.max(8, Math.round(W / 80)));
+    const tw = W / n;
+    for (let i = 0; i < n; i++) {
+      tv.currentTime = Math.max(0, Math.min(dur - 0.05, (i + 0.5) * dur / n));
+      await once(tv, 'seeked');
+      ctx.drawImage(tv, i * tw, 0, tw, H);
+    }
+    tl.dataset.film = cv.toDataURL('image/jpeg', 0.55);
+    applyTlBg(tl);
+    tv.removeAttribute('src');
+  } catch (e) { /* thumbnails are optional */ }
+}
+
+/* combine filmstrip + waveform as layered timeline backgrounds */
+function applyTlBg(tl) {
+  const imgs = [], sizes = [], poss = [];
+  if (tl.dataset.wave) { imgs.push(`url(${tl.dataset.wave})`); sizes.push('100% 42%'); poss.push('center bottom'); }
+  if (tl.dataset.film) { imgs.push(`url(${tl.dataset.film})`); sizes.push('100% 100%'); poss.push('center'); }
+  tl.style.backgroundImage = imgs.join(',');
+  tl.style.backgroundSize = sizes.join(',');
+  tl.style.backgroundPosition = poss.join(',');
+  tl.style.backgroundRepeat = 'no-repeat';
+}
+/* Premiere-style audio waveform: min/max peaks per pixel */
+function drawWave(tl, sample, len) {
+  const W = 1200, H = 44;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext && cv.getContext('2d');
+  if (!ctx || !len) return;
+  ctx.fillStyle = 'rgba(63,185,80,.9)';
+  const step = Math.max(1, Math.floor(len / W));
+  const inner = Math.max(1, Math.floor(step / 60));
+  for (let x = 0; x < W; x++) {
+    let mn = 1, mx = -1;
+    const off = x * step;
+    for (let i = 0; i < step; i += inner) {
+      const s2 = sample(off + i);
+      if (s2 < mn) mn = s2;
+      if (s2 > mx) mx = s2;
+    }
+    const y1 = (1 - mx) * H / 2, y2 = (1 - mn) * H / 2;
+    ctx.fillRect(x, y1, 1, Math.max(1, y2 - y1));
+  }
+  tl.dataset.wave = cv.toDataURL('image/png');
+  applyTlBg(tl);
+}
+/* auto waveform for smaller files via WebAudio decode */
+async function buildWaveAuto(blob, tl) {
+  try {
+    if (blob.size > 3e8) return false; // decoding huge audio would exhaust memory
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    const ac = new AC();
+    const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+    const ch = buf.getChannelData(0);
+    drawWave(tl, i => ch[i] || 0, ch.length);
+    ac.close().catch(() => {});
+    return true;
+  } catch (_) { return false; }
+}
+
+/* ---------- clip card (editor: frame trim + export) ---------- */
+async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preName = null) {
+  hideEmpty();
+  fps = Math.round(fps) || 30;
+  const url = URL.createObjectURL(blob);
+  const defName = preName || nextName();
+  const card = el('div', 'card');
+  card.tabIndex = 0;
+  card.innerHTML = `
+    <div class="chead">
+      <span class="title">✂️ עורך — ${srcLabel}</span>
+      <span class="badge">${mb(blob.size)}</span>
+      <button class="x expandbtn" title="הרחב את העורך על כל החלון">⤢</button>
+      <button class="x delbtn" style="margin-inline-start:0" title="מחק קליפ">✕</button>
+    </div>
+    <div class="frow">
+      <label>שם קובץ</label>
+      <input class="fname" value="${defName}" spellcheck="false">
+      <span class="fext">.mov</span>
+    </div>
+    <div class="vwrap"><video playsinline></video></div>
+    <div class="row" dir="ltr" style="justify-content:flex-start">
+      <button class="btn small play" title="נגן/השהה (רווח)">▶</button>
+      <button class="btn small fb" title="פריים אחורה (←)">⏴ פריים</button>
+      <button class="btn small ff" title="פריים קדימה (→)">פריים ⏵</button>
+      <button class="btn small setin" title="קבע נקודת התחלה (I)">⟦ התחלה</button>
+      <button class="btn small setout" title="קבע נקודת סוף (O)">סוף ⟧</button>
+      <button class="btn small seg" title="נגן את הקטע המסומן">▶ קטע</button>
+      <button class="btn small segadd" title="הוסף את הקטע המסומן לרשימת הקטעים — כולם יחוברו לקובץ אחד בשמירה">➕ קטע</button>
+      <button class="btn small adscan" title="סריקת מעברים שחורים (פרסומות) וסימונם על ציר הזמן">🔍 פרסומות</button>
+      <button class="btn small wavebtn" title="הפקת גל שמע לקבצים גדולים (בקטנים הוא נוצר אוטומטית)">🎵 גל</button>
+      <button class="btn small fs" title="מסך מלא (F)">⛶</button>
+    </div>
+    <div class="row segrow" style="display:none">
+      <span class="mini">קטעים לחיבור:</span>
+      <span class="seglist"></span>
+      <button class="btn small segclr">נקה הכל</button>
+    </div>
+    <div class="row">
+      <label class="mini">מהירות
+        <select class="spd"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </label>
+      <button class="btn small mute" title="השתק/בטל השתקה">🔊</button>
+      <input class="vol" type="range" min="0" max="1" step="0.01" value="1" title="עוצמת קול">
+      <label class="mini">זום ציר
+        <select class="zoom"><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+      </label>
+    </div>
+    <div class="tlwrap"><div class="tl"><div class="sel"></div><input type="range" min="0" max="0" step="0.001" value="0"></div></div>
+    <div class="tinfo"></div>
+    <div class="hint">קיצורים: רווח = נגן/השהה · ← → = פריים · Shift+← → = שנייה · I / O = נקודות חיתוך · Home/End = קצוות · F = מסך מלא</div>
+    <div class="row">
+      <select class="fmt" aria-label="פורמט קובץ">
+        <option value="mov">MOV</option>
+        <option value="mp4">MP4</option>
+      </select>
+      <label class="mini vcodecWrap" style="display:none">קודק
+        <select class="vcodec" aria-label="קודק וידאו">
+          <option value="h264">H.264 - תואם לכל מקום</option>
+          <option value="hevc">HEVC - קטן בערך פי 2</option>
+          <option value="av1">AV1 - הכי קטן</option>
+        </select>
+      </label>
+      <select class="mode">
+        <option value="smart" selected>⚡ מדויק ומהיר (Smart Cut)</option>
+        <option value="precise">מדויק לפי פריים (קידוד מלא)</option>
+        <option value="fast">מהיר לפי keyframe (ללא קידוד)</option>
+      </select>
+      <label class="mini">רזולוציה
+        <select class="rsel">
+          <option value="orig" selected>מקורית</option>
+          <option value="2160">4K (2160p)</option>
+          <option value="1440">1440p</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+          <option value="custom">מותאם…</option>
+        </select>
+      </label>
+      <span class="cust" style="display:none;align-items:center;gap:4px;direction:ltr">
+        <input class="autoval cw" type="number" min="16" step="2" placeholder="רוחב">×<input class="autoval ch" type="number" min="16" step="2" placeholder="גובה">
+      </span>
+      <label class="mini">Crop
+        <select class="cropSel">
+          <option value="none" selected>ללא</option>
+          <option value="auto">אוטומטי — הסרת פסים שחורים</option>
+          <option value="169">יחס 16:9</option>
+          <option value="43">יחס 4:3</option>
+          <option value="11">יחס 1:1</option>
+          <option value="916">יחס 9:16 (אנכי)</option>
+          <option value="219">יחס 21:9</option>
+          <option value="manual">ידני — מסגרת על הווידאו</option>
+        </select>
+      </label>
+      <span class="mini croplbl" style="direction:ltr"></span>
+      <button class="btn primary exp">💾 חתוך ושמור</button>
+      <button class="btn primary saveready" style="display:none">💾 בחר איפה לשמור</button>
+      <button class="btn small ghost delraw" style="display:none" title="מוחק מהתיקייה את קובץ ההקלטה הגולמי — הגרסה החתוכה כבר שמורה">🗑️ מחק מקור גולמי</button>
+      <button class="btn small fixsync" style="display:none" title="מותח את הווידאו לאורך זמן ההקלטה האמיתי ומיישר את השמע — לקליפים שיצאו קצרים/לא מסונכרנים">🩹 תקן סנכרון</button>
+      <button class="btn addq" title="חותך לפי הסימון ומוסיף לרשימת הפרקים — לשמירת כולם ברצף בסוף">➕ לרשימה</button>
+      <button class="btn ghost raw">שמור מקור</button>
+    </div>
+    <div class="pbar"><div class="pfill"></div></div>
+    <div class="pct"></div>
+    <div class="status"></div>`;
+  grid.appendChild(card);
+
+  const v = card.querySelector('video');
+  const tl = card.querySelector('.tl');
+  const tlwrap = card.querySelector('.tlwrap');
+  const range = card.querySelector('.tl input[type=range]');
+  const sel = card.querySelector('.sel');
+  const tinfo = card.querySelector('.tinfo');
+  const statusEl = card.querySelector('.status');
+  const pbar = card.querySelector('.pbar');
+  const pfill = card.querySelector('.pfill');
+  const pctEl = card.querySelector('.pct');
+  const playBtn = card.querySelector('.play');
+  const fnameIn = card.querySelector('.fname');
+  const fextEl = card.querySelector('.fext');
+  const fmtSel = card.querySelector('.fmt');
+  const status = (msg, cls) => { statusEl.textContent = msg; statusEl.className = 'status' + (cls ? ' ' + cls : ''); };
+  const clipName = ext => (sanitize(fnameIn.value) || defName) + '.' + ext;
+  fmtSel.onchange = () => { fextEl.textContent = '.' + fmtSel.value; };
+  const vcodecSel = card.querySelector('.vcodec');
+  if (NATIVE) {
+    card.querySelector('.vcodecWrap').style.display = '';
+    try { vcodecSel.value = localStorage.getItem('recutCodec') || 'hevc'; } catch (_) { vcodecSel.value = 'hevc'; }
+    getCaps().then(c => {
+      if (!c) return;
+      for (const o of vcodecSel.options) {
+        if (!c[o.value]) { o.disabled = true; o.textContent += ' (לא זמין)'; }
+        else o.textContent = o.textContent.replace(/ \((כרטיס מסך|מעבד)\)$/, '') + (/nvenc/.test(c[o.value]) ? ' (כרטיס מסך)' : ' (מעבד)');
+      }
+      if (vcodecSel.selectedOptions[0] && vcodecSel.selectedOptions[0].disabled) vcodecSel.value = 'h264';
+    });
+    vcodecSel.onchange = () => {
+      try { localStorage.setItem('recutCodec', vcodecSel.value); } catch (_) {}
+      if (vcodecSel.value === 'av1' && fmtSel.value === 'mov') { fmtSel.value = 'mp4'; fmtSel.onchange(); }
+    };
+  }
+
+  const rsel = card.querySelector('.rsel');
+  const cust = card.querySelector('.cust');
+  rsel.onchange = () => { cust.style.display = rsel.value === 'custom' ? 'inline-flex' : 'none'; };
+  /* --- interactive crop box, drawn over the video preview --- */
+  const cropSel = card.querySelector('.cropSel');
+  const croplbl = card.querySelector('.croplbl');
+  const vwrapEl = card.querySelector('.vwrap');
+  const cropBox = document.createElement('div');
+  cropBox.className = 'cropbox';
+  cropBox.style.display = 'none';
+  cropBox.innerHTML = '<div class="chd hnw"></div><div class="chd hne"></div><div class="chd hsw"></div><div class="chd hse"></div>';
+  vwrapEl.appendChild(cropBox);
+  let cropRect = null, cropRatio = null;
+  const clampN = (n, a, b) => Math.max(a, Math.min(b, n));
+  const videoRect = () => { // displayed content box (object-fit: contain)
+    const r = v.getBoundingClientRect();
+    const vw = v.videoWidth || 16, vh = v.videoHeight || 9;
+    const scale = Math.min(r.width / vw, r.height / vh) || 1;
+    const w = vw * scale, h = vh * scale;
+    return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, scale };
+  };
+  const updateCropLabel = () => {
+    croplbl.textContent = cropRect
+      ? `${Math.round(cropRect.w)}×${Math.round(cropRect.h)} @ ${Math.round(cropRect.x)},${Math.round(cropRect.y)}`
+      : '';
+  };
+  const renderCrop = () => {
+    if (!cropRect) { cropBox.style.display = 'none'; return; }
+    const vr = videoRect(), wr = vwrapEl.getBoundingClientRect();
+    cropBox.style.display = 'block';
+    cropBox.style.left = (vr.left - wr.left + cropRect.x * vr.scale) + 'px';
+    cropBox.style.top = (vr.top - wr.top + cropRect.y * vr.scale) + 'px';
+    cropBox.style.width = (cropRect.w * vr.scale) + 'px';
+    cropBox.style.height = (cropRect.h * vr.scale) + 'px';
+  };
+  const cropResize = () => { if (card.isConnected) renderCrop(); };
+  window.addEventListener('resize', cropResize);
+  /* black-bar detection from the CURRENT preview frame — instant, visual */
+  const detectBarsFromFrame = () => {
+    try {
+      const W = v.videoWidth, H = v.videoHeight;
+      if (!W || !H) return null;
+      const cw = 320, chh = Math.max(2, Math.round(320 * H / W));
+      const c = document.createElement('canvas'); c.width = cw; c.height = chh;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(v, 0, 0, cw, chh);
+      const d = ctx.getImageData(0, 0, cw, chh).data;
+      const lum = (x, y) => { const i = (y * cw + x) * 4; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; };
+      const rowLit = y => { let s = 0; for (let x = 0; x < cw; x += 4) if (lum(x, y) > 26) s++; return s > (cw / 4) * 0.06; };
+      const colLit = x => { let s = 0; for (let y = 0; y < chh; y += 4) if (lum(x, y) > 26) s++; return s > (chh / 4) * 0.06; };
+      let top = 0; while (top < chh / 2 && !rowLit(top)) top++;
+      let bot = chh - 1; while (bot > chh / 2 && !rowLit(bot)) bot--;
+      let left = 0; while (left < cw / 2 && !colLit(left)) left++;
+      let right = cw - 1; while (right > cw / 2 && !colLit(right)) right--;
+      const sx = W / cw, sy = H / chh;
+      const rect = { x: left * sx, y: top * sy, w: (right - left + 1) * sx, h: (bot - top + 1) * sy };
+      return (rect.w > 32 && rect.h > 32) ? rect : null;
+    } catch (_) { return null; }
+  };
+  cropSel.onchange = () => {
+    const cs = cropSel.value;
+    cropRatio = null;
+    const W = v.videoWidth || 1920, H = v.videoHeight || 1080;
+    if (cs === 'none') cropRect = null;
+    else if (cs === 'auto') {
+      const det = detectBarsFromFrame();
+      if (det) { cropRect = det; status(`🔍 זוהו גבולות התמונה — המסגרת מוצגת על הווידאו, אפשר לגרור ולכוונן`, 'ok'); }
+      else { cropRect = { x: 0, y: 0, w: W, h: H }; status('לא זוהו פסים בפריים הנוכחי — עבור לפריים בהיר ובחר שוב "אוטומטי", או כוון ידנית'); }
+    } else if (cs === 'manual') {
+      cropRect = cropRect || { x: W * 0.1, y: H * 0.1, w: W * 0.8, h: H * 0.8 };
+    } else {
+      const map = { '169': [16, 9], '43': [4, 3], '11': [1, 1], '916': [9, 16], '219': [21, 9] };
+      const ar = map[cs];
+      if (ar) {
+        cropRatio = { a: ar[0], b: ar[1] };
+        let w = W, h = w * ar[1] / ar[0];
+        if (h > H) { h = H; w = h * ar[0] / ar[1]; }
+        cropRect = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+      }
+    }
+    renderCrop(); updateCropLabel();
+  };
+  /* drag to move, corner handles to resize (aspect kept in ratio modes) */
+  let cdrag = null;
+  cropBox.addEventListener('pointerdown', ev => {
+    const cls = ev.target.classList;
+    const mode = cls.contains('chd') ? ['hnw', 'hne', 'hsw', 'hse'].find(h2 => cls.contains(h2)) : 'move';
+    cdrag = { mode, sx: ev.clientX, sy: ev.clientY, rect: { ...cropRect }, scale: videoRect().scale };
+    try { cropBox.setPointerCapture(ev.pointerId); } catch (_) {}
+    ev.preventDefault(); ev.stopPropagation();
+  });
+  cropBox.addEventListener('pointermove', ev => {
+    if (!cdrag || !cropRect) return;
+    const dx = (ev.clientX - cdrag.sx) / (cdrag.scale || 1);
+    const dy = (ev.clientY - cdrag.sy) / (cdrag.scale || 1);
+    const W = v.videoWidth || 1920, H = v.videoHeight || 1080;
+    let { x, y, w, h } = cdrag.rect;
+    const min = 32, m = cdrag.mode;
+    if (m === 'move') {
+      x = clampN(x + dx, 0, W - w);
+      y = clampN(y + dy, 0, H - h);
+    } else {
+      if (m === 'hnw' || m === 'hsw') { const nx = clampN(x + dx, 0, x + w - min); w += x - nx; x = nx; }
+      if (m === 'hne' || m === 'hse') { w = clampN(w + dx, min, W - x); }
+      if (m === 'hnw' || m === 'hne') { const ny = clampN(y + dy, 0, y + h - min); h += y - ny; y = ny; }
+      if (m === 'hsw' || m === 'hse') { h = clampN(h + dy, min, H - y); }
+      if (cropRatio) {
+        h = w * cropRatio.b / cropRatio.a;
+        if (y + h > H) { h = H - y; w = h * cropRatio.a / cropRatio.b; }
+      }
+    }
+    cropRect = { x, y, w, h };
+    renderCrop(); updateCropLabel();
+  });
+  const cropDragEnd = () => { cdrag = null; };
+  cropBox.addEventListener('pointerup', cropDragEnd);
+  cropBox.addEventListener('pointercancel', cropDragEnd);
+  const cropJob = () => {
+    if (!cropRect) return null;
+    const W = v.videoWidth || 1e9, H = v.videoHeight || 1e9;
+    if (cropRect.x < 2 && cropRect.y < 2 && cropRect.w > W - 4 && cropRect.h > H - 4) return null; // full frame
+    return { type: 'rect', x: cropRect.x, y: cropRect.y, w: cropRect.w, h: cropRect.h };
+  };
+  const scaleFilter = () => {
+    if (rsel.value === 'orig') return null;
+    if (rsel.value === 'custom') {
+      const w = parseInt(card.querySelector('.cw').value, 10);
+      const h = parseInt(card.querySelector('.ch').value, 10);
+      if (!(w > 0 && h > 0)) return null;
+      return `scale=${w - (w % 2)}:${h - (h % 2)}`; // encoder needs even dimensions
+    }
+    return `scale=-2:${rsel.value}`; // keep aspect ratio, even width
+  };
+
+  // metadata loading with hard timeouts — huge recordings must never freeze the editor
+  const evOnce = (t, ev) => new Promise(res => t.addEventListener(ev, () => res(ev), { once: true }));
+  const after = (ms, val) => new Promise(res => setTimeout(() => res(val), ms));
+  v.src = url;
+  const meta = await Promise.race([evOnce(v, 'loadedmetadata'), evOnce(v, 'error'), after(12000, 'timeout')]);
+  let dur = 0;
+  if (meta === 'loadedmetadata' && isFinite(v.duration) && v.duration > 0) dur = v.duration;
+  if (!dur && meta === 'loadedmetadata') {
+    // webm end-seek duration fix — bounded, because on multi-GB files this scan can stall
+    v.currentTime = 1e7;
+    const sk = await Promise.race([evOnce(v, 'seeked'), after(12000, 'timeout')]);
+    if (sk === 'seeked' && isFinite(v.duration) && v.duration > 0) dur = v.duration;
+    v.currentTime = 0;
+  }
+  if (!dur && recSec > 0) {
+    dur = recSec; // fall back to the measured recording length
+    status('ℹ️ קובץ גדול — המשך חושב לפי זמן ההקלטה. גם אם התצוגה שחורה, חיתוך ושמירה עובדים.');
+  }
+  if (!dur) dur = 0.001;
+  if (meta === 'error') {
+    status('⚠️ הדפדפן לא הצליח לטעון תצוגה מקדימה לקובץ הזה. "שמור מקור" עובד תמיד, וגם ייצוא עם המרה עשוי להצליח.', 'err');
+  } else if (!NATIVE && blob.size > 1.4e9) {
+    status('⚠️ הקובץ גדול מ־1.4GB — המרה בדפדפן עלולה להיכשל בגלל מגבלת זיכרון. מומלץ "שמור מקור" (מיידי), או לחתוך קטע קצר.');
+  }
+  range.max = dur;
+
+  /* short-video detection: card delivered fewer frames than wall-clock time */
+  let syncStretch = 0;
+  const fixBtn = card.querySelector('.fixsync');
+  if (recSec > 5 && dur > 1 && dur < recSec * 0.85) {
+    fixBtn.style.display = '';
+    fixBtn.dataset.f = (recSec / dur).toFixed(4);
+    status(`⚠️ הוידאו יצא ${fmtHMS(Math.round(dur))} למרות שההקלטה נמשכה ${fmtHMS(Math.round(recSec))} — הכרטיס סיפק פחות פריימים מהמוצהר (בדוק את מד ה־FPS במקור!).\nלחץ "🩹 תקן סנכרון" ואז שמור — הווידאו יימתח לאורך האמיתי והשמע יתיישר.`, 'err');
+  }
+  fixBtn.onclick = () => {
+    syncStretch = syncStretch ? 0 : parseFloat(fixBtn.dataset.f || '0');
+    fixBtn.classList.toggle('primary', !!syncStretch);
+    status(syncStretch
+      ? `🩹 תיקון סנכרון פעיל (מתיחה ×${syncStretch.toFixed(2)}) — השמירה תשתמש בקידוד מלא`
+      : 'תיקון הסנכרון בוטל', syncStretch ? 'ok' : '');
+  };
+
+  let inPt = 0, outPt = dur, segStop = -1;
+  const frame = t => Math.round(t * fps);
+  const updateSel = () => {
+    sel.style.left = (inPt / dur * 100) + '%';
+    sel.style.width = (Math.max(0, outPt - inPt) / dur * 100) + '%';
+  };
+  const updateInfo = () => {
+    tinfo.innerHTML = '';
+    const add = (label, val) => {
+      tinfo.appendChild(document.createTextNode(label + ' '));
+      const b = document.createElement('b');
+      b.textContent = val;
+      tinfo.appendChild(b);
+      tinfo.appendChild(document.createTextNode('  ·  '));
+    };
+    add('מיקום:', fmtTime(v.currentTime));
+    add('פריים:', String(frame(v.currentTime)));
+    add('משך:', fmtTime(dur));
+    add('התחלה:', fmtTime(inPt));
+    add('סוף:', fmtTime(outPt));
+    add('נבחר:', (outPt - inPt).toFixed(2) + 's');
+    tinfo.lastChild.remove(); // trailing separator
+  };
+  updateSel(); updateInfo();
+
+  function keepPlayheadVisible(center) {
+    const w = tlwrap.clientWidth, full = tl.clientWidth;
+    if (!w || full <= w) return;
+    const x = (v.currentTime / dur) * full;
+    if (center || x < tlwrap.scrollLeft + 40 || x > tlwrap.scrollLeft + w - 40)
+      tlwrap.scrollLeft = Math.max(0, Math.min(full - w, x - w / 2));
+  }
+
+  v.addEventListener('timeupdate', () => {
+    range.value = v.currentTime;
+    updateInfo();
+    keepPlayheadVisible(false);
+    if (segStop >= 0 && v.currentTime >= segStop) { v.pause(); segStop = -1; }
+  });
+  v.addEventListener('play', () => playBtn.textContent = '⏸');
+  v.addEventListener('pause', () => playBtn.textContent = '▶');
+  range.addEventListener('input', () => { v.pause(); segStop = -1; v.currentTime = +range.value; updateInfo(); });
+
+  playBtn.onclick = () => { segStop = -1; v.paused ? safePlay(v) : v.pause(); };
+  card.querySelector('.fb').onclick = () => { v.pause(); segStop = -1; v.currentTime = Math.max(0, v.currentTime - 1 / fps); };
+  card.querySelector('.ff').onclick = () => { v.pause(); segStop = -1; v.currentTime = Math.min(dur, v.currentTime + 1 / fps); };
+  card.querySelector('.setin').onclick = () => { inPt = Math.min(v.currentTime, outPt); updateSel(); updateInfo(); };
+  card.querySelector('.setout').onclick = () => { outPt = Math.max(v.currentTime, inPt); updateSel(); updateInfo(); };
+  card.querySelector('.seg').onclick = () => { v.currentTime = inPt; segStop = outPt; safePlay(v); };
+
+  /* --- player upgrades: speed, volume, fullscreen, zoom, keyboard --- */
+  card.querySelector('.spd').onchange = e => { v.playbackRate = +e.target.value; };
+
+  const muteBtn = card.querySelector('.mute');
+  const vol = card.querySelector('.vol');
+  const updMute = () => muteBtn.textContent = (v.muted || v.volume === 0) ? '🔇' : '🔊';
+  muteBtn.onclick = () => { v.muted = !v.muted; updMute(); };
+  vol.oninput = () => { v.volume = +vol.value; v.muted = false; updMute(); };
+  if (!hasAudio) { muteBtn.disabled = true; vol.disabled = true; muteBtn.title = 'אין אודיו בקליפ הזה'; }
+
+  const goFS = () => {
+    const fn = v.requestFullscreen || v.webkitRequestFullscreen;
+    if (fn) fn.call(v);
+  };
+  card.querySelector('.fs').onclick = goFS;
+
+  const zoomSel = card.querySelector('.zoom');
+  zoomSel.onchange = () => { tl.style.width = (+zoomSel.value * 100) + '%'; keepPlayheadVisible(true); };
+
+  const stepTo = d => { v.pause(); segStop = -1; v.currentTime = Math.max(0, Math.min(dur, v.currentTime + d)); };
+  card.addEventListener('keydown', e => {
+    const t = e.target.tagName;
+    if (t === 'SELECT' || t === 'INPUT' && e.code.startsWith('Arrow')) return;
+    if (e.target === fnameIn) return; // typing a filename
+    switch (e.code) {
+      case 'Space':      e.preventDefault(); playBtn.click(); break;
+      case 'ArrowRight': e.preventDefault(); stepTo(e.shiftKey ? 1 : 1 / fps); break;
+      case 'ArrowLeft':  e.preventDefault(); stepTo(e.shiftKey ? -1 : -1 / fps); break;
+      case 'KeyI':       e.preventDefault(); card.querySelector('.setin').click(); break;
+      case 'KeyO':       e.preventDefault(); card.querySelector('.setout').click(); break;
+      case 'Home':       e.preventDefault(); stepTo(-1e9); break;
+      case 'End':        e.preventDefault(); stepTo(1e9); break;
+      case 'KeyF':       e.preventDefault(); goFS(); break;
+      case 'Escape':
+        if (card.classList.contains('expanded')) { e.preventDefault(); card.querySelector('.expandbtn').click(); }
+        break;
+    }
+  });
+
+  if (blob.size < 8e8) buildThumbs(url, dur, tl); // skip filmstrip on huge files
+  if (hasAudio) buildWaveAuto(blob, tl);          // auto waveform on smaller files
+
+  /* engine-based waveform for big files (audio-only decode — fast) */
+  card.querySelector('.wavebtn').onclick = async () => {
+    const btn = card.querySelector('.wavebtn');
+    if (tl.dataset.wave) { delete tl.dataset.wave; applyTlBg(tl); btn.textContent = '🎵 גל'; return; }
+    if (!hasAudio) { status('אין ערוץ שמע בקליפ הזה'); return; }
+    btn.disabled = true;
+    try {
+      status('🎵 מפיק גל שמע...');
+      const ff = await getFFmpeg(status);
+      await ffPut(ff, 'wv.' + inExt, blob);
+      const code = await ff.exec(['-i', 'wv.' + inExt, '-map', 'a:0', '-ac', '1', '-ar', '400', '-f', 'u8', 'wave.raw']);
+      if (code !== 0) throw new Error('חילוץ השמע נכשל');
+      const u8 = await ff.readFile('wave.raw');
+      try { await ff.deleteFile('wv.' + inExt); await ff.deleteFile('wave.raw'); } catch (_) {}
+      drawWave(tl, i => ((u8[i] == null ? 128 : u8[i]) - 128) / 128, u8.length);
+      btn.textContent = '🎵 הסתר';
+      status('✅ גל השמע מוצג על ציר הזמן', 'ok');
+    } catch (e2) {
+      status('❌ הפקת גל השמע נכשלה: ' + (fsGoneMsg(e2) || e2.message || e2), 'err');
+    } finally { btn.disabled = false; }
+  };
+
+  /* Premiere-style drag on the timeline = select in/out range */
+  let dragSel = null;
+  const posToTime = ev => {
+    const r = tl.getBoundingClientRect();
+    return Math.max(0, Math.min(dur, (ev.clientX - r.left) / r.width * dur));
+  };
+  tl.addEventListener('pointerdown', ev => { dragSel = { x0: ev.clientX, t0: posToTime(ev), active: false }; });
+  tl.addEventListener('pointermove', ev => {
+    if (!dragSel) return;
+    if (!dragSel.active && Math.abs(ev.clientX - dragSel.x0) > 6) dragSel.active = true;
+    if (dragSel.active) {
+      const t = posToTime(ev);
+      inPt = Math.min(dragSel.t0, t);
+      outPt = Math.max(dragSel.t0, t);
+      updateSel(); updateInfo();
+    }
+  });
+  const endDrag = () => { dragSel = null; };
+  tl.addEventListener('pointerup', endDrag);
+  tl.addEventListener('pointercancel', endDrag);
+
+  /* --- multi-segment selection (remove ads, keep several parts) --- */
+  const segments = [];
+  const segrow = card.querySelector('.segrow'), seglist = card.querySelector('.seglist');
+  const drawSegMarks = () => {
+    tl.querySelectorAll('.segmk').forEach(m => m.remove());
+    segments.forEach(sg => {
+      const mk = document.createElement('div');
+      mk.className = 'segmk';
+      mk.style.left = (sg[0] / dur * 100) + '%';
+      mk.style.width = Math.max(0.2, (sg[1] - sg[0]) / dur * 100) + '%';
+      tl.appendChild(mk);
+    });
+  };
+  const renderSegs = () => {
+    seglist.innerHTML = '';
+    segments.forEach((sg, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'segchip';
+      chip.textContent = `${fmtTime(sg[0])}–${fmtTime(sg[1])}`;
+      const x = document.createElement('button');
+      x.className = 'qx';
+      x.textContent = '✕';
+      x.onclick = () => { segments.splice(i, 1); renderSegs(); };
+      chip.appendChild(x);
+      seglist.appendChild(chip);
+    });
+    segrow.style.display = segments.length ? 'flex' : 'none';
+    drawSegMarks();
+  };
+  card.querySelector('.segadd').onclick = () => {
+    if (outPt - inPt < 0.05) { status('סמן קודם קטע עם ⟦ התחלה וסוף ⟧'); return; }
+    segments.push([inPt, outPt]);
+    segments.sort((a, b) => a[0] - b[0]);
+    renderSegs();
+    status(`✅ קטע ${segments.length} נוסף (ירוק על הציר) — סמן את הבא ולחץ שוב ➕. בשמירה כולם יחוברו לקובץ אחד`, 'ok');
+  };
+  card.querySelector('.segclr').onclick = () => { segments.length = 0; renderSegs(); };
+
+  /* --- black-frame (ad break) scanner --- */
+  card.querySelector('.adscan').onclick = async () => {
+    const btn = card.querySelector('.adscan');
+    btn.disabled = true;
+    pbar.style.display = 'block'; pfill.style.width = '0'; pctEl.textContent = '0%';
+    curProgFill = pfill; curProgText = pctEl;
+    const found = [];
+    try {
+      status('🔍 סורק מעברים שחורים (פרסומות)... הסריקה עוברת על כל הקובץ');
+      const ff = await getFFmpeg(status);
+      await ffPut(ff, 'scan.' + inExt, blob);
+      ffLogHook = m => {
+        const r = /black_start:([\d.]+).*?black_end:([\d.]+)/.exec(m);
+        if (r) found.push([+r[1], +r[2]]);
+      };
+      await ff.exec(['-i', 'scan.' + inExt, '-vf', 'blackdetect=d=0.5:pix_th=0.10', '-an', '-f', 'null', '-']);
+      try { await ff.deleteFile('scan.' + inExt); } catch (_) {}
+      tl.querySelectorAll('.admk').forEach(m => m.remove());
+      if (!found.length) { status('לא נמצאו מעברים שחורים בקובץ', 'ok'); return; }
+      found.forEach(([s2, e2]) => {
+        const mk = document.createElement('div');
+        mk.className = 'admk';
+        mk.title = 'מעבר שחור ב־' + fmtTime(s2) + ' — לחץ לקפיצה';
+        mk.style.left = (s2 / dur * 100) + '%';
+        mk.style.width = Math.max(0.3, (e2 - s2) / dur * 100) + '%';
+        mk.onclick = () => { v.pause(); segStop = -1; v.currentTime = s2; };
+        tl.appendChild(mk);
+      });
+      status(`🔍 נמצאו ${found.length} מעברים שחורים — כתומים על הציר, לחיצה קופצת אליהם. סמן עם ⟦/⟧ את קטעי התוכן ו"➕ קטע" לכל אחד`, 'ok');
+    } catch (e2) {
+      status('❌ הסריקה נכשלה: ' + (e2.message || e2), 'err');
+    } finally {
+      ffLogHook = null;
+      btn.disabled = false;
+      curProgFill = null; curProgText = null;
+      setTimeout(() => { pbar.style.display = 'none'; pctEl.textContent = ''; }, 1500);
+    }
+  };
+
+  const inExt = mime.includes('mp4') ? 'mp4' : 'webm';
+  const rawName = preName ? preName + '.' + inExt : null; // the direct-to-disk raw file, if any
+  const delRawBtn = card.querySelector('.delraw');
+  const offerRawDelete = () => { if (rawName && outDir) delRawBtn.style.display = ''; };
+  delRawBtn.onclick = async () => {
+    if (!confirm(`למחוק את קובץ המקור הגולמי "${rawName}" מהתיקייה?\nהגרסה החתוכה כבר שמורה.\n\nשים לב: אחרי המחיקה לא ניתן יותר לערוך, לייצא או להפיק גל שמע מהקליפ הזה בחלון הנוכחי — וגם פרקים שממתינים ברשימה מההקלטה הזאת ייכשלו.`)) return;
+    try {
+      await outDir.removeEntry(rawName);
+      delRawBtn.style.display = 'none';
+      status(`🗑️ המקור הגולמי נמחק — נשארה רק הגרסה החתוכה`, 'ok');
+    } catch (e2) { status('❌ המחיקה נכשלה: ' + (e2.message || e2), 'err'); }
+  };
+
+  card.querySelector('.raw').onclick = async () => {
+    try {
+      const dirOk = await ensureDirPerm();
+      const name = clipName(inExt);
+      const how = await saveOut(blob, name, dirOk);
+      if (how === 'folder') status(`✅ נשמר בתיקייה "${outDir.name}": ${name}` + driveNote(), 'ok');
+      else if (how === 'dialog') status(`✅ נשמר: ${name}`, 'ok');
+    } catch (e) { status('❌ שמירה נכשלה: ' + (e.message || e), 'err'); }
+  };
+
+  const driveNote = () => outDir ? '\nאם זו תיקיית Google Drive — הקובץ עולה לענן אוטומטית ברקע.' : '';
+
+  const expBtn = card.querySelector('.exp');
+  let pendingSave = null;
+  const readyBtn = card.querySelector('.saveready');
+  readyBtn.onclick = async () => {
+    if (!pendingSave) return;
+    const okSv = await saveBlobDialog(pendingSave.blob, pendingSave.name);
+    if (okSv) {
+      status(`✅ נשמר: ${pendingSave.name}`, 'ok');
+      pendingSave = null;
+      readyBtn.style.display = 'none';
+      offerRawDelete();
+    }
+  };
+  const buildJob = () => {
+    const mode = card.querySelector('.mode').value;
+    const job = {
+      blob, inExt, hasAudio,
+      s: inPt, e: outPt,
+      segs: segments.length ? segments.map(sg => [...sg]) : null,
+      fmt: fmtSel.value,
+      codec: NATIVE ? vcodecSel.value : 'h264',
+      mode,
+      precise: mode === 'precise',
+      vf: scaleFilter(),
+      crop: cropJob(),
+      stretch: syncStretch || 0
+    };
+    if (job.segs && job.segs.length === 1) { job.s = job.segs[0][0]; job.e = job.segs[0][1]; }
+    return job;
+  };
+  const jobSecs = job => job.segs ? job.segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : (job.e - job.s);
+
+  card.querySelector('.addq').onclick = () => {
+    const job = buildJob();
+    const name = clipName(job.fmt);
+    addToQueue(name, job, jobSecs(job));
+    status(`➕ נוסף לרשימת הפרקים: ${name} — כשתסיים את כל הפרקים, לחץ "שמור את כולם" ברשימה`, 'ok');
+  };
+
+  expBtn.onclick = async () => {
+    const job = buildJob();
+    expBtn.disabled = true;
+    pbar.style.display = 'block'; pfill.style.width = '0';
+    pctEl.textContent = '0%';
+    curProgFill = pfill; curProgText = pctEl; curProgStart = performance.now();
+    askNotifyPerm();
+    try {
+      // ask folder permission first, while we still have fresh user activation
+      const dirOk = await ensureDirPerm();
+      if (!NATIVE && blob.size > 1.4e9) status('⚠️ קובץ גדול מאוד — ייתכן שייגמר הזיכרון. אם נכשל, שמור מקור וחתוך קובץ קצר יותר.');
+      if (job.vf && !job.precise) status('שינוי רזולוציה דורש קידוד מחדש — עובר למצב מדויק...');
+      const outBlob = await processTrim(job, { status });
+      pfill.style.width = '100%';
+      pctEl.textContent = '100%';
+      const name = clipName(outBlob.fmt || job.fmt);
+      if (outDir && dirOk) {
+        await saveOut(outBlob, name, dirOk);
+        status(`✅ נשמר בתיקייה "${outDir.name}": ${name} (${mb(outBlob.size)})` + driveNote(), 'ok');
+        notifyDone('הקידוד והשמירה הסתיימו: ' + name);
+        offerRawDelete();
+      } else {
+        // no fixed folder: wait for a fresh click so the browser shows a real "Save As" dialog
+        pendingSave = { blob: outBlob, name };
+        card.querySelector('.saveready').style.display = '';
+        status(`✅ הקידוד הסתיים (${mb(outBlob.size)}) — לחץ "💾 בחר איפה לשמור"`, 'ok');
+        notifyDone('הקידוד הסתיים: ' + name + ' — בחר איפה לשמור');
+      }
+    } catch (err) {
+      console.error(err);
+      status('❌ שגיאה: ' + (fsGoneMsg(err) || (err.message || err) + '\nאפשר תמיד "שמור מקור" ללא המרה.'), 'err');
+    } finally {
+      expBtn.disabled = false;
+      curProgFill = null; curProgText = null;
+      setTimeout(() => { pbar.style.display = 'none'; pctEl.textContent = ''; }, 2500);
+    }
+  };
+
+  card.querySelector('.delbtn').onclick = () => {
+    if (!confirm('למחוק את הקליפ? (אם לא שמרת — הוא יאבד)')) return;
+    URL.revokeObjectURL(url);
+    document.body.style.overflow = '';
+    card.remove();
+  };
+
+  card.querySelector('.expandbtn').onclick = () => {
+    const on = card.classList.toggle('expanded');
+    card.querySelector('.expandbtn').textContent = on ? '⤡' : '⤢';
+    card.querySelector('.expandbtn').title = on ? 'חזרה לתצוגה רגילה (Esc)' : 'הרחב את העורך על כל החלון';
+    document.body.style.overflow = on ? 'hidden' : '';
+    renderCrop();
+    keepPlayheadVisible(true);
+  };
+}
+
+/* ---------- updates + version (desktop app) ---------- */
+if (NATIVE_APP) {
+  window.recut.version().then(v => {
+    const sm = document.querySelector('h1 small');
+    if (sm) sm.insertAdjacentHTML('beforeend', ' · <span dir="ltr">v' + v + '</span>');
+  });
+  window.recut.onUpdateReady(v => {
+    const bar = document.createElement('div');
+    bar.setAttribute('role', 'status');
+    bar.style.cssText = 'display:flex;align-items:center;gap:12px;padding:10px 16px;background:#173a24;color:#d8ffe3;font-size:14px;border-bottom:1px solid #2c6b42';
+    bar.innerHTML = '<span>⬆️ גרסה חדשה של Recut (<span dir="ltr">v' + String(v).replace(/[^\d.]/g, '') + '</span>) הורדה. היא תותקן אוטומטית כשתסגור את התוכנה.</span>';
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = 'עדכן עכשיו';
+    b.onclick = async () => {
+      const ok = await window.recut.installUpdate();
+      if (!ok) bar.firstChild.textContent = '⏺ יש הקלטה פעילה - העדכון יותקן אחרי שתעצור ותסגור את התוכנה.';
+    };
+    bar.appendChild(b);
+    document.body.insertBefore(bar, document.body.firstChild);
+  });
+}
+
+/* ---------- screen / window picker (desktop app) ---------- */
+if (NATIVE_APP && window.recut.onPickSource) {
+  const dlgP = document.getElementById('srcPick');
+  const spA = document.getElementById('spAudio');
+  try { spA.checked = localStorage.getItem('recutSysAudio') !== '0'; } catch (_) {}
+  spA.onchange = () => { try { localStorage.setItem('recutSysAudio', spA.checked ? '1' : '0'); } catch (_) {} };
+  window.recut.onPickSource(list => new Promise(resolve => {
+    let chosen = null;
+    const okB = document.getElementById('spOk');
+    okB.disabled = true;
+    const fill = (box, items) => {
+      box.innerHTML = '';
+      if (!items.length) { box.innerHTML = '<div style="color:var(--dim);font-size:13px">אין</div>'; return; }
+      for (const it of items) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'spitem'; b.setAttribute('aria-pressed', 'false');
+        b.setAttribute('aria-label', (it.screen ? 'מסך: ' : 'חלון: ') + it.name);
+        if (it.thumb) { const im = document.createElement('img'); im.src = it.thumb; im.alt = ''; b.appendChild(im); }
+        const t = document.createElement('span'); t.textContent = it.name; b.appendChild(t);
+        b.onclick = () => {
+          dlgP.querySelectorAll('.spitem').forEach(x => x.setAttribute('aria-pressed', 'false'));
+          b.setAttribute('aria-pressed', 'true'); chosen = it.id; okB.disabled = false;
+        };
+        b.ondblclick = () => { chosen = it.id; finish(true); };
+        box.appendChild(b);
+      }
+    };
+    fill(document.getElementById('spScreens'), list.filter(x => x.screen).map((x, i, a) => Object.assign({}, x, { name: a.length > 1 ? 'מסך ' + (i + 1) : 'המסך כולו' })));
+    fill(document.getElementById('spWindows'), list.filter(x => !x.screen));
+    let done = false;
+    const finish = ok => {
+      if (done) return; done = true;
+      if (dlgP.open) dlgP.close();
+      resolve(ok && chosen ? { id: chosen, audio: spA.checked } : null);
+    };
+    okB.onclick = () => finish(true);
+    document.getElementById('spCancel').onclick = () => finish(false);
+    dlgP.onclose = () => finish(false);
+    dlgP.showModal();
+    const first = dlgP.querySelector('.spitem'); if (first) first.focus();
+  }));
+}
+
+/* ---------- add sources ---------- */
+document.getElementById('addScreen').onclick = async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    showErr('⚠️ הקלטת מסך לא זמינה כאן. פתח את הקובץ ישירות ב־Chrome (לחיצה כפולה על הקובץ במחשב).');
+    return;
+  }
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 60 } },
+      audio: true
+    });
+    addSourceCard(s, '🖥️ מסך', currentQ());
+  } catch (e) {
+    if (e && e.name !== 'NotAllowedError') showErr('⚠️ הקלטת מסך נכשלה: ' + (e.message || e.name));
+  }
+};
+
+const dlg = document.getElementById('devDlg');
+const devSel = document.getElementById('devSel');
+
+/* recording quality — persisted like OBS output presets */
+const qSelEl = document.getElementById('qSel');
+try { const saved = localStorage.getItem('studioQuality'); if (saved) qSelEl.value = saved; } catch (_) {}
+qSelEl.addEventListener('change', () => { try { localStorage.setItem('studioQuality', qSelEl.value); } catch (_) {} });
+const currentQ = () => parseFloat(qSelEl.value) || 1;
+/* recording codec - desktop app only (hardware HEVC/AV1 through the browser engine) */
+if (NATIVE_APP) {
+  const rcSel = document.getElementById('recCodecSel');
+  document.getElementById('recCodecWrap').style.display = '';
+  for (const o of rcSel.options) if (!recSupported(o.value)) { o.disabled = true; o.textContent += ' (לא נתמך במחשב הזה)'; }
+  rcSel.value = recCodecPref();
+  rcSel.addEventListener('change', () => { try { localStorage.setItem('recutRecCodec', rcSel.value); } catch (_) {} });
+}
+
+/* episode-name template with auto numbering — persisted */
+const tplIn = document.getElementById('nameTpl');
+try { tplIn.value = localStorage.getItem('nameTpl') || ''; } catch (_) {}
+tplIn.addEventListener('change', () => { try { localStorage.setItem('nameTpl', tplIn.value); } catch (_) {} });
+document.getElementById('tplReset').onclick = () => {
+  try { localStorage.setItem('nameN', '1'); } catch (_) {}
+  showErr('ℹ️ מונה הפרקים אופס — הפרק הבא יקבל מספר 1');
+};
+function nextName() {
+  const tpl = (tplIn.value || '').trim();
+  if (!tpl) return 'clip-' + stamp();
+  let n = 1;
+  try { n = parseInt(localStorage.getItem('nameN'), 10) || 1; } catch (_) {}
+  const name = tpl.includes('{n}') ? tpl.split('{n}').join(String(n)) : (tpl + ' ' + n);
+  try { localStorage.setItem('nameN', String(n + 1)); } catch (_) {}
+  return sanitize(name);
+}
+
+document.getElementById('addDevice').onclick = async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showErr('⚠️ גישה למכשירי לכידה לא זמינה כאן. פתח את הקובץ ישירות ב־Chrome (לחיצה כפולה על הקובץ במחשב).');
+    return;
+  }
+  errbar.style.display = 'none';
+  const listDevs = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  let devs = await listDevs();
+  if (!devs.some(d => d.label)) {
+    try {
+      const tmp = await navigator.mediaDevices.getUserMedia({ video: true });
+      tmp.getTracks().forEach(t => t.stop());
+    } catch (e) {
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
+        showErr(NATIVE_APP ? '⚠️ Windows חוסם את המצלמה ל-Recut.\nהגדרות → פרטיות ואבטחה → מצלמה → הפעל "אפשר לאפליקציות שולחן עבודה לגשת למצלמה".' : '⚠️ ההרשאה למצלמה נחסמה.\n1) לחץ על סמל המנעול/המצלמה בשורת הכתובת של Chrome ואפשר גישה למצלמה.\n2) בדוק גם ב־Windows: הגדרות → פרטיות ואבטחה → מצלמה → אפשר לאפליקציות שולחן עבודה.');
+        return;
+      }
+    }
+    devs = await listDevs();
+  }
+  if (!devs.length || !devs.some(d => d.label)) {
+    showErr('⚠️ לא הצלחתי לגשת למכשיר הלכידה (זוהו ' + devs.length + ' מכשירי וידאו במערכת, אך אף אחד לא נדלק).\nבדוק לפי הסדר:\n1) פתח את אפליקציית "מצלמה" של Windows — אם גם היא לא מציגה תמונה, הבעיה ב־Windows ולא בכלי:\n   • הגדרות → פרטיות ואבטחה → מצלמה → הפעל "גישה למצלמה" ו"אפשר לאפליקציות שולחן עבודה".\n   • במחשבי ASUS: בדוק מקש Fn לכיבוי מצלמה או מתג פרטיות פיזי.\n2) אם אפליקציית המצלמה כן עובדת — סגור אותה ואת OBS/זום, ואז נסה כאן שוב.\n3) נתק וחבר מחדש את כרטיס הלכידה (עדיף יציאת USB אחרת).');
+    return;
+  }
+  devSel.innerHTML = '';
+  for (const d of devs) {
+    const o = document.createElement('option');
+    o.value = d.deviceId;
+    o.textContent = d.label || 'מכשיר וידאו';
+    devSel.appendChild(o);
+  }
+  const audSel = document.getElementById('audSel');
+  const listAuds = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  let auds = await listAuds();
+  // Chrome reveals audio-device names only after mic permission was granted once
+  if (!auds.some(d => d.label)) {
+    try {
+      const ta = await navigator.mediaDevices.getUserMedia({ audio: true });
+      ta.getTracks().forEach(t => t.stop());
+      auds = await listAuds();
+    } catch (e) { /* permission denied — continue with unnamed list */ }
+  }
+  audSel.innerHTML = '<option value="__auto" selected>אוטומטי — זיהוי לפי המכשיר</option><option value="__none">ללא אודיו</option>';
+  if (!auds.length) {
+    const o = document.createElement('option');
+    o.disabled = true;
+    o.textContent = '— לא נמצאו ערוצי אודיו במערכת —';
+    audSel.appendChild(o);
+  }
+  auds.forEach((d, i) => {
+    const o = document.createElement('option');
+    o.value = d.deviceId;
+    o.textContent = d.label || ('ערוץ אודיו ' + (i + 1));
+    audSel.appendChild(o);
+  });
+  if (!auds.some(d => d.label)) {
+    showErr('ℹ️ כדי לראות את שמות ערוצי האודיו, Chrome צריך הרשאת מיקרופון חד־פעמית.\nאם הופיעה בקשה — אשר אותה ופתח שוב את החלון. אם לא, לחץ על סמל המנעול בשורת הכתובת → מיקרופון → אפשר.');
+  }
+  dlg.showModal();
+};
+
+document.getElementById('devCancel').onclick = () => dlg.close();
+document.getElementById('devOpen').onclick = async () => {
+  const [w, h] = document.getElementById('resSel').value.split('x').map(Number);
+  const fps = +document.getElementById('fpsSel').value;
+  const devId = devSel.value;
+  const choice = document.getElementById('audSel').value;
+  let audio = false;
+  if (choice !== '__none') {
+    let aid = null;
+    if (choice !== '__auto') {
+      aid = choice; // user picked the audio channel explicitly
+    } else {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const vDev = all.find(d => d.deviceId === devId);
+      // 1st: same physical device (groupId); 2nd: name similarity (many capture cards report separate groups)
+      let aDev = vDev && all.find(d => d.kind === 'audioinput' && d.groupId === vDev.groupId);
+      if (!aDev && vDev && vDev.label) {
+        const words = vDev.label.toLowerCase().split(/[^a-z0-9֐-׿]+/).filter(x => x.length > 2);
+        aDev = all.find(d => d.kind === 'audioinput' && d.label && words.some(x => d.label.toLowerCase().includes(x)));
+      }
+      if (aDev) aid = aDev.deviceId;
+    }
+    if (aid) audio = { deviceId: { exact: aid }, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: devId }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } },
+      audio
+    });
+    dlg.close();
+    addSourceCard(s, '📡 HDMI', currentQ());
+    if (choice !== '__none' && s.getAudioTracks().length === 0) {
+      showErr('ℹ️ המקור נפתח בלי שמע — הזיהוי האוטומטי לא מצא את ערוץ האודיו של הכרטיס.\nסגור את המקור, פתח שוב את "📡 מקור HDMI", ובשדה "ערוץ אודיו" בחר ידנית את הערוץ של כרטיס הלכידה (בדרך כלל נקרא "Digital Audio Interface" או שם דומה לשם הכרטיס).');
+    }
+    const got = s.getVideoTracks()[0].getSettings();
+    if (got.width && got.width < w * 0.9) {
+      showErr(`ℹ️ המכשיר סיפק ${got.width}×${got.height} במקום ${w}×${h} — זו כנראה המגבלה של כרטיס הלכידה בחיבור הנוכחי.`);
+    }
+  } catch (e) {
+    const busy = e.name === 'AbortError' || e.name === 'NotReadableError';
+    showErr('⚠️ פתיחת המקור נכשלה (' + (e.name || '') + '): ' + (e.message || '') +
+      (busy ? '\nהמכשיר כנראה תפוס בתוכנה אחרת — סגור OBS / זום / אפליקציית מצלמה ונסה שוב.'
+            : '\nנסה רזולוציה או קצב פריימים נמוכים יותר.'));
+  }
+};
+</script>
+</body>
+</html>

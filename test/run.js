@@ -1,0 +1,58 @@
+// self-test: boots the real app window, then drives the export engine
+const { app, BrowserWindow } = require('electron');
+const fs = require('fs'), path = require('path');
+const { execFileSync } = require('child_process');
+process.env.RECUT_SELFTEST = '1';
+// test clip: 12s 720p H.264 + AAC, made with the same ffmpeg the app ships
+const FFX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
+const IN = path.join(__dirname, 'in.mp4');
+if (!fs.existsSync(IN)) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=12',
+  '-f', 'lavfi', '-i', 'sine=f=440:d=12', '-c:v', 'libx264', '-g', '60', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', IN]);
+require('../main.js');
+app.whenReady().then(() => setTimeout(async () => {
+  const win = BrowserWindow.getAllWindows()[0];
+  const errs = [];
+  win.webContents.on('console-message', (e) => { const m = e.message || e; if ((e.level === 'error' || e.level === 3)) errs.push(String(m)); });
+  await new Promise(r => setTimeout(r, 2500));
+  const b64 = fs.readFileSync(path.join(__dirname, 'in.mp4')).toString('base64');
+  const res = await win.webContents.executeJavaScript(`(async () => {
+    const out = {};
+    out.native = !!window.recut;
+    out.caps = await window.recut.caps();
+    out.title = document.title;
+    out.err = (document.querySelector('#err') || {}).textContent || '';
+    const bin = Uint8Array.from(atob('${b64}'), c => c.charCodeAt(0));
+    const blob = new Blob([bin], { type: 'video/mp4' });
+    const base = { blob, inExt: 'mp4', hasAudio: true, s: 1.3, e: 8.7, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0 };
+    for (const [label, job] of [
+      ['smart_h264', { ...base, mode: 'smart', precise: false, codec: 'h264' }],
+      ['fast', { ...base, mode: 'fast', precise: false, codec: 'h264' }],
+      ['precise_hevc', { ...base, mode: 'precise', precise: true, codec: 'hevc', fmt: 'mov' }],
+      ['smart_av1_mov', { ...base, mode: 'smart', precise: false, codec: 'av1', fmt: 'mov' }],
+      ['segs_hevc', { ...base, mode: 'precise', precise: true, codec: 'hevc', segs: [[0.5, 3], [6, 9]] }],
+      ['scale_h264', { ...base, mode: 'precise', precise: true, codec: 'h264', vf: 'scale=640:-2' }]
+    ]) {
+      try {
+        const t0 = performance.now();
+        const o = await window.__recutTest.processTrim(job, { status: () => {} });
+        out[label] = { size: o.size, fmt: o.fmt, ms: Math.round(performance.now() - t0) };
+        window['__o_' + label] = o;
+      } catch (e) { out[label] = 'ERR ' + e.message; }
+    }
+    return out;
+  })()`);
+  // pull outputs back and probe them
+  for (const k of ['smart_h264', 'precise_hevc', 'smart_av1_mov', 'segs_hevc', 'scale_h264']) {
+    if (typeof res[k] !== 'object') continue;
+    const b = await win.webContents.executeJavaScript(`(async()=>{const a=new Uint8Array(await window.__o_${k}.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)})()`);
+    fs.writeFileSync(path.join(__dirname, 'out_' + k + '.' + res[k].fmt), Buffer.from(b, 'base64'));
+  }
+  await win.webContents.capturePage().then(img => fs.writeFileSync(path.join(__dirname, 'shot.png'), img.toPNG()));
+  console.log('RESULT', JSON.stringify(res, null, 1));
+  console.log('CONSOLE_ERRORS', JSON.stringify(errs));
+  const want = { smart_h264: 'mp4', fast: 'mp4', precise_hevc: 'mov', smart_av1_mov: 'mp4', segs_hevc: 'mp4', scale_h264: 'mp4' };
+  const bad = Object.keys(want).filter(k => typeof res[k] !== 'object' || !(res[k].size > 10000) || res[k].fmt !== want[k]);
+  if (!res.native || errs.length) bad.push('app');
+  console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');
+  app.exit(bad.length ? 1 : 0);
+}, 500));

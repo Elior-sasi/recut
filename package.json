@@ -1,0 +1,75 @@
+{
+  "name": "recut",
+  "version": "1.2.0",
+  "description": "הקלטה, חיתוך ושמירה במקום אחד",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "electron test/run.js",
+    "dist": "electron-builder --win --x64"
+  },
+  "author": "אליאור מצליח סאסי",
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Recut",
+  "build": {
+    "appId": "il.eliorsasi.recut",
+    "productName": "Recut",
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**",
+      "build/icons/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg.exe"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "publisherName": "Elior Sasi"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Recut",
+      "artifactName": "Recut-Setup.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "Recut"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Elior-sasi",
+        "repo": "recut",
+        "releaseType": "release"
+      }
+    ],
+    "compression": "normal"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Elior-sasi/recut.git"
+  }
+}
