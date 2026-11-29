@@ -89,6 +89,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:pair', (e, host) => tvPair(e.sender, host));
   ipcMain.handle('tv:code', (_e, code) => tvCode(code));
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
+  ipcMain.handle('tv:key', (_e, key) => tvKey(key));
   ipcMain.handle('tv:status', () => { const t = readJson('tv.json', null); return t ? { host: t.host, paired: !!(t.cert && t.cert.key) } : null; });
   ipcMain.handle('tv:forget', () => { try { fs.unlinkSync(dataFile('tv.json')); } catch (_) {} return true; });
   ipcMain.handle('tv:discover', () => tvDiscover());
@@ -259,6 +260,18 @@ function tvTune({ number, appLink, waitApp = 9000 } = {}) {
     }
     if (number) { await sleep(400); r.sendKey(K.KEYCODE_DPAD_CENTER, D.SHORT); await sleep(800); }
   }, 30000 + (appLink ? waitApp : 0));
+}
+
+// one remote key (OK on a "next episode" screen, PLAY at the start of a series)
+const KEYS = { ok: 'KEYCODE_DPAD_CENTER', play: 'KEYCODE_MEDIA_PLAY', pause: 'KEYCODE_MEDIA_PAUSE', back: 'KEYCODE_BACK' };
+function tvKey(name) {
+  return withRemote(async r => {
+    const { RemoteKeyCode: K, RemoteDirection: D } = atv();
+    const k = K[KEYS[name] || ''];
+    if (k == null) throw new Error('unknown key');
+    r.sendKey(k, D.SHORT);
+    await sleep(500);
+  });
 }
 
 /* find streamers on the home network (mDNS: _androidtvremote2._tcp) */

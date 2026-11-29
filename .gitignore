@@ -7,3 +7,4 @@ test/o2_*
 test/*.png
 test/in*.mp4
 *.log
+test/vod3.mp4

@@ -1,0 +1,39 @@
+// self-test: a 3-episode recording is split into 3 episodes at the black+silent gaps
+const { app, BrowserWindow } = require('electron');
+const fs = require('fs'), path = require('path');
+const { execFileSync } = require('child_process');
+process.env.RECUT_EPG_MOCK = '1';
+const FFX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
+const IN = path.join(__dirname, 'vod3.mp4');
+if (!fs.existsSync(IN)) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y',
+  '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=50', '-f', 'lavfi', '-i', 'sine=f=330:d=50',
+  '-f', 'lavfi', '-i', 'color=black:s=640x360:r=25:d=1.2', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=1.2',
+  '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=25:d=48', '-f', 'lavfi', '-i', 'sine=f=550:d=48',
+  '-f', 'lavfi', '-i', 'color=black:s=640x360:r=25:d=1.2', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono:d=1.2',
+  '-f', 'lavfi', '-i', 'smptebars=s=640x360:r=25:d=52', '-f', 'lavfi', '-i', 'sine=f=770:d=52',
+  '-filter_complex', '[1]aresample=44100,aformat=channel_layouts=mono[a1];[3]aformat=channel_layouts=mono[a3];[5]aresample=44100,aformat=channel_layouts=mono[a5];[7]aformat=channel_layouts=mono[a7];[9]aresample=44100,aformat=channel_layouts=mono[a9];[0][a1][2][a3][4][a5][6][a7][8][a9]concat=n=5:v=1:a=1[v][a]',
+  '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-g', '50', '-pix_fmt', 'yuv420p', '-c:a', 'aac', IN]);
+require('../main.js');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+app.whenReady().then(() => setTimeout(async () => {
+  const win = BrowserWindow.getAllWindows()[0];
+  const errs = [];
+  win.webContents.on('console-message', e => { if (e.level === 'error') errs.push(e.message); });
+  await wait(2500);
+  const b64 = fs.readFileSync(IN).toString('base64');
+  const res = await win.webContents.executeJavaScript(`(async()=>{
+    const bin=Uint8Array.from(atob('${b64}'),c=>c.charCodeAt(0));
+    const blob=new Blob([bin],{type:'video/mp4'});
+    const card=await window.__recutTest.addClip(blob,'video/mp4',25,'בדיקה',true,152,'סדרה (מקור)');
+    await new Promise(r=>setTimeout(r,1500));
+    window.__fb = await card.findBreaks(); await window.__recutTest.vodSplit(card,{name:'הסדרה',S:2,E0:4,N:3,L:50,live:[],t0:Date.now()});
+    const q=[...document.querySelectorAll('.qitem')].map(x=>x.querySelector('.qname').textContent+' '+x.querySelector('.qmeta span:last-child').textContent);
+    return {q, stat: document.getElementById('vStat').textContent, fb: window.__fb};
+  })()`, true);
+  console.log('VOD', JSON.stringify(res));
+  console.log('ERRS', JSON.stringify(errs));
+  const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
+  const ok = res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length;
+  console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
+  app.exit(ok ? 0 : 1);
+}, 300));

@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('recut', {
     code: c => ipcRenderer.invoke('tv:code', c),
     onNeedCode: cb => ipcRenderer.on('tv:needCode', () => cb()),
     tune: o => ipcRenderer.invoke('tv:tune', o),
+    key: k => ipcRenderer.invoke('tv:key', k),
     status: () => ipcRenderer.invoke('tv:status'),
     forget: () => ipcRenderer.invoke('tv:forget')
   },

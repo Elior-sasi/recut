@@ -35,6 +35,8 @@ jobs:
         run: npx electron test/run.js
       - name: Self test (TV guide + a scheduled recording from a fake capture card)
         run: npx electron test/sched.js
+      - name: Self test (VOD series recording is split into episodes)
+        run: npx electron test/vod.js
       - name: Prepare the release (one draft up front, so parallel uploads land in it)
         shell: pwsh
         env:
