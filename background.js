@@ -378,9 +378,13 @@ Allowed keys: up, down, left, right, ok, back, home. At most 4 keys per reply.
 Set "done": true only when the focus is on the Play/Watch button (or the episode tile) of exactly the requested episode, so that pressing OK starts it. Do not press ok on that final step.
 If a login, payment, PIN or error screen appears, reply {"keys":[],"done":false,"stop":true,"say":"..."}.
 The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).`;
-async function aiStep(img, goal, history) {
+let aiLast = 0;
+async function aiStep(img, goal, history, retry = 0) {
   const a = aiCfg();
   if (!a) return { error: 'אין מפתח API - הוסף אותו בהגדרות' };
+  // Gemini's free tier allows only a few requests a minute - space the steps out
+  if (a.provider !== 'claude') { const wait = aiLast + 6500 - Date.now(); if (wait > 0) await sleep(wait); }
+  aiLast = Date.now();
   const prompt = AI_RULES.replace('GOAL', goal) + (history && history.length ? '\nKeys already pressed: ' + history.join(' ') : '');
   const b64 = String(img).replace(/^data:image\/\w+;base64,/, '');
   let text = '';
@@ -404,6 +408,7 @@ async function aiStep(img, goal, history) {
           generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } })
       });
       const j = await r.json();
+      if (r.status === 429 && retry < 3) { await sleep(20000); return aiStep(img, goal, history, retry + 1); } // free-tier limit: wait and retry
       if (!r.ok) return { error: (j.error && j.error.message) || ('HTTP ' + r.status) };
       text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
     }
