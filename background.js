@@ -2,7 +2,7 @@
 // tray + run in background, start with Windows, wake from sleep for a scheduled recording,
 // keep the PC awake while recording, a global record hotkey, TV guide (yes), free disk space,
 // and switching the channel on an Android TV / Google TV streamer.
-const { app, Tray, Menu, ipcMain, powerSaveBlocker, globalShortcut, nativeImage, Notification } = require('electron');
+const { app, Tray, Menu, ipcMain, powerSaveBlocker, globalShortcut, nativeImage, Notification, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -86,12 +86,21 @@ function setup(getWin, iconDir) {
   ipcMain.handle('epg:day', (_e, id, ymd) => epgDay(id, ymd));
 
   /* ---------- Android TV / Google TV streamer ---------- */
-  ipcMain.handle('tv:pair', (e, host) => tvPair(e.sender, host));
+  ipcMain.handle('tv:pair', (e, host, name) => tvPair(e.sender, host, name));
   ipcMain.handle('tv:code', (_e, code) => tvCode(code));
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
-  ipcMain.handle('tv:key', (_e, key) => tvKey(key));
-  ipcMain.handle('tv:status', () => { const t = readJson('tv.json', null); return t ? { host: t.host, paired: !!(t.cert && t.cert.key) } : null; });
-  ipcMain.handle('tv:forget', () => { try { fs.unlinkSync(dataFile('tv.json')); } catch (_) {} return true; });
+  ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
+  ipcMain.handle('tv:keys', (_e, keys, host) => tvKeys(keys, host));
+  ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; });
+  ipcMain.handle('tv:forget', (_e, host) => { writeJson('tv.json', { list: tvList().filter(t => host && t.host !== host) }); return true; });
+
+  /* ---------- reading text on the screen (episode numbers, pop-ups) - local, no internet ---------- */
+  ipcMain.handle('ocr:read', (_e, png) => ocrRead(png));
+
+  /* ---------- AI navigation inside the TV app (optional, the user's own API key) ---------- */
+  ipcMain.handle('ai:setKey', (_e, provider, key, model) => aiSetKey(provider, key, model));
+  ipcMain.handle('ai:status', () => { const a = aiCfg(); return a ? { provider: a.provider, model: a.model } : null; });
+  ipcMain.handle('ai:step', (_e, img, goal, history) => aiStep(img, goal, history));
   ipcMain.handle('tv:discover', () => tvDiscover());
 
   return { hookWindow, show, startHidden: process.argv.includes('--hidden') || process.argv.includes('--wake') };
@@ -210,7 +219,14 @@ function quiet(remote) {
   // the library reconnects forever after a close - switch that off when we are done
   try { if (remote.remoteManager) remote.remoteManager.start = async () => {}; remote.stop(); } catch (_) {}
 }
-function tvPair(sender, host) {
+// paired streamers: { list: [{ host, name, cert }] } (older single-streamer file is migrated)
+function tvList() {
+  const t = readJson('tv.json', null);
+  if (!t) return [];
+  if (Array.isArray(t.list)) return t.list.filter(x => x.cert && x.cert.key);
+  return t.cert && t.cert.key ? [{ host: t.host, name: t.host, cert: t.cert }] : [];
+}
+function tvPair(sender, host, name) {
   return new Promise(resolve => {
     try { if (pairing) quiet(pairing); } catch (_) {}
     const { AndroidRemote } = atv();
@@ -220,7 +236,7 @@ function tvPair(sender, host) {
     const finish = v => { if (!done) { done = true; resolve(v); } };
     r.on('secret', () => { if (!sender.isDestroyed()) sender.send('tv:needCode'); });
     r.on('ready', () => {
-      writeJson('tv.json', { host, cert: r.getCertificate() });
+      writeJson('tv.json', { list: [...tvList().filter(x => x.host !== host), { host, name: name || host, cert: r.getCertificate() }] });
       quiet(r); pairing = null;
       finish({ ok: true });
     });
@@ -230,9 +246,10 @@ function tvPair(sender, host) {
 }
 function tvCode(code) { if (pairing) { pairing.sendCode(String(code).trim().toUpperCase()); return true; } return false; }
 
-function withRemote(fn, timeoutMs = 20000) {
-  const t = readJson('tv.json', null);
-  if (!t || !t.cert || !t.cert.key) return Promise.resolve({ ok: false, err: 'הסטרימר עוד לא מחובר' });
+function withRemote(fn, timeoutMs = 20000, host) {
+  const list = tvList();
+  const t = (host && list.find(x => x.host === host)) || list[0];
+  if (!t) return Promise.resolve({ ok: false, err: 'הסטרימר עוד לא מחובר' });
   return new Promise(resolve => {
     const { AndroidRemote } = atv();
     const r = new AndroidRemote(t.host, { service_name: 'Recut', cert: t.cert });
@@ -248,7 +265,7 @@ function withRemote(fn, timeoutMs = 20000) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // wake the streamer, optionally open the TV app, then type the channel number + OK
-function tvTune({ number, appLink, waitApp = 9000 } = {}) {
+function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
   return withRemote(async r => {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
     r.sendKey(K.KEYCODE_WAKEUP, D.SHORT);
@@ -259,19 +276,101 @@ function tvTune({ number, appLink, waitApp = 9000 } = {}) {
       await sleep(350);
     }
     if (number) { await sleep(400); r.sendKey(K.KEYCODE_DPAD_CENTER, D.SHORT); await sleep(800); }
-  }, 30000 + (appLink ? waitApp : 0));
+  }, 30000 + (appLink ? waitApp : 0), host);
 }
 
 // one remote key (OK on a "next episode" screen, PLAY at the start of a series)
-const KEYS = { ok: 'KEYCODE_DPAD_CENTER', play: 'KEYCODE_MEDIA_PLAY', pause: 'KEYCODE_MEDIA_PAUSE', back: 'KEYCODE_BACK' };
-function tvKey(name) {
+const KEYS = { ok: 'KEYCODE_DPAD_CENTER', play: 'KEYCODE_MEDIA_PLAY', pause: 'KEYCODE_MEDIA_PAUSE', back: 'KEYCODE_BACK',
+  up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', home: 'KEYCODE_HOME', playpause: 'KEYCODE_MEDIA_PLAY_PAUSE' };
+function tvKey(name, host) { return tvKeys([name], host); }
+function tvKeys(names, host) {
   return withRemote(async r => {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
-    const k = K[KEYS[name] || ''];
-    if (k == null) throw new Error('unknown key');
-    r.sendKey(k, D.SHORT);
-    await sleep(500);
-  });
+    for (const name of (names || []).slice(0, 8)) {
+      const k = K[KEYS[String(name).toLowerCase()] || ''];
+      if (k == null) continue;
+      r.sendKey(k, D.SHORT);
+      await sleep(450);
+    }
+  }, 25000, host);
+}
+
+/* ---------- OCR (Tesseract, Hebrew + English, bundled models) ---------- */
+let ocrWorker = null, ocrIdle = null;
+function tessDir() {
+  const packed = path.join(process.resourcesPath || '', 'tessdata');
+  return fs.existsSync(packed) ? packed : path.join(__dirname, 'resources', 'tessdata');
+}
+async function ocrRead(png) {
+  try {
+    if (!ocrWorker) {
+      const { createWorker } = require('tesseract.js');
+      ocrWorker = createWorker(['heb', 'eng'], 1, { langPath: tessDir(), gzip: false, cacheMethod: 'none' });
+    }
+    const w = await ocrWorker;
+    clearTimeout(ocrIdle);
+    ocrIdle = setTimeout(() => { const ww = ocrWorker; ocrWorker = null; ww && ww.then(x => x.terminate()).catch(() => {}); }, 120000);
+    const buf = Buffer.from(String(png).replace(/^data:image\/\w+;base64,/, ''), 'base64');
+    const r = await w.recognize(buf);
+    return r.data.text || '';
+  } catch (e) { return ''; }
+}
+
+/* ---------- AI navigation: a vision model looks at the TV picture and picks remote keys ---------- */
+function aiCfg() {
+  const a = readJson('ai.json', null);
+  if (!a || !a.key) return null;
+  try {
+    const key = a.enc && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(a.key, 'base64')) : a.key;
+    return { provider: a.provider, model: a.model, key };
+  } catch (_) { return null; }
+}
+function aiSetKey(provider, key, model) {
+  if (!key) { try { fs.unlinkSync(dataFile('ai.json')); } catch (_) {} return true; }
+  const enc = safeStorage.isEncryptionAvailable();
+  writeJson('ai.json', { provider, model: model || '', enc, key: enc ? safeStorage.encryptString(key).toString('base64') : key });
+  return true;
+}
+const AI_RULES = `You control an Android TV streamer with a remote. You see one photo of the TV screen.
+Goal: GOAL
+Reply with JSON only: {"keys":[...],"done":false,"say":"short Hebrew note"}.
+Allowed keys: up, down, left, right, ok, back, home. At most 4 keys per reply.
+Set "done": true only when the focus is on the Play/Watch button (or the episode tile) of exactly the requested episode, so that pressing OK starts it. Do not press ok on that final step.
+If a login, payment, PIN or error screen appears, reply {"keys":[],"done":false,"stop":true,"say":"..."}.
+The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).`;
+async function aiStep(img, goal, history) {
+  const a = aiCfg();
+  if (!a) return { error: 'אין מפתח API - הוסף אותו בהגדרות' };
+  const prompt = AI_RULES.replace('GOAL', goal) + (history && history.length ? '\nKeys already pressed: ' + history.join(' ') : '');
+  const b64 = String(img).replace(/^data:image\/\w+;base64,/, '');
+  let text = '';
+  try {
+    if (a.provider === 'claude') {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': a.key, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: a.model || 'claude-haiku-5-5', max_tokens: 300,
+          messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b64 } }, { type: 'text', text: prompt }] }] })
+      });
+      const j = await r.json();
+      if (!r.ok) return { error: (j.error && j.error.message) || ('HTTP ' + r.status) };
+      text = (j.content || []).map(c => c.text || '').join('');
+    } else {
+      const model = a.model || 'gemini-flash-latest';
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': a.key },
+        body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } })
+      });
+      const j = await r.json();
+      if (!r.ok) return { error: (j.error && j.error.message) || ('HTTP ' + r.status) };
+      text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
+    }
+    const m = /\{[\s\S]*\}/.exec(text);
+    const out = m ? JSON.parse(m[0]) : {};
+    return { keys: (out.keys || []).map(String).filter(k => /^(up|down|left|right|ok|back|home)$/.test(k)).slice(0, 4), done: !!out.done, stop: !!out.stop, say: String(out.say || '') };
+  } catch (e) { return { error: String(e && e.message || e) }; }
 }
 
 /* find streamers on the home network (mDNS: _androidtvremote2._tcp) */

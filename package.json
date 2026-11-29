@@ -31,6 +31,10 @@
         "filter": [
           "ffmpeg.exe"
         ]
+      },
+      {
+        "from": "resources/tessdata",
+        "to": "tessdata"
       }
     ],
     "win": {
@@ -63,12 +67,17 @@
         "releaseType": "draft"
       }
     ],
-    "compression": "normal"
+    "compression": "normal",
+    "asarUnpack": [
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**"
+    ]
   },
   "dependencies": {
     "androidtv-remote": "^1.0.10",
     "bonjour-service": "^1.4.4",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "tesseract.js": "^7.0.0"
   },
   "repository": {
     "type": "git",

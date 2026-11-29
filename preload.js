@@ -34,13 +34,20 @@ contextBridge.exposeInMainWorld('recut', {
   },
   tv: {
     discover: () => ipcRenderer.invoke('tv:discover'),
-    pair: host => ipcRenderer.invoke('tv:pair', host),
+    pair: (host, name) => ipcRenderer.invoke('tv:pair', host, name),
     code: c => ipcRenderer.invoke('tv:code', c),
     onNeedCode: cb => ipcRenderer.on('tv:needCode', () => cb()),
     tune: o => ipcRenderer.invoke('tv:tune', o),
-    key: k => ipcRenderer.invoke('tv:key', k),
+    key: (k, host) => ipcRenderer.invoke('tv:key', k, host),
+    keys: (k, host) => ipcRenderer.invoke('tv:keys', k, host),
     status: () => ipcRenderer.invoke('tv:status'),
-    forget: () => ipcRenderer.invoke('tv:forget')
+    forget: host => ipcRenderer.invoke('tv:forget', host)
+  },
+  ocr: png => ipcRenderer.invoke('ocr:read', png),
+  ai: {
+    setKey: (provider, key, model) => ipcRenderer.invoke('ai:setKey', provider, key, model),
+    status: () => ipcRenderer.invoke('ai:status'),
+    step: (img, goal, history) => ipcRenderer.invoke('ai:step', img, goal, history)
   },
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),
   installUpdate: () => ipcRenderer.invoke('update:install'),

@@ -236,8 +236,20 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <label>כמה פרקים <input type="number" id="vCount" min="1" max="60" value="5" aria-label="כמה פרקים להקליט"></label>
         <label>אורך פרק בערך <input type="number" id="vLen" min="3" max="180" value="45" aria-label="אורך פרק בערך בדקות"> דקות</label>
       </div>
+      <div class="tvrow" id="vCardRow">
+        <label>כרטיס לכידה <select id="vCard" aria-label="כרטיס לכידה"></select></label>
+      </div>
       <label class="tvchk"><input type="checkbox" id="vRemote" checked> להשתמש בשלט של הסטרימר: Play בהתחלה ו-OK במסך "לפרק הבא"</label>
+      <label class="tvchk"><input type="checkbox" id="vAi"> לפתוח את הסדרה והפרק בעצמו (ניווט AI - צריך מפתח API בהגדרות)</label>
+      <label class="tvchk"><input type="checkbox" id="vOcr" checked> לקרוא מהמסך את מספר הפרק ולטפל בחלונות כמו "עדיין צופה?"</label>
+      <label class="tvchk"><input type="checkbox" id="vCutOpen"> להוריד את שיר הפתיחה מכל פרק</label>
+      <label class="tvchk"><input type="checkbox" id="vCutEnd"> להוריד את כתוביות הסיום מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vAutoSave" checked> לשמור כל פרק אוטומטית לתיקיית השמירה בסוף</label>
+      <div class="tvrow">
+        <label>או לתזמן ל- <input type="datetime-local" id="vWhen" aria-label="מועד להקלטת הסדרה"></label>
+        <button class="btn" id="vSched">⏰ תזמן</button>
+      </div>
+      <p class="tvnote">בהקלטה מתוזמנת Recut מעיר את המחשב ואת הסטרימר בזמן שבחרת, פותח את הסדרה בניווט AI (חובה מפתח API וסטרימר מחובר) ומקליט את כל הפרקים.</p>
       <div class="tvrow">
         <button class="btn primary" id="vStart">⏺ התחל הקלטת סדרה</button>
         <button class="btn" id="vStop" disabled>■ עצור</button>
@@ -250,12 +262,12 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
       <h4>חיבור לסטרימר (Android TV / Google TV)</h4>
       <p class="tvnote">כשהסטרימר מחובר, Recut מעיר אותו ומעביר לערוץ הנכון כדקה לפני כל הקלטה מתוזמנת. הסטרימר והמחשב צריכים להיות באותה רשת.</p>
       <div class="tvnote" id="tvStat" role="status"></div>
-      <div class="tvrow">
+      <div class="tvlist" id="tvPaired"></div>
+      <div class="tvrow" style="margin-top:10px">
         <button class="btn" id="tvFind">🔍 חפש ברשת</button>
         <select id="tvFound" aria-label="סטרימרים שנמצאו" style="display:none"></select>
         <label>כתובת IP <input type="text" id="tvHost" placeholder="192.168.1.20" aria-label="כתובת IP של הסטרימר" dir="ltr"></label>
-        <button class="btn primary" id="tvPair">חבר</button>
-        <button class="btn" id="tvForget">נתק</button>
+        <button class="btn primary" id="tvPair">חבר סטרימר</button>
       </div>
       <div class="tvrow" id="tvCodeRow" hidden>
         <label>הקוד שמוצג בטלוויזיה <input type="text" id="tvCode" maxlength="6" dir="ltr" aria-label="קוד מהטלוויזיה" style="text-transform:uppercase;width:110px"></label>
@@ -282,6 +294,18 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <label>ולסיים <input type="number" id="sPadA" min="0" max="60" aria-label="דקות אחרי"> דקות אחרי</label>
       </div>
       <p class="tvnote">שידורים מתחילים לפעמים מוקדם או נגמרים באיחור. את התוספת אפשר לחתוך אוטומטית (למטה).</p>
+    </div>
+    <div class="tvbox">
+      <h4>ניווט AI באפליקציית הטלוויזיה (לא חובה)</h4>
+      <p class="tvnote">ב"סדרה מ-VOD" Recut יכול לפתוח לבד את הסדרה והפרק: מודל AI מסתכל על התמונה מכרטיס הלכידה ובוחר על אילו כפתורים בשלט ללחוץ. עולה בערך אגורות בודדות לכל פתיחה. המפתח נשמר מוצפן במחשב.</p>
+      <div class="tvrow">
+        <label>ספק <select id="aiProv" aria-label="ספק AI"><option value="gemini">Gemini (Google)</option><option value="claude">Claude (Anthropic)</option></select></label>
+        <label>מפתח API <input type="password" id="aiKey" autocomplete="off" dir="ltr" style="width:260px" aria-label="מפתח API"></label>
+        <label>מודל <input type="text" id="aiModel" dir="ltr" placeholder="ברירת מחדל" style="width:170px" aria-label="שם מודל (לא חובה)"></label>
+        <button class="btn" id="aiSave">שמור</button>
+        <button class="btn" id="aiClear">מחק מפתח</button>
+      </div>
+      <div class="tvnote" id="aiStat" role="status"></div>
     </div>
     <div class="tvbox">
       <h4>ריצה ברקע</h4>
@@ -751,7 +775,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -2094,6 +2118,22 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     } catch (e) { status('❌ הניתוח נכשל: ' + (e.message || e), 'err'); return null; }
     finally { ffLogHook = null; curProgFill = null; curProgText = null; setTimeout(() => { pbar.style.display = 'none'; }, 1200); }
   };
+  // mono 4kHz audio of the whole recording (for finding the opening / ending song)
+  card.audioPcm = async () => {
+    if (!hasAudio) return null;
+    let tmpIn = null;
+    try {
+      const ff = await getFFmpeg(status);
+      let input = NATIVE ? window.recut.pathOf(blob) : '';
+      if (!input) { tmpIn = 'pcm.' + inExt; await ffPut(ff, tmpIn, blob); input = tmpIn; }
+      const code = await ff.exec(['-i', input, '-vn', '-ac', '1', '-ar', '4000', '-f', 's16le', 'aud.raw']);
+      if (tmpIn) { try { await ff.deleteFile(tmpIn); } catch (_) {} }
+      if (code !== 0) return null;
+      const b = ff.readBlob ? await ff.readBlob('aud.raw', 'application/octet-stream') : new Blob([(await ff.readFile('aud.raw')).buffer]);
+      try { await ff.deleteFile('aud.raw'); } catch (_) {}
+      return new Int16Array(await b.arrayBuffer());
+    } catch (_) { return null; }
+  };
   // show the episode parts on the timeline (blue ticks)
   card.markParts = eps => {
     tl.querySelectorAll('.admk').forEach(m => m.remove());
@@ -2431,10 +2471,41 @@ async function openHdmi(p) {
   const ctl = addSourceCard(s, '📡 HDMI', currentQ(), { kind: 'hdmi', deviceId: devId, deviceLabel: p.devLabel || '' });
   return { ctl, stream: s };
 }
-/* reopen the last HDMI source without the dialog (for scheduled recordings) */
-async function openSavedHdmi() {
-  let p = null;
-  try { p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); } catch (_) {}
+/* capture cards that were opened at least once - each may have its own streamer */
+function cardCfgs() {
+  let l = [];
+  try { l = JSON.parse(localStorage.getItem('recutHdmiList') || '[]'); } catch (_) {}
+  if (!l.length) { try { const p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); if (p) l = [p]; } catch (_) {} }
+  return l;
+}
+function saveCardCfg(p) {
+  const l = cardCfgs().filter(x => x.devLabel !== p.devLabel);
+  const old = cardCfgs().find(x => x.devLabel === p.devLabel);
+  l.push(Object.assign({}, old || {}, p));
+  try { localStorage.setItem('recutHdmiList', JSON.stringify(l)); localStorage.setItem('recutLastHdmi', JSON.stringify(p)); } catch (_) {}
+}
+function setCardTv(devLabel, host) {
+  const l = cardCfgs().map(x => x.devLabel === devLabel ? Object.assign({}, x, { tvHost: host || '' }) : x);
+  try { localStorage.setItem('recutHdmiList', JSON.stringify(l)); } catch (_) {}
+}
+const tvHostFor = devLabel => { const c = cardCfgs().find(x => x.devLabel === devLabel); return c && c.tvHost || undefined; };
+/* a capture card that is free right now: an open one that isn't recording, or a saved one that isn't open */
+async function freeCard(prefLabel) {
+  const cfgs = cardCfgs();
+  const want = prefLabel ? cfgs.filter(c => c.devLabel === prefLabel) : cfgs;
+  for (const c of want) {
+    const open = sources.find(x => x.kind === 'hdmi' && x.deviceLabel === c.devLabel);
+    if (open && !open.recording()) return open;
+    if (!open) { try { return await openSavedHdmi(c); } catch (_) {} }
+  }
+  if (!prefLabel) { const any = sources.find(x => x.kind === 'hdmi' && !x.recording()); if (any) return any; }
+  if (!cfgs.length) throw new Error('עוד לא נפתח אף מקור HDMI - פתח פעם אחת את "📡 מקור HDMI"');
+  throw new Error(prefLabel ? 'כרטיס הלכידה "' + prefLabel + '" תפוס או לא מחובר' : 'כל כרטיסי הלכידה תפוסים או לא מחוברים');
+}
+/* reopen a saved HDMI source without the dialog (for scheduled recordings) */
+async function openSavedHdmi(cfg) {
+  let p = cfg || null;
+  if (!p) try { p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); } catch (_) {}
   if (!p) throw new Error('עוד לא נפתח אף מקור HDMI - פתח פעם אחת את "📡 מקור HDMI"');
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
   const d = devs.find(x => x.deviceId === p.devId) || devs.find(x => p.devLabel && x.label === p.devLabel);
@@ -2454,7 +2525,7 @@ document.getElementById('devOpen').onclick = async () => {
   };
   try {
     const { stream: s } = await openHdmi(params);
-    try { localStorage.setItem('recutLastHdmi', JSON.stringify(params)); } catch (_) {}
+    saveCardCfg(params);
     dlg.close();
     if (choice !== '__none' && s.getAudioTracks().length === 0) {
       showErr('ℹ️ המקור נפתח בלי שמע — הזיהוי האוטומטי לא מצא את ערוץ האודיו של הכרטיס.\nסגור את המקור, פתח שוב את "📡 מקור HDMI", ובשדה "ערוץ אודיו" בחר ידנית את הערוץ של כרטיס הלכידה (בדרך כלל נקרא "Digital Audio Interface" או שם דומה לשם הכרטיס).');
@@ -2525,12 +2596,23 @@ if (NATIVE_APP) (() => {
   LS.set('recutSched', store);
 
   /* ---------- the scheduler ---------- */
+  // which capture card will take this recording (a free one; two cards = two recordings at once)
+  function assignCard(it) {
+    if (it.cardLabel) return it.cardLabel;
+    const busy = new Set(sources.filter(x => x.recording()).map(x => x.deviceLabel));
+    store.items.forEach(i => { if (i !== it && i.cardLabel && ['starting', 'recording'].includes(i.status)) busy.add(i.cardLabel); });
+    store.items.forEach(i => { if (i !== it && i.cardLabel && i.status === 'pending' && i.start < it.end && i.end > it.start) busy.add(i.cardLabel); });
+    const c = cardCfgs().find(x => !busy.has(x.devLabel));
+    it.cardLabel = c ? c.devLabel : '';
+    return it.cardLabel;
+  }
   async function tune(it) {
     const num = it.num || chNums[it.chId];
     if (!cfg.tune || !num) return;
     const st = await R.tv.status();
     if (!st || !st.paired) return;
-    const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
+    const host = tvHostFor(assignCard(it));
+    const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host });
     if (!r.ok) { it.note = 'החלפת הערוץ נכשלה: ' + r.err; notify('Recut - החלפת ערוץ נכשלה', it.title + ': ' + r.err); save(); }
   }
   const waitSignal = (ctl, ms) => new Promise(res => {
@@ -2539,15 +2621,14 @@ if (NATIVE_APP) (() => {
   });
   async function begin(it) {
     it.status = 'starting'; save();
-    let ctl = sources.find(x => x.kind === 'hdmi' && !x.recording());
-    if (!ctl && sources.some(x => x.kind === 'hdmi')) {
-      it.status = 'failed'; it.note = 'כרטיס הלכידה כבר באמצע הקלטה אחרת'; save();
-      notify('Recut - ההקלטה לא התחילה', it.title + ': כרטיס הלכידה כבר מקליט משהו אחר'); return;
+    let ctl = null;
+    const lbl = assignCard(it);
+    try { ctl = await freeCard(lbl || undefined); }
+    catch (e) {
+      try { ctl = await freeCard(); } // the planned card is busy - any other free card
+      catch (e2) { it.status = 'failed'; it.note = e.message || String(e); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note); return; }
     }
-    if (!ctl) {
-      try { ctl = await openSavedHdmi(); }
-      catch (e) { it.status = 'failed'; it.note = e.message || String(e); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note); return; }
-    }
+    it.cardLabel = ctl.deviceLabel || it.cardLabel;
     if (!(await waitSignal(ctl, 10000))) {
       notify('Recut - אין אות HDMI', it.title + ': מקליט בכל זאת - בדוק שהסטרימר והטלוויזיה דולקים');
     }
@@ -2576,9 +2657,12 @@ if (NATIVE_APP) (() => {
     for (const it of store.items) {
       if (it.status !== 'pending') continue;
       const recAt = it.start - cfg.padB * 60e3;
-      if (now > it.end) { it.status = 'missed'; it.note = it.note || 'Recut לא רץ בזמן השידור'; changed = true; continue; }
-      if (!it.tuned && now >= recAt - 60e3) { it.tuned = true; changed = true; tune(it); }
-      if (now >= recAt) { begin(it); changed = false; }
+      if (now > it.end || (it.type === 'vod' && now > it.start + 30 * 60e3)) { it.status = 'missed'; it.note = it.note || 'Recut לא רץ בזמן'; changed = true; continue; }
+      if (it.type === 'vod') { if (now >= it.start) { it.status = 'starting'; save(); startVod(it.vod, it); } continue; }
+      // switch the channel a minute early, so the programme-name banner is gone before recording starts
+      if (!it.tuned && now >= recAt - 60e3) { it.tuned = true; it.tunedAt = now; changed = true; tune(it); }
+      // a late tune ("record now") still waits for the banner to disappear
+      if (now >= recAt && !(it.tunedAt && now - it.tunedAt < 13000)) { begin(it); changed = false; }
     }
     if (changed) save();
   }
@@ -2607,30 +2691,178 @@ if (NATIVE_APP) (() => {
   setInterval(refreshSeries, 6 * 3600e3);
 
 
+
+  /* ---------- AI navigation: open the series + episode inside the TV app ---------- */
+  const grab = (video, w, q) => {
+    const c = document.createElement('canvas');
+    const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
+    c.width = w; c.height = Math.round(w * vh / vw);
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    return c.toDataURL(q ? 'image/jpeg' : 'image/png', q || undefined);
+  };
+  async function aiNavigate(ctl, host, goal) {
+    const video = ctl.card.querySelector('video');
+    const hist = [];
+    for (let step = 1; step <= 30; step++) {
+      vStat('🤖 ניווט AI: צעד ' + step + '…');
+      const r = await R.ai.step(grab(video, 1280, 0.8), goal, hist.slice(-24));
+      if (r.error) return { ok: false, err: r.error };
+      if (r.stop) return { ok: false, err: r.say || 'המסך דורש פעולה ידנית' };
+      if (r.done) return { ok: true, say: r.say };
+      if (!r.keys.length) { await new Promise(x => setTimeout(x, 1500)); continue; }
+      vStat('🤖 ' + (r.say || '') + ' (' + r.keys.join(' ') + ')');
+      await R.tv.keys(r.keys, host);
+      hist.push(...r.keys);
+      await new Promise(x => setTimeout(x, 1800));
+    }
+    return { ok: false, err: 'לא הצלחתי להגיע לפרק אחרי 30 צעדים' };
+  }
+
+  /* ---------- reading the screen: episode numbers + pop-ups ---------- */
+  const revLine = l => [...l].reverse().join('');
+  function parseEp(text) {
+    const pats = [
+      [/(?:עונה)\s*(\d{1,2})\D{0,12}?(?:פרק)\s*(\d{1,3})/, 1, 2],
+      [/S\s*(\d{1,2})\s*[:.\-]?\s*E\s*(\d{1,3})/i, 1, 2],
+      [/Season\s*(\d{1,2})\D{0,12}?Episode\s*(\d{1,3})/i, 1, 2],
+      [/(?:פרק)\s*(\d{1,3})/, 0, 1],
+      [/Episode\s*(\d{1,3})/i, 0, 1]
+    ];
+    for (const raw of String(text).split('\n')) {
+      for (const [line, rev] of [[raw, false], [revLine(raw), true]]) {
+        for (const [re, si, ei] of pats) {
+          const m = re.exec(line);
+          if (!m) continue;
+          const fix = d => rev ? +[...d].reverse().join('') : +d;
+          return { S: si ? fix(m[si]) : null, E: fix(m[ei]) };
+        }
+      }
+    }
+    return null;
+  }
+  const hasAny = (text, words) => { const t = String(text), r = String(text).split('\n').map(revLine).join('\n'); return words.some(w => t.includes(w) || r.includes(w) || t.toLowerCase().includes(w.toLowerCase())); };
+  const CONT = ['המשך צפייה', 'עדיין צופה', 'עדיין צופים', 'להמשיך לצפות', 'המשך לצפות', 'לפרק הבא', 'הפרק הבא', 'Continue watching', 'Still watching', 'Are you still', 'Next episode', 'Play next'];
+  const BLOCK = ['התחבר', 'התחברות', 'כניסה לחשבון', 'הזן קוד', 'קוד הורים', 'Sign in', 'Log in', 'שגיאה', 'Error', 'אין חיבור'];
+
+
+  /* ---------- the opening / ending song: an audio fingerprint that repeats in every episode ---------- */
+  const HOP = 0.05; // seconds per fingerprint frame (dense, so a match never lands between frames)
+  const STR = 5;    // compare every 5th frame (0.25s apart)
+  function fingerprints(pcm) {
+    const sr = 4000, hop = sr * HOP, n = 512, F = Math.max(0, Math.floor((pcm.length - n) / hop));
+    const edges = []; for (let i = 0; i <= 12; i++) edges.push(Math.round(150 * Math.pow(1900 / 150, i / 12) / sr * n));
+    const re = new Float32Array(n), im = new Float32Array(n), win = new Float32Array(n);
+    for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
+    const rev = new Uint16Array(n); for (let i = 0, j = 0; i < n; i++) { rev[i] = j; let bit = n >> 1; while (j & bit) { j ^= bit; bit >>= 1; } j |= bit; }
+    const out = new Uint16Array(F); let prev = new Float32Array(12), cur = new Float32Array(12);
+    for (let f = 0; f < F; f++) {
+      const o = f * hop;
+      for (let i = 0; i < n; i++) { re[rev[i]] = pcm[o + i] * win[i]; im[rev[i]] = 0; }
+      for (let size = 2; size <= n; size <<= 1) {
+        const h = size >> 1, step = -2 * Math.PI / size;
+        for (let st = 0; st < n; st += size) for (let k = 0; k < h; k++) {
+          const wr = Math.cos(step * k), wi = Math.sin(step * k), a = st + k, b = a + h;
+          const tr = wr * re[b] - wi * im[b], ti = wr * im[b] + wi * re[b];
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        }
+      }
+      for (let bnd = 0; bnd < 12; bnd++) { let e = 1e-9; for (let k = edges[bnd]; k < edges[bnd + 1]; k++) e += re[k] * re[k] + im[k] * im[k]; cur[bnd] = Math.log(e); }
+      let bits = 0;
+      for (let bnd = 0; bnd < 11; bnd++) if ((cur[bnd] - cur[bnd + 1]) - (prev[bnd] - prev[bnd + 1]) > 0) bits |= 1 << bnd;
+      out[f] = bits; const t = prev; prev = cur; cur = t;
+    }
+    return out;
+  }
+  const POP = new Uint8Array(2048); for (let i = 1; i < 2048; i++) POP[i] = POP[i >> 1] + (i & 1);
+  // finds a 10-second piece inside [r0, r1) (frames) that repeats elsewhere, at least minGap frames away
+  function findRepeat(fp, r0, r1, minGap) {
+    const C = 40, W = C * STR, thr = Math.floor(11 * C * 0.3);
+    let best = null;
+    for (let c = Math.max(0, r0); c + W <= r1; c += 6 * STR) {
+      // skip flat stretches (silence, a held tone) - they "match" everywhere
+      let changes = 0; for (let k = 1; k < C; k++) if (fp[c + k * STR] !== fp[c + (k - 1) * STR]) changes++;
+      if (changes < C * 0.6) continue;
+      const hits = [];
+      for (let p = 0; p + W <= fp.length; p++) {
+        if (Math.abs(p - c) < minGap) continue;
+        let err = 0;
+        for (let k = 0; k < W && err <= thr; k += STR) err += POP[fp[c + k] ^ fp[p + k]];
+        if (err <= thr) {
+          const last = hits[hits.length - 1];
+          if (last && p - last.p < minGap) { if (err < last.err) { last.p = p; last.err = err; } }
+          else hits.push({ p, err });
+        }
+      }
+      if (hits.length && (!best || hits.length > best.hits.length || (hits.length === best.hits.length && hits.reduce((t, h) => t + h.err, 0) < best.hits.reduce((t, h) => t + h.err, 0)))) best = { c, hits };
+    }
+    if (!best) return null;
+    // stretch the match backwards / forwards to the whole song
+    const okAt = (d) => best.hits.filter(h => { let e = 0; for (let k = 0; k < 8 * STR; k += STR) { const a = best.c + d + k, b = h.p + d + k; if (a < 0 || b < 0 || a >= fp.length || b >= fp.length) return false; e += POP[fp[a] ^ fp[b]]; } return e <= 8 * 11 * 0.35; }).length >= Math.ceil(best.hits.length * 0.6);
+    const step = 8 * STR, maxB = Math.round(120 / HOP), maxF = Math.round(180 / HOP);
+    let back = 0; while (back < maxB && okAt(-(back + step))) back += step;
+    let fwd = W; while (fwd < maxF && okAt(fwd)) fwd += step;
+    return { start: best.c - back, len: fwd + back, at: best.hits.map(h => h.p - back) };
+  }
+
   /* ---------- series from VOD: record episode after episode, then split ---------- */
   let vod = null;
   const vStat = t => { $('vStat').textContent = t; };
   const fmtEp = (S, E) => 'עונה ' + S + ' פרק ' + E;
-  $('vStart').onclick = async () => {
-    if (vod) return;
-    const name = $('vName').value.trim();
-    const S = +$('vSeason').value || 1, E0 = +$('vFirst').value || 1, N = Math.max(1, +$('vCount').value || 1), L = Math.max(3, +$('vLen').value || 45) * 60;
+  const vodParams = () => ({
+    name: $('vName').value.trim(), S: +$('vSeason').value || 1, E0: +$('vFirst').value || 1,
+    N: Math.max(1, +$('vCount').value || 1), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
+    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked
+  });
+  $('vStart').onclick = () => startVod(vodParams(), null);
+  $('vSched').onclick = async () => {
+    const P = vodParams();
+    if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
+    const t = $('vWhen').value ? new Date($('vWhen').value).getTime() : NaN;
+    if (!isFinite(t) || t < Date.now() + 60e3) { vStat('⚠️ בחר מועד עתידי'); $('vWhen').focus(); return; }
+    const st0 = await R.tv.status();
+    if (!(st0 && st0.paired) || !(await R.ai.status())) { vStat('⚠️ הקלטה מתוזמנת מ-VOD צריכה סטרימר מחובר ומפתח API לניווט (לשוניות "סטרימר" ו"הגדרות")'); return; }
+    P.ai = true; P.remote = true;
+    store.items.push({ id: uid(), type: 'vod', title: P.name + ' - ' + fmtEp(P.S, P.E0) + (P.N > 1 ? '-' + (P.E0 + P.N - 1) : ''), ch: 'VOD', chId: 'vod', start: t, end: t + P.N * P.L * 1300, status: 'pending', vod: P, cardLabel: P.card || undefined });
+    save();
+    vStat('⏰ תוזמן ל-' + dayLabel(t) + ' ' + hhmm(t) + '. אפשר לסגור את החלון - Recut ימשיך ליד השעון.');
+  };
+  async function startVod(P, item) {
+    if (vod) { if (item) { item.status = 'failed'; item.note = 'כבר רצה הקלטת סדרה'; save(); } return; }
+    const fail = msg => { vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg); } };
+    const { name, S, E0, N, L } = P;
     if (!name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     const until = Date.now() + N * L * 1300;
-    const clash = store.items.find(i => i.status === 'pending' && i.start - cfg.padB * 60e3 < until);
-    if (clash && !confirm('יש הקלטה מתוזמנת ב-' + dayLabel(clash.start) + ' ' + hhmm(clash.start) + ' (' + clash.title + '), וכרטיס הלכידה יהיה תפוס בהקלטת הסדרה. להמשיך בכל זאת?')) return;
-    let ctl = sources.find(x => x.kind === 'hdmi' && !x.recording());
-    if (!ctl) { try { ctl = await openSavedHdmi(); } catch (e) { vStat('⚠️ ' + (e.message || e)); return; } }
+    const clash = store.items.find(i => i !== item && i.status === 'pending' && i.start - cfg.padB * 60e3 < until);
+    if (!item && clash && cardCfgs().length < 2 && !confirm('יש הקלטה מתוזמנת ב-' + dayLabel(clash.start) + ' ' + hhmm(clash.start) + ' (' + clash.title + '), וכרטיס הלכידה יהיה תפוס בהקלטת הסדרה. להמשיך בכל זאת?')) return;
+    let ctl;
+    try { ctl = await freeCard(P.card || undefined); } catch (e) { fail(e.message || String(e)); return; }
     const st0 = await R.tv.status();
-    const useRemote = $('vRemote').checked && st0 && st0.paired;
-    if ($('vRemote').checked && !useRemote) vStat('ℹ️ הסטרימר לא מחובר - לחץ Play בעצמך עכשיו.');
-    vod = { name, S, E0, N, L, ctl, useRemote, live: [], t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false };
+    const host = tvHostFor(ctl.deviceLabel);
+    const useRemote = P.remote && st0 && st0.paired;
+    if (P.remote && !useRemote) vStat('ℹ️ הסטרימר לא מחובר - לחץ Play בעצמך עכשיו.');
+    if (item && useRemote) { // scheduled: wake the streamer and give the picture time to come up
+      await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000));
+    }
+    let v_navigated = false;
+    if (P.ai) {
+      if (!(st0 && st0.paired)) { fail('ניווט AI צריך סטרימר מחובר (לשונית "סטרימר")'); return; }
+      if (!(await R.ai.status())) { fail('ניווט AI צריך מפתח API (לשונית "הגדרות")'); return; }
+      $('vStart').disabled = true;
+      const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button.`);
+      $('vStart').disabled = false;
+      if (!nav.ok) { fail('ניווט AI נעצר: ' + nav.err + (item ? '' : '. פתח את הפרק ידנית ולחץ שוב "התחל" בלי ניווט AI.')); return; }
+      v_navigated = true;
+    }
+    vod = { name, S, E0, N, L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
+      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, ocrBusy: false, lastOcr: 0, ocrFrozen: false };
+    if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false;
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * L * 1.3 + 600), onDone: (card) => vodSplit(card) });
-    if (useRemote) setTimeout(() => R.tv.key('play'), 1500);
+    if (v_navigated) setTimeout(() => R.tv.key('ok', host), 1200);       // starts the episode the AI found
+    else if (useRemote) setTimeout(() => R.tv.key('play', host), 1500);
     vodWatch();
     notify('Recut - מקליט סדרה', name + ': ' + N + ' פרקים');
-  };
+  }
   $('vStop').onclick = () => { if (vod) { vod.stopped = true; vod.ctl.stop(); } };
 
   // watches the picture + sound while recording: counts episode ends, presses OK on a "next episode"
@@ -2673,10 +2905,28 @@ if (NATIVE_APP) (() => {
         }
         darkFrom = 0;
       }
-      // frozen screen (a "next episode" page waiting for OK, or the end of the season)
-      if (diff < 1.2 && silent) { if (!v.staticFrom) v.staticFrom = now; } else { v.staticFrom = 0; v.okAt = 0; }
+      // read the screen: the episode number in the first 2 minutes of each episode
+      const epIdx = v.live.length, sinceStart = now - (epIdx ? v.t0 + v.live[epIdx - 1] * 1000 : v.t0);
+      if (v.ocr && !v.ocrBusy && sinceStart < 120000 && now - v.lastOcr > 8000 && v.seen[epIdx] == null) {
+        v.ocrBusy = true; v.lastOcr = now;
+        R.ocr(grab(video, 1280)).then(t => { const ep = parseEp(t); if (ep && ep.E) { v.seen[epIdx] = ep; } }).finally(() => { v.ocrBusy = false; });
+      }
+      // frozen screen (a "next episode" page waiting for OK, a pop-up, or the end of the season)
+      if (diff < 1.2 && silent) { if (!v.staticFrom) v.staticFrom = now; } else { v.staticFrom = 0; v.okAt = 0; v.ocrFrozen = false; }
+      if (v.ocr && v.staticFrom && now - v.staticFrom > 6000 && !v.ocrFrozen && !v.ocrBusy) {
+        v.ocrFrozen = true; v.ocrBusy = true;
+        R.ocr(grab(video, 1280)).then(t => {
+          const ep = parseEp(t); if (ep && ep.E && v.seen[v.live.length + 1] == null) v.seen[v.live.length + 1] = ep;
+          if (hasAny(t, BLOCK)) {
+            v.stopped = true; v.ctl.stop();
+            notify('Recut - הקלטת הסדרה נעצרה', 'על המסך מופיעה בקשה שצריך לטפל בה ידנית (התחברות / קוד / שגיאה).');
+          } else if (hasAny(t, CONT) && v.useRemote && !v.okAt) {
+            v.okAt = Date.now(); R.tv.key('ok', v.host); vStat('⏭ זוהה "' + (CONT.find(w => hasAny(t, [w])) || 'המשך') + '" - לחצתי OK');
+          }
+        }).finally(() => { v.ocrBusy = false; });
+      }
       if (v.staticFrom && now - v.staticFrom > 20000 && v.useRemote && !v.okAt) {
-        v.okAt = now; R.tv.key('ok'); vStat('⏭ מסך קפוא - לחצתי OK בסטרימר כדי להמשיך לפרק הבא');
+        v.okAt = now; R.tv.key('ok', v.host); vStat('⏭ מסך קפוא - לחצתי OK בסטרימר כדי להמשיך לפרק הבא');
       }
       if (v.staticFrom && now - v.staticFrom > 75000) {
         clearInterval(iv); v.stopped = true; v.ctl.stop();
@@ -2693,6 +2943,7 @@ if (NATIVE_APP) (() => {
   async function vodSplit(card) {
     const v = vod; vod = null;
     $('vStart').disabled = false; $('vStop').disabled = true;
+    if (v && v.item) { v.item.status = card ? 'done' : 'failed'; save(); }
     if (!v || !card || !card.findBreaks) { vStat('⚠️ ההקלטה לא נשמרה'); return; }
     vStat('🔍 מחפש את הגבולות המדויקים בין הפרקים…');
     const info = await card.findBreaks();
@@ -2714,18 +2965,63 @@ if (NATIVE_APP) (() => {
       pos = end;
     }
     if (!eps.length) { vStat('⚠️ לא זוהו פרקים - ההקלטה המלאה נשארה בעורך'); return; }
+    // the opening / ending song makes the borders exact (and lets us drop them)
+    let opens = null, ends = null;
+    const pcm = card.srcHasAudio ? (vStat('🎵 מחפש את שיר הפתיחה והסיום…'), await card.audioPcm()) : null;
+    if (pcm && pcm.length > 4000 * 60) {
+      await new Promise(r => setTimeout(r, 30));
+      const fp = fingerprints(pcm);
+      const Lf = Math.round(L / HOP), e1 = Math.round(eps[0][1] / HOP);
+      const op = findRepeat(fp, 0, Math.min(e1, Math.round(Lf * 0.35)), Math.round(Lf * 0.5));
+      if (op && op.at.length) {
+        opens = [op.start, ...op.at].map(f => f * HOP).sort((a, b) => a - b).map(t => ({ t, len: op.len * HOP }));
+        const lead = opens[0].t; // cold-open length in episode 1
+        const starts = [0];
+        for (const o of opens.slice(1)) {
+          const target = o.t - lead;
+          let bestB = null;
+          for (const c of cands) if (Math.abs(c.t - target) < 120 && c.t < o.t && (!bestB || Math.abs(c.t - target) < Math.abs(bestB - target))) bestB = c.t;
+          starts.push(bestB != null ? bestB : Math.max(0, target));
+        }
+        if (starts.length >= eps.length) {
+          const lastEnd = eps[eps.length - 1][1];
+          eps.length = 0;
+          for (let i = 0; i < Math.min(v.N, starts.length); i++) eps.push([starts[i], i + 1 < starts.length ? starts[i + 1] : lastEnd]);
+        }
+      }
+      if (v.cutEnd) {
+        const b0 = Math.round(eps[0][1] / HOP), r0 = Math.round(Math.max(eps[0][0], eps[0][1] - L * 0.3) / HOP);
+        const en = findRepeat(fp, r0, b0, Math.round(Lf * 0.5));
+        if (en) ends = [en.start, ...en.at].map(f => f * HOP).sort((a, b) => a - b);
+      }
+    }
+    // episode numbers read from the screen win over plain counting
+    const nums = []; let lastE = v.E0 - 1, lastS = v.S;
+    for (let i = 0; i < eps.length; i++) {
+      const seen = v.seen && v.seen[i];
+      if (seen && seen.E) { lastE = seen.E; if (seen.S) lastS = seen.S; } else lastE++;
+      nums.push([lastS, lastE]);
+    }
     const codec = recCodecPref();
     eps.forEach(([a, b], i) => {
-      const nm = sanitize(v.name + ' - ' + fmtEp(v.S, v.E0 + i)) + '.mp4';
-      addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: a, e: b, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec }, b - a);
+      let segs = null;
+      if (v.cutEnd && ends) { const e = ends.find(t => t > a + (b - a) * 0.6 && t < b); if (e) b = e; }
+      if (v.cutOpen && opens) {
+        const o = opens.find(x => x.t >= a - 2 && x.t < a + (b - a) * 0.4);
+        if (o) segs = [[a, o.t], [o.t + o.len, b]].filter(sg => sg[1] - sg[0] > 1);
+      }
+      const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1])) + '.mp4';
+      const multi = segs && segs.length > 1;
+      addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: multi ? 'precise' : 'smart', precise: !!multi, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
+    if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
     card.markParts(eps);
-    vStat('✅ ' + eps.length + ' פרקים מוכנים ברשימת הפרקים' + ($('vAutoSave').checked && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
+    vStat('✅ ' + eps.length + ' פרקים מוכנים ברשימת הפרקים' + (opens ? ' (גבולות לפי שיר הפתיחה)' : '') + ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
     notify('Recut - הסדרה הוקלטה', v.name + ': ' + eps.length + ' פרקים');
-    if ($('vAutoSave').checked && outDir) document.getElementById('qsaveall').click();
+    if ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir) document.getElementById('qsaveall').click();
   }
   const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
-  if (window.__recutTest) Object.assign(window.__recutTest, { vodSplit: (card, v) => { vod = v; return vodSplit(card); }, addClip: (...x) => addClipCard(...x) });
+  if (window.__recutTest) Object.assign(window.__recutTest, { vodSplit: (card, v) => { vod = v; return vodSplit(card); }, addClip: (...x) => addClipCard(...x), parseEp, fingerprints, findRepeat, hasAny: t => hasAny(t, CONT) });
 
   /* ---------- global hotkey: start/stop recording from anywhere ---------- */
   R.bg.onHotkey(() => {
@@ -2747,6 +3043,14 @@ if (NATIVE_APP) (() => {
     }
     if (name === 'Sched') renderSched();
     if (name === 'Tv') renderTv();
+    if (name === 'Vod') {
+      const cs = cardCfgs(), sel = $('vCard'), cur = sel.value;
+      sel.innerHTML = '';
+      cs.forEach(c => { const o = document.createElement('option'); o.value = c.devLabel; o.textContent = c.devLabel + (c.tvHost ? ' · 📺 ' + c.tvHost : ''); sel.appendChild(o); });
+      if (cur) sel.value = cur;
+      $('vCardRow').hidden = cs.length < 2;
+    }
+    if (name === 'Set') R.ai.status().then(a => { $('aiStat').textContent = a ? '✅ מפתח ' + (a.provider === 'claude' ? 'Claude' : 'Gemini') + ' שמור' + (a.model ? ' (' + a.model + ')' : '') : 'אין מפתח שמור'; if (a) { $('aiProv').value = a.provider; $('aiModel').value = a.model || ''; } });
     if (name === 'Set') renderSet();
   };
   tabs.forEach((t, i) => {
@@ -2936,9 +3240,38 @@ if (NATIVE_APP) (() => {
   /* streamer */
   async function renderTv() {
     const st = await R.tv.status();
-    $('tvStat').textContent = st && st.paired ? '✅ מחובר לסטרימר ' + st.host : 'לא מחובר. לחץ "חפש ברשת" או הקלד את כתובת ה-IP של הסטרימר (בהגדרות הסטרימר ← רשת).';
-    if (st && st.host) $('tvHost').value = st.host;
+    $('tvStat').textContent = st && st.paired ? '' : 'אין סטרימר מחובר. לחץ "חפש ברשת" או הקלד את כתובת ה-IP של הסטרימר (בהגדרות הסטרימר ← רשת).';
     $('tvApp').value = LS.get('recutTvApp', '');
+    const box = $('tvPaired'); box.innerHTML = '';
+    const cards = cardCfgs();
+    for (const t of (st && st.list) || []) {
+      const row = el('div', 'prog');
+      const a = el('div', 'pt'); a.textContent = t.host; a.dir = 'ltr';
+      const mid = el('div');
+      const n = el('div', 'pn'); n.textContent = '📺 ' + t.name; mid.appendChild(n);
+      if (cards.length) {
+        const lab = el('label', 'tvnote'); lab.textContent = 'מחובר לכרטיס הלכידה: ';
+        const sel = document.createElement('select'); sel.setAttribute('aria-label', 'כרטיס הלכידה של ' + t.name);
+        sel.innerHTML = '<option value="">—</option>';
+        cards.forEach(c => { const o = document.createElement('option'); o.value = c.devLabel; o.textContent = c.devLabel; if (c.tvHost === t.host) o.selected = true; sel.appendChild(o); });
+        sel.onchange = () => { cards.forEach(c => { if (c.tvHost === t.host) setCardTv(c.devLabel, ''); }); if (sel.value) setCardTv(sel.value, t.host); };
+        lab.appendChild(sel); mid.appendChild(lab);
+      }
+      const act = el('div', 'pa');
+      const tb = el('button', 'btn'); tb.textContent = 'בדיקה';
+      tb.setAttribute('aria-label', 'בדיקת החלפת ערוץ ב-' + t.name);
+      tb.onclick = async () => {
+        const num = $('tvTestNum').value || '1';
+        $('tvStat').textContent = 'מחליף ל-' + num + ' ב-' + t.name + '…';
+        const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host: t.host });
+        $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתצוגה של כרטיס הלכידה שהערוץ התחלף.' : '⚠️ ' + r.err;
+      };
+      const fb = el('button', 'btn'); fb.textContent = 'נתק';
+      fb.setAttribute('aria-label', 'נתק את ' + t.name);
+      fb.onclick = async () => { await R.tv.forget(t.host); renderTv(); };
+      act.append(tb, fb);
+      row.append(a, mid, act); box.appendChild(row);
+    }
   }
   $('tvApp').onchange = () => LS.set('recutTvApp', $('tvApp').value.trim());
   $('tvFind').onclick = async () => {
@@ -2958,11 +3291,13 @@ if (NATIVE_APP) (() => {
     const host = $('tvHost').value.trim();
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) { $('tvStat').textContent = '⚠️ כתובת IP לא תקינה'; return; }
     $('tvStat').textContent = 'מתחבר ל-' + host + '…';
-    const r = await R.tv.pair(host);
+    const sel = $('tvFound'); const nm = sel.style.display !== 'none' && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '') : host;
+    const r = await R.tv.pair(host, nm);
+    if (r.ok) { const free = cardCfgs().find(c => !c.tvHost); if (free && cardCfgs().filter(c => c.tvHost).length === 0) setCardTv(free.devLabel, host); renderTv(); }
     $('tvCodeRow').hidden = true; $('tvCode').value = '';
     $('tvStat').textContent = r.ok ? '✅ מחובר! עכשיו Recut יכול להחליף ערוצים.' : '⚠️ ' + r.err;
   };
-  $('tvForget').onclick = async () => { await R.tv.forget(); renderTv(); };
+
   $('tvTest').onclick = async () => {
     const num = $('tvTestNum').value;
     if (!num) { $('tvStat').textContent = '⚠️ הקלד מספר ערוץ לבדיקה'; return; }
@@ -2970,6 +3305,15 @@ if (NATIVE_APP) (() => {
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
     $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתצוגה של כרטיס הלכידה שהערוץ התחלף.' : '⚠️ ' + r.err;
   };
+
+  /* AI key */
+  $('aiSave').onclick = async () => {
+    const k = $('aiKey').value.trim();
+    if (!k) { $('aiStat').textContent = '⚠️ הדבק מפתח API'; return; }
+    await R.ai.setKey($('aiProv').value, k, $('aiModel').value.trim());
+    $('aiKey').value = ''; $('aiStat').textContent = '✅ נשמר (מוצפן)';
+  };
+  $('aiClear').onclick = async () => { await R.ai.setKey('', ''); $('aiStat').textContent = 'המפתח נמחק'; };
 
   /* settings */
   const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads' };
