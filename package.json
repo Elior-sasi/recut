@@ -59,7 +59,7 @@
         "provider": "github",
         "owner": "Elior-sasi",
         "repo": "recut",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "compression": "normal"

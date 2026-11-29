@@ -37,6 +37,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --win --x64 --publish always
+      - name: Make the release public (the app updates from it)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          gh release edit "v$v" --repo ${{ github.repository }} --draft=false --latest
+          gh release view "v$v" --repo ${{ github.repository }} --json assets --jq '.assets[].name'
       - name: Installer smoke test (silent install, start, uninstall)
         shell: pwsh
         run: |
