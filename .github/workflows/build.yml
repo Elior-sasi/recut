@@ -33,6 +33,19 @@ jobs:
           resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
       - name: Self test (real app window + export engine on Windows)
         run: npx electron test/run.js
+      - name: Prepare the release (one draft up front, so parallel uploads land in it)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          # leftovers from earlier broken runs: drafts, and releases without the installer
+          $rels = gh release list --repo ${{ github.repository }} --limit 50 --json tagName,isDraft | ConvertFrom-Json
+          foreach ($r in $rels) {
+            $names = if ($r.isDraft) { @() } else { gh release view $r.tagName --repo ${{ github.repository }} --json assets --jq '.assets[].name' }
+            if ($r.isDraft -or -not ($names -contains 'latest.yml')) { gh release delete $r.tagName --repo ${{ github.repository }} --yes --cleanup-tag; Write-Host "removed $($r.tagName)" }
+          }
+          gh release create "v$v" --repo ${{ github.repository }} --draft --title "Recut $v" --notes "Recut $v" --target ${{ github.sha }}
       - name: Package + publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
