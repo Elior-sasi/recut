@@ -92,6 +92,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
   ipcMain.handle('tv:keys', (_e, keys, host) => tvKeys(keys, host));
+  ipcMain.handle('tv:currentApp', (_e, host) => tvCurrentApp(host));
   ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; });
   ipcMain.handle('tv:forget', (_e, host) => { writeJson('tv.json', { list: tvList().filter(t => host && t.host !== host) }); return true; });
 
@@ -353,6 +354,22 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
 const KEYS = { ok: 'KEYCODE_DPAD_CENTER', play: 'KEYCODE_MEDIA_PLAY', pause: 'KEYCODE_MEDIA_PAUSE', back: 'KEYCODE_BACK',
   up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', home: 'KEYCODE_HOME', playpause: 'KEYCODE_MEDIA_PLAY_PAUSE',
   volup: 'KEYCODE_VOLUME_UP', voldown: 'KEYCODE_VOLUME_DOWN', mute: 'KEYCODE_VOLUME_MUTE', chup: 'KEYCODE_CHANNEL_UP', chdown: 'KEYCODE_CHANNEL_DOWN', guide: 'KEYCODE_GUIDE', power: 'KEYCODE_POWER' };
+// which app is open on the streamer right now (its package name) - so the user doesn't have to look it up
+function tvCurrentApp(host) {
+  const list = tvList();
+  const t = (host && list.find(x => x.host === host)) || list[0];
+  if (!t) return Promise.resolve({ ok: false, err: 'הסטרימר עוד לא מחובר' });
+  return new Promise(resolve => {
+    const { AndroidRemote } = atv();
+    const r = new AndroidRemote(t.host, { service_name: 'Recut', cert: t.cert });
+    let done = false;
+    const finish = v => { if (!done) { done = true; quiet(r); resolve(v); } };
+    r.on('current_app', pkg => { if (pkg) finish({ ok: true, app: String(pkg) }); });
+    r.on('unpaired', () => finish({ ok: false, err: 'הסטרימר ביטל את החיבור - צריך לחבר מחדש' }));
+    r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) }));
+    setTimeout(() => finish({ ok: false, err: 'הסטרימר לא אמר איזו אפליקציה פתוחה' }), 10000);
+  });
+}
 function tvKey(name, host) { return tvKeys([name], host); }
 function tvKeys(names, host) {
   return withRemote(async r => {

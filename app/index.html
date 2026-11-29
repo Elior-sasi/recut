@@ -308,6 +308,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
       <h4>החלפת ערוץ</h4>
       <div class="tvrow">
         <label>קישור לאפליקציה (לא חובה) <input type="text" id="tvApp" list="tvAppList" dir="ltr" placeholder="לפתיחת אפליקציית הטלוויזיה לפני הקלדת המספר" style="width:340px" aria-label="קישור לאפליקציית הטלוויזיה"></label>
+        <button class="btn" id="tvAppGrab">📲 קח את האפליקציה שפתוחה עכשיו בסטרימר</button>
         <datalist id="tvAppList"><option value="com.hotnext">NEXT TV (HOT)</option><option value="il.net.hot.hot">HOT</option></datalist>
       </div>
       <p class="tvnote">אם אפליקציית yes / HOT כבר פתוחה על הסטרימר, אין צורך בקישור - Recut פשוט מקליד את מספר הערוץ ולוחץ OK.</p>
@@ -3644,6 +3645,13 @@ if (NATIVE_APP) (() => {
     }
   }
   $('tvApp').onchange = () => LS.set('recutTvApp', $('tvApp').value.trim());
+  $('tvAppGrab').onclick = async () => {
+    $('tvStat').textContent = 'שואל את הסטרימר איזו אפליקציה פתוחה…';
+    const r = await R.tv.currentApp();
+    if (!r.ok) { $('tvStat').textContent = '⚠️ ' + r.err; return; }
+    $('tvApp').value = r.app; LS.set('recutTvApp', r.app);
+    $('tvStat').textContent = '✅ נשמר: ' + r.app + '. מעכשיו Recut פותח את האפליקציה הזאת לפני שהוא מקליד מספר ערוץ.';
+  };
   $('tvFind').onclick = async () => {
     $('tvStat').textContent = 'מחפש סטרימרים ברשת…';
     const list = await R.tv.discover();

@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('recut', {
     key: (k, host) => ipcRenderer.invoke('tv:key', k, host),
     keys: (k, host) => ipcRenderer.invoke('tv:keys', k, host),
     status: () => ipcRenderer.invoke('tv:status'),
+    currentApp: host => ipcRenderer.invoke('tv:currentApp', host),
     forget: host => ipcRenderer.invoke('tv:forget', host)
   },
   ocr: png => ipcRenderer.invoke('ocr:read', png),
