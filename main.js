@@ -6,6 +6,15 @@ const os = require('os');
 const { spawn, execFile } = require('child_process');
 
 app.setAppUserModelId('il.eliorsasi.recut');
+const bg = require('./background');
+
+// one Recut at a time - a second launch (desktop icon, wake timer) just shows the running one
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+let mainWin = null, bgApi = null;
+app.on('second-instance', (_e, argv) => {
+  if (argv.includes('--wake')) return; // woken for a recording - stay in the background
+  if (bgApi) bgApi.show();
+});
 
 /* ---------- ffmpeg location ---------- */
 function ffmpegPath() {
@@ -145,6 +154,7 @@ function webContentsOf(req) {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
+    show: false,
     backgroundColor: '#1d1d1d',
     title: 'Recut',
     icon: path.join(__dirname, 'build', 'icons', 'normal.png'),
@@ -190,6 +200,7 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  win.once('ready-to-show', () => { if (!(bgApi && bgApi.startHidden)) win.show(); });
   if (process.env.RECUT_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
   return win;
 }
@@ -235,7 +246,10 @@ app.whenReady().then(() => {
   });
 
   setupIpc();
+  bgApi = bg.setup(() => mainWin, path.join(__dirname, 'build', 'icons'));
   const win = createWindow();
+  mainWin = win;
+  bgApi.hookWindow(win);
   setupUpdates(win);
 });
 

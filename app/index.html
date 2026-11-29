@@ -6,7 +6,7 @@
 <title>Recut — הקלטה, חיתוך ושמירה במקום אחד</title>
 <style>
 /* ---- Premiere-style dark theme ---- */
-:root{--bg:#1e1e1e;--panel:#252526;--panel2:#2d2d30;--deep:#141414;--line:#3a3a3d;--acc:#2d8ceb;--red:#e5484d;--green:#3fb950;--txt:#d6d6d6;--dim:#969696}
+:root{color-scheme:dark;--bg:#1e1e1e;--panel:#252526;--panel2:#2d2d30;--deep:#141414;--line:#3a3a3d;--acc:#2d8ceb;--red:#e5484d;--green:#3fb950;--txt:#d6d6d6;--dim:#969696}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,"Segoe UI",Arial,sans-serif;font-size:13px}
 header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:linear-gradient(180deg,#333338,#28282c);border-bottom:1px solid var(--deep);flex-wrap:wrap;position:sticky;top:0;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.4)}
@@ -119,6 +119,37 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .qbar{height:4px;background:var(--deep);border-radius:2px;overflow:hidden;margin-top:6px}
 .qbar div{height:100%;width:0;background:var(--acc);transition:width .2s}
 .qfoot{padding:10px 12px;border-top:1px solid var(--deep);display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--dim)}
+
+/* ---------- TV guide + schedule (desktop app) ---------- */
+#tvDlg{width:min(1100px,96vw);max-height:92vh;padding:0;font-size:14px}
+#tvDlg .tvhead{display:flex;align-items:center;gap:6px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel2)}
+#tvDlg .tvhead h3{margin:0;margin-inline-end:auto;font-size:16px}
+.tvtabs{display:flex;gap:4px}
+.tvtabs button{background:transparent;border:1px solid transparent;color:var(--dim);padding:8px 14px;border-radius:6px;font:inherit;font-size:14px;cursor:pointer;min-height:40px}
+.tvtabs button[aria-selected="true"]{background:#1c3550;border-color:var(--acc);color:#fff}
+.tvtabs button:focus-visible{outline:2px solid #4d8dff;outline-offset:2px}
+.tvpane{padding:14px 16px;overflow:auto;max-height:calc(92vh - 70px)}
+.tvrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.tvrow label{display:flex;gap:6px;align-items:center}
+.tvrow select,.tvrow input[type=text],.tvrow input[type=search],.tvrow input[type=number],.tvrow input[type=date],.tvrow input[type=time]{background:#1b1b1d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 9px;font:inherit;font-size:14px;min-height:38px}
+.tvrow input[type=number]{width:72px}
+.tvlist{display:flex;flex-direction:column;gap:6px}
+.prog{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.prog.now{border-color:#2f7a45;background:#1a2b20}
+.prog.past{opacity:.55}
+.prog .pt{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13.5px}
+.prog .pn{font-weight:600;font-size:15px;color:#fff}
+.prog .pd{color:var(--dim);font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.prog .pa{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.prog .btn{min-height:36px;font-size:13px}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;margin-inline-start:6px}
+.tag.ok{background:#1f4d2e;color:#bff5cf}.tag.rec{background:#5a1d22;color:#ffd1d4}.tag.bad{background:#4d3a12;color:#ffe2a8}.tag.dim{background:#333;color:#ccc}
+.tvnote{color:var(--dim);font-size:13px;line-height:1.6}
+.tvbox{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.tvbox h4{margin:0 0 8px;font-size:15px}
+.tvchk{display:flex;gap:8px;align-items:center;min-height:36px}
+.tvchk input{width:20px;height:20px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -126,6 +157,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
   <h1><img src="data:image/png;base64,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" alt="" width="22" height="22" style="vertical-align:-5px;border-radius:5px;margin-inline-end:6px"><b>Recut</b><small>הקלטה · חיתוך · שמירה — במקום אחד</small></h1>
   <button class="btn primary" id="addScreen">🖥️ הקלטת מסך</button>
   <button class="btn primary" id="addDevice">📡 מקור HDMI</button>
+  <button class="btn" id="tvBtn" style="display:none">📺 לוח שידורים והקלטות (<span id="schedCount">0</span>)</button>
   <button class="btn" id="qtoggle">📚 רשימת פרקים (<span id="qcount">0</span>)</button>
 </header>
 <div id="bar2">
@@ -155,6 +187,93 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
   </div>
 </div>
 
+<dialog id="tvDlg" aria-labelledby="tvTitle">
+  <div class="tvhead">
+    <h3 id="tvTitle">📺 לוח שידורים והקלטות</h3>
+    <div class="tvtabs" role="tablist" aria-label="חלקי החלון">
+      <button role="tab" id="tabGuide" aria-controls="paneGuide" aria-selected="true">לוח שידורים</button>
+      <button role="tab" id="tabSched" aria-controls="paneSched" aria-selected="false">מתוזמנות</button>
+      <button role="tab" id="tabTv" aria-controls="paneTv" aria-selected="false">סטרימר</button>
+      <button role="tab" id="tabSet" aria-controls="paneSet" aria-selected="false">הגדרות</button>
+    </div>
+    <button class="btn" id="tvClose" aria-label="סגור">✕</button>
+  </div>
+  <div class="tvpane" id="paneGuide" role="tabpanel" aria-labelledby="tabGuide">
+    <div class="tvrow">
+      <label>ערוץ <select id="tvCh" aria-label="ערוץ"></select></label>
+      <button class="btn" id="tvFav" aria-pressed="false">☆ מועדף</button>
+      <label>יום <select id="tvDay" aria-label="יום"></select></label>
+      <label>מספר הערוץ בסטרימר <input type="number" id="tvNum" min="0" max="9999" aria-label="מספר הערוץ בסטרימר"></label>
+      <input type="search" id="tvQ" placeholder="חיפוש תוכנית…" aria-label="חיפוש תוכנית">
+    </div>
+    <div class="tvnote" id="tvMsg" role="status"></div>
+    <div class="tvlist" id="tvList"></div>
+  </div>
+  <div class="tvpane" id="paneSched" role="tabpanel" aria-labelledby="tabSched" hidden>
+    <div class="tvbox">
+      <h4>הקלטה ידנית</h4>
+      <div class="tvrow">
+        <label>שם <input type="text" id="mName" placeholder="למשל: הכוכב הבא" aria-label="שם ההקלטה"></label>
+        <label>תאריך <input type="date" id="mDate" aria-label="תאריך"></label>
+        <label>מ- <input type="time" id="mStart" aria-label="שעת התחלה"></label>
+        <label>עד <input type="time" id="mEnd" aria-label="שעת סיום"></label>
+        <label>ערוץ בסטרימר <input type="number" id="mNum" min="0" max="9999" aria-label="מספר ערוץ בסטרימר (לא חובה)"></label>
+        <button class="btn primary" id="mAdd">➕ תזמן</button>
+      </div>
+    </div>
+    <div class="tvbox"><h4>סדרות שמוקלטות אוטומטית</h4><div class="tvlist" id="rulesList"></div></div>
+    <div class="tvbox"><h4>הקלטות</h4><div class="tvlist" id="schedList"></div></div>
+  </div>
+  <div class="tvpane" id="paneTv" role="tabpanel" aria-labelledby="tabTv" hidden>
+    <div class="tvbox">
+      <h4>חיבור לסטרימר (Android TV / Google TV)</h4>
+      <p class="tvnote">כשהסטרימר מחובר, Recut מעיר אותו ומעביר לערוץ הנכון כדקה לפני כל הקלטה מתוזמנת. הסטרימר והמחשב צריכים להיות באותה רשת.</p>
+      <div class="tvnote" id="tvStat" role="status"></div>
+      <div class="tvrow">
+        <button class="btn" id="tvFind">🔍 חפש ברשת</button>
+        <select id="tvFound" aria-label="סטרימרים שנמצאו" style="display:none"></select>
+        <label>כתובת IP <input type="text" id="tvHost" placeholder="192.168.1.20" aria-label="כתובת IP של הסטרימר" dir="ltr"></label>
+        <button class="btn primary" id="tvPair">חבר</button>
+        <button class="btn" id="tvForget">נתק</button>
+      </div>
+      <div class="tvrow" id="tvCodeRow" hidden>
+        <label>הקוד שמוצג בטלוויזיה <input type="text" id="tvCode" maxlength="6" dir="ltr" aria-label="קוד מהטלוויזיה" style="text-transform:uppercase;width:110px"></label>
+        <button class="btn primary" id="tvCodeOk">אישור</button>
+      </div>
+    </div>
+    <div class="tvbox">
+      <h4>החלפת ערוץ</h4>
+      <div class="tvrow">
+        <label>קישור לאפליקציה (לא חובה) <input type="text" id="tvApp" dir="ltr" placeholder="לפתיחת אפליקציית הטלוויזיה לפני הקלדת המספר" style="width:340px" aria-label="קישור לאפליקציית הטלוויזיה"></label>
+      </div>
+      <p class="tvnote">אם אפליקציית yes / HOT כבר פתוחה על הסטרימר, אין צורך בקישור - Recut פשוט מקליד את מספר הערוץ ולוחץ OK.</p>
+      <div class="tvrow">
+        <label>בדיקה: עבור לערוץ <input type="number" id="tvTestNum" min="0" max="9999" aria-label="מספר ערוץ לבדיקה"></label>
+        <button class="btn" id="tvTest">החלף עכשיו</button>
+      </div>
+    </div>
+  </div>
+  <div class="tvpane" id="paneSet" role="tabpanel" aria-labelledby="tabSet" hidden>
+    <div class="tvbox">
+      <h4>מרווח ביטחון</h4>
+      <div class="tvrow">
+        <label>להתחיל <input type="number" id="sPadB" min="0" max="30" aria-label="דקות לפני"> דקות לפני</label>
+        <label>ולסיים <input type="number" id="sPadA" min="0" max="60" aria-label="דקות אחרי"> דקות אחרי</label>
+      </div>
+      <p class="tvnote">שידורים מתחילים לפעמים מוקדם או נגמרים באיחור. את התוספת אפשר לחתוך אוטומטית (למטה).</p>
+    </div>
+    <div class="tvbox">
+      <h4>ריצה ברקע</h4>
+      <label class="tvchk"><input type="checkbox" id="sTray"> סגירת החלון משאירה את Recut ליד השעון (ההקלטות המתוזמנות ממשיכות)</label>
+      <label class="tvchk"><input type="checkbox" id="sLogin"> להפעיל את Recut עם Windows</label>
+      <label class="tvchk"><input type="checkbox" id="sWake"> להעיר את המחשב משינה לפני הקלטה מתוזמנת</label>
+      <label class="tvchk"><input type="checkbox" id="sHotkey"> מקש קיצור Ctrl+Alt+R מתחיל/עוצר הקלטה גם כש-Recut ברקע</label>
+      <label class="tvchk"><input type="checkbox" id="sTune"> להחליף ערוץ בסטרימר לפני הקלטה מתוזמנת</label>
+      <label class="tvchk"><input type="checkbox" id="sAds"> אחרי הקלטה מתוזמנת: לחפש פרסומות ולסמן את קטעי התוכן לשמירה</label>
+      <p class="tvnote">השכמה משינה דורשת שב-Windows תהיה מופעלת האפשרות "אפשר טיימרים להשכמה" (בהגדרות צריכת החשמל). המחשב לא יתעורר אם הוא כבוי לגמרי.</p>
+    </div>
+  </div>
+</dialog>
 <dialog id="srcPick" aria-labelledby="srcPickTitle">
   <h3 id="srcPickTitle">מה להקליט?</h3>
   <h4>מסכים</h4>
@@ -277,6 +396,7 @@ function setRecIcon(on) {
     }
   } catch (_) {}
   document.title = (on ? '🔴 מקליט — ' : '') + 'Recut — הקלטה, חיתוך ושמירה במקום אחד';
+  try { if (window.recut && window.recut.bg) window.recut.bg.recording(on); } catch (_) {}
 }
 setRecIcon(false);
 if (NATIVE_APP) {
@@ -303,6 +423,7 @@ const stamp = () => {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 };
 const mb = b => (b / 1048576).toFixed(1) + ' MB';
+const gb = b => (b / 1073741824).toFixed(1) + ' GB';
 const sanitize = s => (s || '').replace(/[\\/:*?"<>|]/g, '_').trim();
 function hideEmpty() { empty.style.display = 'none'; }
 
@@ -904,7 +1025,8 @@ function startVU(stream, fill, peakEl) {
 
 /* ---------- source card (live preview + toggle record) ---------- */
 let srcCount = 0;
-function addSourceCard(stream, label, q = 1) {
+const sources = []; // open capture sources - used by the scheduler and the hotkey
+function addSourceCard(stream, label, q = 1, meta = {}) {
   hideEmpty();
   srcCount++;
   const myNum = srcCount;
@@ -1032,7 +1154,16 @@ function addSourceCard(stream, label, q = 1) {
   ['.autoh', '.autom', '.autos'].forEach(c => card.querySelector(c).addEventListener('input', previewCD));
 
   let sink = null; // direct-to-disk recording state
-  const startRec = async () => {
+  let recOpts = {};
+  const startRec = async (opts = {}) => {
+    recOpts = opts || {};
+    if (recOpts.stopAfter > 0) {
+      const d = Math.round(recOpts.stopAfter);
+      card.querySelector('.autoh').value = Math.floor(d / 3600);
+      card.querySelector('.autom').value = Math.floor((d % 3600) / 60);
+      card.querySelector('.autos').value = d % 60;
+      previewCD();
+    }
     const rc = recCodecPref();
     const mime = pickMime(rc);
     if (!mime) { showErr('⚠️ הדפדפן לא תומך בהקלטת וידאו (MediaRecorder)'); return; }
@@ -1051,7 +1182,7 @@ function addSourceCard(stream, label, q = 1) {
     if (outDir && await ensureDirPerm()) {
       try {
         const ext = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
-        const base = nextName();
+        const base = recOpts.name ? uniqueName(recOpts.name) : nextName();
         const s2 = { base, ext, partNames: [], parts: [], fh: null, w: null, partBytes: 0, partStart: Date.now(), chain: Promise.resolve(), failed: false };
         const openPart = async () => {
           const pn = `${base}.part${s2.partNames.length + 1}.${ext}`;
@@ -1065,6 +1196,7 @@ function addSourceCard(stream, label, q = 1) {
         s2.rotate = async () => { await s2.w.close(); await openPart(); };
         await openPart();
         sink = s2;
+        if (NATIVE_APP) checkDisk(s2, bitrateFor(st.width, st.height) * q * REC_BITRATE[usedRc], recOpts.stopAfter || 3600, label);
         sinkSt.textContent = '💾 מקליט ישירות לתיקייה "' + outDir.name + '" — עמיד גם בקריסה';
       } catch (_) { sink = null; }
     }
@@ -1097,6 +1229,7 @@ function addSourceCard(stream, label, q = 1) {
       if (sink) {
         const s2 = sink; sink = null;
         try {
+          s2.closed = true; clearInterval(s2.diskIv);
           await s2.chain;
           await s2.w.close();
           sinkSt.textContent = '⏳ מאחד את חלקי ההקלטה לקובץ אחד...';
@@ -1110,7 +1243,8 @@ function addSourceCard(stream, label, q = 1) {
           let file = await outFh.getFile(); // disk-backed, memory-cheap
           if (chunks.length) file = new Blob([file, ...chunks], { type: mtype }); // rare degraded tail
           chunks = [];
-          if (file.size) addClipCard(file, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, s2.base);
+          if (file.size) { const cc = await addClipCard(file, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, s2.base); if (recOpts.onDone) recOpts.onDone(cc, recSec); }
+          else if (recOpts.onDone) recOpts.onDone(null, recSec);
         } catch (e2) {
           sinkSt.textContent = '';
           showErr('⚠️ איחוד קובץ ההקלטה נכשל: ' + (e2.message || e2) + '\nחלקי ההקלטה (‎.part‎) נשארו בתיקייה — אפשר לאחד אותם ידנית או לפנות אליי.');
@@ -1119,7 +1253,8 @@ function addSourceCard(stream, label, q = 1) {
       }
       const blob = new Blob(chunks, { type: mtype });
       chunks = [];
-      if (blob.size) addClipCard(blob, mtype, fps, `${label} ${myNum}`, hasAudio, recSec);
+      if (blob.size) { const cc = await addClipCard(blob, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, recOpts.name ? uniqueName(recOpts.name) : null); if (recOpts.onDone) recOpts.onDone(cc, recSec); }
+      else if (recOpts.onDone) recOpts.onDone(null, recSec);
     };
     mr.start(1000);
     activeRecs++; keepAwake(true); // never let the system sleep mid-recording
@@ -1150,6 +1285,12 @@ function addSourceCard(stream, label, q = 1) {
   };
 
   recBtn.onclick = () => { recording() ? mr.stop() : startRec(); };
+  const ctl = {
+    label: `${label} ${myNum}`, kind: meta.kind || 'screen', deviceId: meta.deviceId || '', deviceLabel: meta.deviceLabel || '',
+    card, recording, start: o => startRec(o), stop: () => { if (recording()) mr.stop(); },
+    hasSignal: () => gotFrame
+  };
+  sources.push(ctl);
 
   /* scheduled recording — VCR style, with start + end times */
   const schedT = card.querySelector('.schedt'), schedE = card.querySelector('.schede');
@@ -1197,6 +1338,7 @@ function addSourceCard(stream, label, q = 1) {
   };
 
   card.querySelector('.xclose').onclick = () => {
+    const ix = sources.indexOf(ctl); if (ix >= 0) sources.splice(ix, 1);
     if (recording()) mr.stop();
     stream.getTracks().forEach(t => t.stop());
     card.remove();
@@ -1204,9 +1346,38 @@ function addSourceCard(stream, label, q = 1) {
   vt.addEventListener('ended', () => {
     if (recording()) mr.stop();
     recBtn.disabled = true;
+    const ix = sources.indexOf(ctl); if (ix >= 0) sources.splice(ix, 1);
     card.querySelector('.title').textContent += ' (המקור נותק)';
   });
+  return ctl;
 }
+/* a scheduled file name that never overwrites: "שם - 2026-11-29 2130" */
+function uniqueName(name) {
+  const d = new Date();
+  return sanitize(name + ' - ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes()));
+}
+/* warn before the disk fills up - checks now and every minute while recording */
+async function checkDisk(s2, bps, secs, label) {
+  let p = '';
+  try { p = window.recut.pathOf(await s2.fh.getFile()); } catch (_) {}
+  if (!p) return;
+  const need = bps / 8 * secs * 1.1;
+  const look = async first => {
+    const free = await window.recut.bg.diskFree(p);
+    if (free == null) return;
+    if (first && free < need) {
+      const msg = `⚠️ אין מספיק מקום בדיסק: נשארו ${gb(free)}, וההקלטה צפויה לתפוס בערך ${gb(need)}.`;
+      showErr(msg); window.recut.bg.notify('Recut - מעט מקום בדיסק', msg.replace('⚠️ ', ''));
+    } else if (!first && free < 3e9) {
+      const msg = `⚠️ ${label}: נשארו רק ${gb(free)} בדיסק - ההקלטה עלולה להיעצר.`;
+      showErr(msg); window.recut.bg.notify('Recut - הדיסק כמעט מלא', msg.replace('⚠️ ', ''));
+    }
+  };
+  look(true);
+  const iv = setInterval(() => { if (!s2.w || s2.failed || sinkDone(s2)) { clearInterval(iv); return; } look(false); }, 60000);
+  s2.diskIv = iv;
+}
+const sinkDone = s2 => !!s2.closed;
 
 /* ---------- filmstrip thumbnails (optional, async) ---------- */
 async function buildThumbs(url, dur, tl) {
@@ -1313,7 +1484,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       <button class="btn small setout" title="קבע נקודת סוף (O)">סוף ⟧</button>
       <button class="btn small seg" title="נגן את הקטע המסומן">▶ קטע</button>
       <button class="btn small segadd" title="הוסף את הקטע המסומן לרשימת הקטעים — כולם יחוברו לקובץ אחד בשמירה">➕ קטע</button>
-      <button class="btn small adscan" title="סריקת מעברים שחורים (פרסומות) וסימונם על ציר הזמן">🔍 פרסומות</button>
+      <button class="btn small adscan" title="מוצא הפסקות פרסומות (מסך שחור + שקט) ומסמן את קטעי התוכן לשמירה">🔍 פרסומות</button>
       <button class="btn small wavebtn" title="הפקת גל שמע לקבצים גדולים (בקטנים הוא נוצר אוטומטית)">🎵 גל</button>
       <button class="btn small fs" title="מסך מלא (F)">⛶</button>
     </div>
@@ -1776,37 +1947,98 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   };
   card.querySelector('.segclr').onclick = () => { segments.length = 0; renderSegs(); };
 
-  /* --- black-frame (ad break) scanner --- */
-  card.querySelector('.adscan').onclick = async () => {
+  /* --- ad-break finder: black frames + silence → proposed content parts (green) --- */
+  const findBreaks = (blacks, sils) => {
+    if (!hasAudio || !sils.length) return blacks.map(([a1, b1]) => (a1 + b1) / 2);
+    const out = [];
+    for (const [a1, b1] of blacks) {
+      if (sils.some(([c, d]) => c < b1 + 0.4 && d > a1 - 0.4)) out.push((a1 + b1) / 2);
+    }
+    return out;
+  };
+  const planParts = (pts, sched) => {
+    const merged = [];
+    for (const t of pts.sort((x, y) => x - y)) if (!merged.length || t - merged[merged.length - 1] > 2) merged.push(t);
+    let startT = 0, endT = dur;
+    if (sched) { // scheduled recording: cut the extra minutes before/after the programme at the nearest break
+      const near = (target, win) => { let best = null; for (const t of merged) if (Math.abs(t - target) <= win && (best == null || Math.abs(t - target) < Math.abs(best - target))) best = t; return best; };
+      const s0 = near(sched.padB, 120), e0 = near(dur - sched.padA, 150);
+      startT = s0 != null ? s0 : Math.max(0, sched.padB - 30);
+      endT = e0 != null && e0 > startT ? e0 : Math.min(dur, dur - sched.padA + 60);
+    }
+    const bounds = [startT, ...merged.filter(t => t > startT + 1 && t < endT - 1), endT];
+    const pieces = [];
+    for (let i = 0; i < bounds.length - 1; i++) pieces.push({ s: bounds[i], e: bounds[i + 1], ad: false });
+    // an ad break = a run of 2+ short pieces (each ≤ 75s) that together last 20s or more
+    const short = pc => pc.e - pc.s <= 75;
+    for (let i = 0; i < pieces.length;) {
+      if (!short(pieces[i])) { i++; continue; }
+      let j = i; while (j + 1 < pieces.length && short(pieces[j + 1])) j++;
+      const total = pieces[j].e - pieces[i].s;
+      if (j > i && total >= 20) for (let k = i; k <= j; k++) pieces[k].ad = true;
+      i = j + 1;
+    }
+    const keep = [];
+    for (const pc of pieces) {
+      if (pc.ad) continue;
+      if (keep.length && Math.abs(keep[keep.length - 1][1] - pc.s) < 0.05) keep[keep.length - 1][1] = pc.e;
+      else keep.push([pc.s, pc.e]);
+    }
+    const kept = keep.filter(k => k[1] - k[0] > 3);
+    // everything looked like ads (very short recording) - keep the programme as one part
+    if (!kept.length) return { keep: [[startT, endT]], ads: [], breaks: merged };
+    return { keep: kept, ads: pieces.filter(pc => pc.ad), breaks: merged };
+  };
+  const scanAds = async sched => {
     const btn = card.querySelector('.adscan');
     btn.disabled = true;
     pbar.style.display = 'block'; pfill.style.width = '0'; pctEl.textContent = '0%';
-    curProgFill = pfill; curProgText = pctEl;
-    const found = [];
+    curProgFill = pfill; curProgText = pctEl; curProgStart = performance.now();
+    const blacks = [], sils = [];
+    let silStart = null, tmpIn = null;
     try {
-      status('🔍 סורק מעברים שחורים (פרסומות)... הסריקה עוברת על כל הקובץ');
+      status('🔍 מחפש הפסקות פרסומות (מסך שחור + שקט)... הסריקה עוברת על כל ההקלטה');
       const ff = await getFFmpeg(status);
-      await ffPut(ff, 'scan.' + inExt, blob);
+      let input = NATIVE ? window.recut.pathOf(blob) : '';
+      if (!input) { tmpIn = 'scan.' + inExt; await ffPut(ff, tmpIn, blob); input = tmpIn; }
       ffLogHook = m => {
-        const r = /black_start:([\d.]+).*?black_end:([\d.]+)/.exec(m);
-        if (r) found.push([+r[1], +r[2]]);
+        let r = /black_start:([\d.]+).*?black_end:([\d.]+)/.exec(m);
+        if (r) blacks.push([+r[1], +r[2]]);
+        r = /silence_start:\s*([\d.]+)/.exec(m); if (r) silStart = +r[1];
+        r = /silence_end:\s*([\d.]+)/.exec(m); if (r && silStart != null) { sils.push([silStart, +r[1]]); silStart = null; }
       };
-      await ff.exec(['-i', 'scan.' + inExt, '-vf', 'blackdetect=d=0.5:pix_th=0.10', '-an', '-f', 'null', '-']);
-      try { await ff.deleteFile('scan.' + inExt); } catch (_) {}
+      const args = [...(NATIVE ? ['-hwaccel', 'auto'] : []), '-i', input, '-map', '0:v:0',
+        '-filter:v', 'fps=10,scale=320:-2,blackdetect=d=0.2:pix_th=0.12:pic_th=0.95'];
+      if (hasAudio) args.push('-map', '0:a:0?', '-filter:a', 'silencedetect=n=-42dB:d=0.25');
+      args.push('-f', 'null', '-');
+      await ff.exec(args);
+      if (tmpIn) { try { await ff.deleteFile(tmpIn); } catch (_) {} }
       tl.querySelectorAll('.admk').forEach(m => m.remove());
-      if (!found.length) { status('לא נמצאו מעברים שחורים בקובץ', 'ok'); return; }
-      found.forEach(([s2, e2]) => {
+      const plan = planParts(findBreaks(blacks, sils), sched);
+      plan.ads.forEach(pc => {
         const mk = document.createElement('div');
         mk.className = 'admk';
-        mk.title = 'מעבר שחור ב־' + fmtTime(s2) + ' — לחץ לקפיצה';
-        mk.style.left = (s2 / dur * 100) + '%';
-        mk.style.width = Math.max(0.3, (e2 - s2) / dur * 100) + '%';
-        mk.onclick = () => { v.pause(); segStop = -1; v.currentTime = s2; };
+        mk.title = 'פרסומות ' + fmtTime(pc.s) + '–' + fmtTime(pc.e) + ' — לחץ לקפיצה';
+        mk.style.left = (pc.s / dur * 100) + '%';
+        mk.style.width = Math.max(0.3, (pc.e - pc.s) / dur * 100) + '%';
+        mk.onclick = () => { v.pause(); segStop = -1; v.currentTime = pc.s; };
         tl.appendChild(mk);
       });
-      status(`🔍 נמצאו ${found.length} מעברים שחורים — כתומים על הציר, לחיצה קופצת אליהם. סמן עם ⟦/⟧ את קטעי התוכן ו"➕ קטע" לכל אחד`, 'ok');
+      if (!plan.breaks.length) { status('לא נמצאו מעברים שחורים עם שקט — כנראה אין כאן הפסקות פרסומות', 'ok'); return plan; }
+      if (plan.keep.length && (plan.ads.length || sched)) {
+        segments.length = 0;
+        plan.keep.forEach(k => segments.push([+k[0].toFixed(3), +k[1].toFixed(3)]));
+        renderSegs();
+        const adsSec = plan.ads.reduce((t, pc) => t + pc.e - pc.s, 0);
+        status(`✅ נמצאו ${plan.ads.length ? Math.max(1, countRuns(plan.ads)) + ' הפסקות פרסומות (' + fmtHMS(Math.round(adsSec)) + ')' : 'גבולות התוכנית'} — הקטעים הירוקים הם התוכן שיישמר (${segments.length}). בדוק אותם, תקן אם צריך, ושמור.`, 'ok');
+      } else {
+        status(`🔍 נמצאו ${plan.breaks.length} מעברים שחורים, אבל בלי רצף שנראה כמו פרסומות — הם מסומנים בכתום, סמן קטעים ידנית אם צריך`, 'ok');
+        plan.breaks.forEach(t => { const mk = document.createElement('div'); mk.className = 'admk'; mk.style.left = (t / dur * 100) + '%'; mk.style.width = '0.3%'; mk.onclick = () => { v.pause(); segStop = -1; v.currentTime = t; }; tl.appendChild(mk); });
+      }
+      return plan;
     } catch (e2) {
       status('❌ הסריקה נכשלה: ' + (e2.message || e2), 'err');
+      return null;
     } finally {
       ffLogHook = null;
       btn.disabled = false;
@@ -1814,6 +2046,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       setTimeout(() => { pbar.style.display = 'none'; pctEl.textContent = ''; }, 1500);
     }
   };
+  const countRuns = ads => { let n = 0, last = -1; for (const pc of ads) { if (Math.abs(pc.s - last) > 0.05) n++; last = pc.e; } return n; };
+  card.querySelector('.adscan').onclick = () => scanAds(null);
+  card.scanAds = scanAds;
 
   const inExt = mime.includes('mp4') ? 'mp4' : 'webm';
   const rawName = preName ? preName + '.' + inExt : null; // the direct-to-disk raw file, if any
@@ -1932,6 +2167,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     renderCrop();
     keepPlayheadVisible(true);
   };
+  return card;
 }
 
 /* ---------- updates + version (desktop app) ---------- */
@@ -2010,7 +2246,7 @@ document.getElementById('addScreen').onclick = async () => {
       video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 60 } },
       audio: true
     });
-    addSourceCard(s, '🖥️ מסך', currentQ());
+    addSourceCard(s, '🖥️ מסך', currentQ(), { kind: 'screen' });
   } catch (e) {
     if (e && e.name !== 'NotAllowedError') showErr('⚠️ הקלטת מסך נכשלה: ' + (e.message || e.name));
   }
@@ -2113,36 +2349,61 @@ document.getElementById('addDevice').onclick = async () => {
 };
 
 document.getElementById('devCancel').onclick = () => dlg.close();
-document.getElementById('devOpen').onclick = async () => {
-  const [w, h] = document.getElementById('resSel').value.split('x').map(Number);
-  const fps = +document.getElementById('fpsSel').value;
-  const devId = devSel.value;
-  const choice = document.getElementById('audSel').value;
+/* open an HDMI capture source; the same path is used by the dialog and by scheduled recordings */
+async function openHdmi(p) {
+  const { devId, choice, w, h, fps } = p;
   let audio = false;
   if (choice !== '__none') {
     let aid = null;
+    const all = await navigator.mediaDevices.enumerateDevices();
     if (choice !== '__auto') {
-      aid = choice; // user picked the audio channel explicitly
+      // audio ids can change between sessions - fall back to the same name
+      const a = all.find(d => d.kind === 'audioinput' && d.deviceId === choice) || all.find(d => d.kind === 'audioinput' && p.audLabel && d.label === p.audLabel);
+      aid = a ? a.deviceId : null;
     } else {
-      const all = await navigator.mediaDevices.enumerateDevices();
       const vDev = all.find(d => d.deviceId === devId);
       // 1st: same physical device (groupId); 2nd: name similarity (many capture cards report separate groups)
       let aDev = vDev && all.find(d => d.kind === 'audioinput' && d.groupId === vDev.groupId);
       if (!aDev && vDev && vDev.label) {
-        const words = vDev.label.toLowerCase().split(/[^a-z0-9֐-׿]+/).filter(x => x.length > 2);
+        const words = vDev.label.toLowerCase().split(/[^a-z0-9\u0590-\u05ff]+/).filter(x => x.length > 2);
         aDev = all.find(d => d.kind === 'audioinput' && d.label && words.some(x => d.label.toLowerCase().includes(x)));
       }
       if (aDev) aid = aDev.deviceId;
     }
     if (aid) audio = { deviceId: { exact: aid }, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   }
+  const s = await navigator.mediaDevices.getUserMedia({
+    video: { deviceId: { exact: devId }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } },
+    audio
+  });
+  const ctl = addSourceCard(s, '📡 HDMI', currentQ(), { kind: 'hdmi', deviceId: devId, deviceLabel: p.devLabel || '' });
+  return { ctl, stream: s };
+}
+/* reopen the last HDMI source without the dialog (for scheduled recordings) */
+async function openSavedHdmi() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); } catch (_) {}
+  if (!p) throw new Error('עוד לא נפתח אף מקור HDMI - פתח פעם אחת את "📡 מקור HDMI"');
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const d = devs.find(x => x.deviceId === p.devId) || devs.find(x => p.devLabel && x.label === p.devLabel);
+  if (!d) throw new Error('כרטיס הלכידה "' + (p.devLabel || '') + '" לא מחובר');
+  return (await openHdmi(Object.assign({}, p, { devId: d.deviceId }))).ctl;
+}
+
+document.getElementById('devOpen').onclick = async () => {
+  const [w, h] = document.getElementById('resSel').value.split('x').map(Number);
+  const fps = +document.getElementById('fpsSel').value;
+  const devId = devSel.value;
+  const choice = document.getElementById('audSel').value;
+  const params = {
+    devId, devLabel: devSel.selectedOptions[0] ? devSel.selectedOptions[0].textContent : '',
+    choice, audLabel: document.getElementById('audSel').selectedOptions[0] ? document.getElementById('audSel').selectedOptions[0].textContent : '',
+    w, h, fps
+  };
   try {
-    const s = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: { exact: devId }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } },
-      audio
-    });
+    const { stream: s } = await openHdmi(params);
+    try { localStorage.setItem('recutLastHdmi', JSON.stringify(params)); } catch (_) {}
     dlg.close();
-    addSourceCard(s, '📡 HDMI', currentQ());
     if (choice !== '__none' && s.getAudioTracks().length === 0) {
       showErr('ℹ️ המקור נפתח בלי שמע — הזיהוי האוטומטי לא מצא את ערוץ האודיו של הכרטיס.\nסגור את המקור, פתח שוב את "📡 מקור HDMI", ובשדה "ערוץ אודיו" בחר ידנית את הערוץ של כרטיס הלכידה (בדרך כלל נקרא "Digital Audio Interface" או שם דומה לשם הכרטיס).');
     }
@@ -2157,6 +2418,403 @@ document.getElementById('devOpen').onclick = async () => {
             : '\nנסה רזולוציה או קצב פריימים נמוכים יותר.'));
   }
 };
+
+/* =====================================================================
+   TV guide, scheduled recordings, streamer channel switching, background
+   (desktop app only)
+   ===================================================================== */
+if (NATIVE_APP) (() => {
+  const R = window.recut;
+  const $ = id => document.getElementById(id);
+  const LS = {
+    get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
+  };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true };
+  let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
+  let store = LS.get('recutSched', { items: [], rules: [] });
+  let chNums = LS.get('recutChNum', {});
+  let favs = LS.get('recutFavCh', []);
+  const hhmm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const dayLabel = t => {
+    const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400e3);
+    if (diff === 0) return 'היום'; if (diff === 1) return 'מחר'; if (diff === -1) return 'אתמול';
+    return 'יום ' + DAYS[d.getDay()] + ' ' + d.getDate() + '/' + (d.getMonth() + 1);
+  };
+  const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const notify = (t, b) => { try { R.bg.notify(t, b); } catch (_) {} };
+
+  $('tvBtn').style.display = '';
+  const save = () => { LS.set('recutSched', store); afterChange(); };
+  const pending = () => store.items.filter(i => i.status === 'pending' || i.status === 'recording').sort((a, b) => a.start - b.start);
+
+  function afterChange() {
+    const up = pending();
+    $('schedCount').textContent = up.length;
+    const n = up[0];
+    R.bg.next(n ? 'הבא: ' + n.title + ' · ' + dayLabel(n.start) + ' ' + hhmm(n.start) : '');
+    R.bg.wakeTimes(store.items.filter(i => i.status === 'pending').map(i => i.start - cfg.padB * 60e3 - 3 * 60e3));
+    if ($('tvDlg').open) { renderSched(); renderGuideMarks(); }
+  }
+  const applyCfg = () => R.bg.settings({ tray: cfg.tray, login: cfg.login, wake: cfg.wake, hotkey: cfg.hotkey });
+
+  /* ---------- after a restart: recordings that were cut off ---------- */
+  for (const it of store.items) {
+    if (it.status === 'recording' || it.status === 'starting') {
+      if (Date.now() < it.end) { it.status = 'pending'; it.note = 'הופעל מחדש אחרי ש-Recut נסגר'; }
+      else { it.status = 'failed'; it.note = 'Recut נסגר באמצע ההקלטה'; }
+    }
+  }
+  // keep the list short: finished items older than two weeks go away
+  store.items = store.items.filter(i => ['pending', 'recording'].includes(i.status) || Date.now() - i.end < 14 * 86400e3);
+  LS.set('recutSched', store);
+
+  /* ---------- the scheduler ---------- */
+  async function tune(it) {
+    const num = it.num || chNums[it.chId];
+    if (!cfg.tune || !num) return;
+    const st = await R.tv.status();
+    if (!st || !st.paired) return;
+    const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
+    if (!r.ok) { it.note = 'החלפת הערוץ נכשלה: ' + r.err; notify('Recut - החלפת ערוץ נכשלה', it.title + ': ' + r.err); save(); }
+  }
+  const waitSignal = (ctl, ms) => new Promise(res => {
+    const t0 = Date.now();
+    const iv = setInterval(() => { if (ctl.hasSignal() || Date.now() - t0 > ms) { clearInterval(iv); res(ctl.hasSignal()); } }, 500);
+  });
+  async function begin(it) {
+    it.status = 'starting'; save();
+    let ctl = sources.find(x => x.kind === 'hdmi' && !x.recording());
+    if (!ctl && sources.some(x => x.kind === 'hdmi')) {
+      it.status = 'failed'; it.note = 'כרטיס הלכידה כבר באמצע הקלטה אחרת'; save();
+      notify('Recut - ההקלטה לא התחילה', it.title + ': כרטיס הלכידה כבר מקליט משהו אחר'); return;
+    }
+    if (!ctl) {
+      try { ctl = await openSavedHdmi(); }
+      catch (e) { it.status = 'failed'; it.note = e.message || String(e); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note); return; }
+    }
+    if (!(await waitSignal(ctl, 10000))) {
+      notify('Recut - אין אות HDMI', it.title + ': מקליט בכל זאת - בדוק שהסטרימר והטלוויזיה דולקים');
+    }
+    const started = Date.now();
+    const stopAfter = Math.max(60, (it.end + cfg.padA * 60e3 - started) / 1000);
+    const padBReal = Math.max(0, (it.start - started) / 1000);
+    it.status = 'recording'; it.note = ''; save();
+    notify('Recut - מתחיל להקליט', it.title + ' (עד ' + hhmm(it.end + cfg.padA * 60e3) + ')');
+    await ctl.start({
+      name: it.title, stopAfter,
+      onDone: async (card, recSec) => {
+        it.status = recSec > 30 ? 'done' : 'failed';
+        if (it.status === 'failed') it.note = 'ההקלטה נעצרה מוקדם מדי';
+        save();
+        notify('Recut - ההקלטה הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
+        if (card && cfg.ads && card.scanAds) {
+          const plan = await card.scanAds({ padB: padBReal, padA: cfg.padA * 60 });
+          if (plan) notify('Recut - הפרק מוכן לבדיקה', it.title + ': הקטעים לשמירה מסומנים בירוק בעורך');
+        }
+      }
+    });
+  }
+  function tick() {
+    const now = Date.now();
+    let changed = false;
+    for (const it of store.items) {
+      if (it.status !== 'pending') continue;
+      const recAt = it.start - cfg.padB * 60e3;
+      if (now > it.end) { it.status = 'missed'; it.note = it.note || 'Recut לא רץ בזמן השידור'; changed = true; continue; }
+      if (!it.tuned && now >= recAt - 60e3) { it.tuned = true; changed = true; tune(it); }
+      if (now >= recAt) { begin(it); changed = false; }
+    }
+    if (changed) save();
+  }
+  setInterval(tick, 5000);
+
+  /* ---------- series: every new airing of a programme on that channel ---------- */
+  async function refreshSeries() {
+    if (!store.rules.length) return;
+    let added = 0;
+    for (const rule of store.rules) {
+      for (let k = 0; k < 7; k++) {
+        const d = new Date(); d.setDate(d.getDate() + k);
+        let list = [];
+        try { list = await R.epg.day(rule.chId, ymd(d)); } catch (_) { continue; }
+        for (const p of list) {
+          if (p.title !== rule.title || p.start < Date.now() - 60e3) continue;
+          if (store.items.some(i => i.chId === rule.chId && Math.abs(i.start - p.start) < 60e3)) continue;
+          store.items.push({ id: uid(), title: p.title, ch: rule.ch, chId: rule.chId, num: chNums[rule.chId] || null, start: p.start, end: p.end, status: 'pending', ruleId: rule.id });
+          added++;
+        }
+      }
+    }
+    if (added) { save(); notify('Recut - נוספו פרקים להקלטה', added + ' פרקים חדשים תוזמנו'); }
+  }
+  setTimeout(refreshSeries, 15000);
+  setInterval(refreshSeries, 6 * 3600e3);
+
+  /* ---------- global hotkey: start/stop recording from anywhere ---------- */
+  R.bg.onHotkey(() => {
+    const rec = sources.filter(x => x.recording());
+    if (rec.length) { rec.forEach(x => x.stop()); notify('Recut', 'ההקלטה נעצרה'); return; }
+    const ctl = sources.find(x => x.kind === 'hdmi') || sources[0];
+    if (!ctl) { notify('Recut', 'אין מקור פתוח להקלטה - פתח מקור HDMI או מסך'); R.bg.show(); return; }
+    ctl.start(); notify('Recut', 'מקליט: ' + ctl.label);
+  });
+
+  /* ---------- the dialog ---------- */
+  const dlgT = $('tvDlg');
+  const tabs = ['Guide', 'Sched', 'Tv', 'Set'];
+  const showTab = name => {
+    for (const t of tabs) {
+      $('tab' + t).setAttribute('aria-selected', String(t === name));
+      $('tab' + t).tabIndex = t === name ? 0 : -1;
+      $('pane' + t).hidden = t !== name;
+    }
+    if (name === 'Sched') renderSched();
+    if (name === 'Tv') renderTv();
+    if (name === 'Set') renderSet();
+  };
+  tabs.forEach((t, i) => {
+    $('tab' + t).onclick = () => showTab(t);
+    $('tab' + t).onkeydown = e => {
+      const dir = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0; // RTL
+      if (!dir) return;
+      const n = tabs[(i + dir + tabs.length) % tabs.length]; showTab(n); $('tab' + n).focus(); e.preventDefault();
+    };
+  });
+  $('tvClose').onclick = () => dlgT.close();
+  $('tvBtn').onclick = () => { dlgT.showModal(); showTab('Guide'); loadChannels(); };
+
+  /* guide */
+  let channels = [], dayList = [];
+  const chSel = $('tvCh'), daySel = $('tvDay');
+  for (let k = -1; k < 7; k++) {
+    const d = new Date(); d.setDate(d.getDate() + k);
+    const o = document.createElement('option'); o.value = String(k); o.textContent = dayLabel(d.getTime());
+    daySel.appendChild(o);
+  }
+  daySel.value = '0';
+  async function loadChannels() {
+    if (channels.length) { loadDay(); return; }
+    $('tvMsg').textContent = 'טוען רשימת ערוצים…';
+    try { channels = await R.epg.channels(); }
+    catch (e) { $('tvMsg').textContent = '⚠️ לא הצלחתי לטעון את לוח השידורים (' + (e.message || e) + '). בדוק חיבור לאינטרנט. הקלטה ידנית עדיין אפשרית בלשונית "מתוזמנות".'; return; }
+    fillChannels();
+    const last = LS.get('recutLastCh', '');
+    if (last && channels.some(c => c.id === last)) chSel.value = last;
+    loadDay();
+  }
+  function fillChannels() {
+    const cur = chSel.value;
+    const sorted = [...channels].sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || ((+a.num || 9999) - (+b.num || 9999)) || a.name.localeCompare(b.name, 'he'));
+    chSel.innerHTML = '';
+    for (const c of sorted) {
+      const o = document.createElement('option'); o.value = c.id;
+      o.textContent = (favs.includes(c.id) ? '★ ' : '') + c.name + (c.num ? ' (' + c.num + ')' : '');
+      chSel.appendChild(o);
+    }
+    if (cur) chSel.value = cur;
+  }
+  const curCh = () => channels.find(c => c.id === chSel.value);
+  function syncChExtras() {
+    const c = curCh(); if (!c) return;
+    const fav = favs.includes(c.id);
+    $('tvFav').textContent = fav ? '★ מועדף' : '☆ מועדף';
+    $('tvFav').setAttribute('aria-pressed', String(fav));
+    $('tvNum').value = chNums[c.id] != null ? chNums[c.id] : (c.num || '');
+  }
+  $('tvFav').onclick = () => {
+    const c = curCh(); if (!c) return;
+    favs = favs.includes(c.id) ? favs.filter(x => x !== c.id) : [...favs, c.id];
+    LS.set('recutFavCh', favs); fillChannels(); syncChExtras();
+  };
+  $('tvNum').onchange = () => { const c = curCh(); if (!c) return; chNums[c.id] = $('tvNum').value ? +$('tvNum').value : null; LS.set('recutChNum', chNums); };
+  chSel.onchange = () => { LS.set('recutLastCh', chSel.value); loadDay(); };
+  daySel.onchange = loadDay;
+  $('tvQ').oninput = renderGuide;
+  async function loadDay() {
+    syncChExtras();
+    const c = curCh(); if (!c) return;
+    const d = new Date(); d.setDate(d.getDate() + (+daySel.value));
+    $('tvMsg').textContent = 'טוען את לוח השידורים של ' + c.name + '…';
+    $('tvList').innerHTML = '';
+    try { dayList = await R.epg.day(c.id, ymd(d)); }
+    catch (e) { dayList = []; $('tvMsg').textContent = '⚠️ לא הצלחתי לטעון את הלוח (' + (e.message || e) + ')'; return; }
+    $('tvMsg').textContent = dayList.length ? '' : 'אין שידורים ללוח הזה.';
+    renderGuide();
+  }
+  const isSched = (chId, p) => store.items.find(i => i.chId === chId && Math.abs(i.start - p.start) < 60e3 && i.status !== 'cancelled');
+  function renderGuide() {
+    const c = curCh(); const box = $('tvList'); box.innerHTML = '';
+    if (!c) return;
+    const q = $('tvQ').value.trim();
+    const now = Date.now();
+    for (const p of dayList) {
+      if (q && !p.title.includes(q) && !p.desc.includes(q)) continue;
+      const row = el('div', 'prog');
+      if (p.end < now) row.classList.add('past'); else if (p.start <= now) row.classList.add('now');
+      const t = el('div', 'pt'); t.textContent = hhmm(p.start) + '-' + hhmm(p.end);
+      const mid = el('div');
+      const n = el('div', 'pn'); n.textContent = p.title;
+      if (p.start <= now && p.end > now) { const tg = el('span', 'tag ok'); tg.textContent = 'משודר עכשיו'; n.appendChild(tg); }
+      const it = isSched(c.id, p);
+      if (it) { const tg = el('span', 'tag ' + (it.status === 'recording' ? 'rec' : 'ok')); tg.textContent = it.status === 'recording' ? '● מקליט' : it.ruleId ? '🔁 מתוזמן (סדרה)' : '✓ מתוזמן'; n.appendChild(tg); }
+      mid.appendChild(n);
+      if (p.desc) { const ds = el('div', 'pd'); ds.textContent = p.desc; mid.appendChild(ds); }
+      const act = el('div', 'pa');
+      if (p.end > now) {
+        if (it && it.status === 'pending') {
+          const b = el('button', 'btn'); b.textContent = 'בטל'; b.setAttribute('aria-label', 'בטל הקלטה של ' + p.title);
+          b.onclick = () => { store.items = store.items.filter(x => x !== it); save(); renderGuide(); }; act.appendChild(b);
+        } else if (!it) {
+          const b = el('button', 'btn primary'); b.textContent = p.start <= now ? '⏺ הקלט מעכשיו' : '⏺ הקלט';
+          b.setAttribute('aria-label', 'הקלט את ' + p.title + ' ב-' + hhmm(p.start));
+          b.onclick = () => { addItem(c, p); renderGuide(); }; act.appendChild(b);
+        }
+        const hasRule = store.rules.some(r => r.chId === c.id && r.title === p.title);
+        const b2 = el('button', 'btn'); b2.textContent = hasRule ? '🔁 סדרה ✓' : '🔁 כל הסדרה';
+        b2.setAttribute('aria-pressed', String(hasRule));
+        b2.setAttribute('aria-label', (hasRule ? 'הפסק להקליט את כל הסדרה ' : 'הקלט את כל הפרקים של ') + p.title);
+        b2.onclick = () => { toggleRule(c, p.title); renderGuide(); }; act.appendChild(b2);
+      }
+      row.append(t, mid, act);
+      box.appendChild(row);
+    }
+    if (+daySel.value === 0) { const nowRow = box.querySelector('.prog.now'); if (nowRow) nowRow.scrollIntoView({ block: 'center' }); }
+  }
+  const renderGuideMarks = () => { if (!$('paneGuide').hidden && dayList.length) renderGuide(); };
+  function addItem(c, p) {
+    store.items.push({ id: uid(), title: p.title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end, status: 'pending' });
+    save();
+    if (!chNums[c.id] && !c.num && cfg.tune) $('tvMsg').textContent = 'ℹ️ כדי ש-Recut יעביר את הסטרימר לערוץ הזה, מלא "מספר הערוץ בסטרימר" למעלה.';
+  }
+  function toggleRule(c, title) {
+    const ix = store.rules.findIndex(r => r.chId === c.id && r.title === title);
+    if (ix >= 0) {
+      const id = store.rules[ix].id;
+      store.rules.splice(ix, 1);
+      store.items = store.items.filter(i => !(i.ruleId === id && i.status === 'pending'));
+      save(); return;
+    }
+    store.rules.push({ id: uid(), chId: c.id, ch: c.name, title });
+    save();
+    for (const p of dayList) if (p.title === title && p.start > Date.now() && !isSched(c.id, p)) {
+      store.items.push({ id: uid(), title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end, status: 'pending', ruleId: store.rules[store.rules.length - 1].id });
+    }
+    save();
+    refreshSeries();
+  }
+
+  /* scheduled list */
+  const ST = { pending: ['ok', 'ממתין'], starting: ['rec', 'מתחיל…'], recording: ['rec', '● מקליט'], done: ['dim', 'הוקלט'], missed: ['bad', 'פוספס'], failed: ['bad', 'נכשל'] };
+  function renderSched() {
+    const box = $('schedList'); box.innerHTML = '';
+    const items = [...store.items].sort((a, b) => a.start - b.start);
+    if (!items.length) box.innerHTML = '<div class="tvnote">אין הקלטות. בחר תוכנית בלוח השידורים או תזמן ידנית למעלה.</div>';
+    for (const it of items) {
+      const row = el('div', 'prog');
+      const t = el('div', 'pt'); t.textContent = dayLabel(it.start) + '\n' + hhmm(it.start) + '-' + hhmm(it.end); t.style.whiteSpace = 'pre-line';
+      const mid = el('div');
+      const n = el('div', 'pn'); n.textContent = it.title;
+      const tg = el('span', 'tag ' + (ST[it.status] || ST.pending)[0]); tg.textContent = (ST[it.status] || ST.pending)[1]; n.appendChild(tg);
+      if (it.ruleId) { const t2 = el('span', 'tag dim'); t2.textContent = '🔁 סדרה'; n.appendChild(t2); }
+      mid.appendChild(n);
+      const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', it.note || ''].filter(Boolean).join(' · '); mid.appendChild(ds);
+      const act = el('div', 'pa');
+      if (it.status === 'pending' || it.status === 'missed' || it.status === 'failed' || it.status === 'done') {
+        const b = el('button', 'btn'); b.textContent = it.status === 'pending' ? 'בטל' : 'הסר מהרשימה';
+        b.setAttribute('aria-label', b.textContent + ': ' + it.title);
+        b.onclick = () => { store.items = store.items.filter(x => x !== it); save(); };
+        act.appendChild(b);
+      }
+      if (it.status === 'recording') {
+        const b = el('button', 'btn'); b.textContent = '■ עצור';
+        b.onclick = () => { const ctl = sources.find(x => x.recording()); if (ctl) ctl.stop(); };
+        act.appendChild(b);
+      }
+      row.append(t, mid, act); box.appendChild(row);
+    }
+    const rb = $('rulesList'); rb.innerHTML = '';
+    if (!store.rules.length) rb.innerHTML = '<div class="tvnote">אין. בלוח השידורים לחץ "🔁 כל הסדרה" ליד תוכנית.</div>';
+    for (const r of store.rules) {
+      const row = el('div', 'prog');
+      const t = el('div', 'pt'); t.textContent = r.ch;
+      const n = el('div', 'pn'); n.textContent = r.title;
+      const act = el('div', 'pa'); const b = el('button', 'btn'); b.textContent = 'הפסק';
+      b.setAttribute('aria-label', 'הפסק להקליט את הסדרה ' + r.title);
+      b.onclick = () => { store.rules = store.rules.filter(x => x !== r); store.items = store.items.filter(i => !(i.ruleId === r.id && i.status === 'pending')); save(); };
+      act.appendChild(b); row.append(t, n, act); rb.appendChild(row);
+    }
+  }
+  { const d = new Date(); $('mDate').value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  $('mAdd').onclick = () => {
+    const name = $('mName').value.trim(), dt = $('mDate').value, a = $('mStart').value, b = $('mEnd').value;
+    if (!name || !dt || !a || !b) { showErr('⚠️ למלא שם, תאריך, שעת התחלה ושעת סיום'); return; }
+    const start = new Date(dt + 'T' + a).getTime();
+    let end = new Date(dt + 'T' + b).getTime();
+    if (end <= start) end += 86400e3; // past midnight
+    if (end < Date.now()) { showErr('⚠️ השעה הזאת כבר עברה'); return; }
+    store.items.push({ id: uid(), title: name, ch: 'ידני', chId: 'manual', num: $('mNum').value ? +$('mNum').value : null, start, end, status: 'pending' });
+    save(); $('mName').value = '';
+  };
+
+  /* streamer */
+  async function renderTv() {
+    const st = await R.tv.status();
+    $('tvStat').textContent = st && st.paired ? '✅ מחובר לסטרימר ' + st.host : 'לא מחובר. לחץ "חפש ברשת" או הקלד את כתובת ה-IP של הסטרימר (בהגדרות הסטרימר ← רשת).';
+    if (st && st.host) $('tvHost').value = st.host;
+    $('tvApp').value = LS.get('recutTvApp', '');
+  }
+  $('tvApp').onchange = () => LS.set('recutTvApp', $('tvApp').value.trim());
+  $('tvFind').onclick = async () => {
+    $('tvStat').textContent = 'מחפש סטרימרים ברשת…';
+    const list = await R.tv.discover();
+    const sel = $('tvFound');
+    if (!list.length) { $('tvStat').textContent = 'לא נמצא סטרימר. ודא שהוא דולק ובאותה רשת, או הקלד את כתובת ה-IP.'; sel.style.display = 'none'; return; }
+    sel.innerHTML = ''; list.forEach(x => { const o = document.createElement('option'); o.value = x.host; o.textContent = x.name + ' (' + x.host + ')'; sel.appendChild(o); });
+    sel.style.display = ''; $('tvHost').value = list[0].host;
+    sel.onchange = () => { $('tvHost').value = sel.value; };
+    $('tvStat').textContent = 'נמצאו ' + list.length + '. בחר ולחץ "חבר".';
+  };
+  R.tv.onNeedCode(() => { $('tvCodeRow').hidden = false; $('tvStat').textContent = 'בטלוויזיה מופיע עכשיו קוד - הקלד אותו כאן.'; $('tvCode').focus(); });
+  $('tvCodeOk').onclick = () => { R.tv.code($('tvCode').value); $('tvStat').textContent = 'שולח את הקוד…'; };
+  $('tvCode').onkeydown = e => { if (e.key === 'Enter') $('tvCodeOk').click(); };
+  $('tvPair').onclick = async () => {
+    const host = $('tvHost').value.trim();
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) { $('tvStat').textContent = '⚠️ כתובת IP לא תקינה'; return; }
+    $('tvStat').textContent = 'מתחבר ל-' + host + '…';
+    const r = await R.tv.pair(host);
+    $('tvCodeRow').hidden = true; $('tvCode').value = '';
+    $('tvStat').textContent = r.ok ? '✅ מחובר! עכשיו Recut יכול להחליף ערוצים.' : '⚠️ ' + r.err;
+  };
+  $('tvForget').onclick = async () => { await R.tv.forget(); renderTv(); };
+  $('tvTest').onclick = async () => {
+    const num = $('tvTestNum').value;
+    if (!num) { $('tvStat').textContent = '⚠️ הקלד מספר ערוץ לבדיקה'; return; }
+    $('tvStat').textContent = 'מחליף לערוץ ' + num + '…';
+    const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
+    $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתצוגה של כרטיס הלכידה שהערוץ התחלף.' : '⚠️ ' + r.err;
+  };
+
+  /* settings */
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads' };
+  function renderSet() {
+    for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
+  }
+  for (const [id, k] of Object.entries(SETS)) {
+    $(id).onchange = () => {
+      const e = $(id);
+      cfg[k] = e.type === 'checkbox' ? e.checked : Math.max(0, Math.min(+e.max || 60, +e.value || 0));
+      LS.set('recutBg', cfg); applyCfg(); afterChange();
+    };
+  }
+
+  applyCfg();
+  afterChange();
+  tick();
+})();
 </script>
 </body>
 </html>

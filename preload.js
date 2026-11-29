@@ -1,5 +1,5 @@
 // Recut - bridge between the page and the native engine
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 let logCb = null, progCb = null;
 ipcRenderer.on('ff:log', (_e, line) => { if (logCb) logCb(line); });
@@ -16,6 +16,31 @@ contextBridge.exposeInMainWorld('recut', {
   onLog: cb => { logCb = cb; },
   onProgress: cb => { progCb = cb; },
   version: () => ipcRenderer.invoke('app:version'),
+  // real path of a File on disk ('' when it has none) - lets ffmpeg read big recordings in place
+  pathOf: file => { try { return webUtils.getPathForFile(file) || ''; } catch (_) { return ''; } },
+  bg: {
+    settings: s => ipcRenderer.invoke('bg:settings', s),
+    next: txt => ipcRenderer.invoke('bg:next', txt),
+    show: () => ipcRenderer.invoke('bg:show'),
+    notify: (title, body) => ipcRenderer.invoke('bg:notify', title, body),
+    recording: on => ipcRenderer.invoke('bg:recording', on),
+    diskFree: p => ipcRenderer.invoke('bg:diskFree', p),
+    wakeTimes: t => ipcRenderer.invoke('bg:wakeTimes', t),
+    onHotkey: cb => ipcRenderer.on('hotkey:rec', () => cb())
+  },
+  epg: {
+    channels: () => ipcRenderer.invoke('epg:channels'),
+    day: (id, ymd) => ipcRenderer.invoke('epg:day', id, ymd)
+  },
+  tv: {
+    discover: () => ipcRenderer.invoke('tv:discover'),
+    pair: host => ipcRenderer.invoke('tv:pair', host),
+    code: c => ipcRenderer.invoke('tv:code', c),
+    onNeedCode: cb => ipcRenderer.on('tv:needCode', () => cb()),
+    tune: o => ipcRenderer.invoke('tv:tune', o),
+    status: () => ipcRenderer.invoke('tv:status'),
+    forget: () => ipcRenderer.invoke('tv:forget')
+  },
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   openExternal: url => ipcRenderer.invoke('app:openExternal', url),

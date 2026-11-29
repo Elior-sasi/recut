@@ -33,6 +33,8 @@ jobs:
           resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
       - name: Self test (real app window + export engine on Windows)
         run: npx electron test/run.js
+      - name: Self test (TV guide + a scheduled recording from a fake capture card)
+        run: npx electron test/sched.js
       - name: Prepare the release (one draft up front, so parallel uploads land in it)
         shell: pwsh
         env:
