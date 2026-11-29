@@ -220,7 +220,7 @@ async function ftvDay(siteId, ymd) {
 let epgSource = 'yes';
 async function epgChannels() {
   if (MOCK) return [{ id: '12', name: 'קשת 12', num: 12, logo: '' }, { id: '13', name: 'רשת 13', num: 13, logo: '' }];
-  const cache = readJson('epg-channels.json', null);
+  const cache = readJson('epg-channels-v2.json', null);
   if (cache && Date.now() - cache.t < 24 * 3600e3 && cache.list.length) return cache.list;
   try {
     const d = await getJson('https://svc.yes.co.il/api/content/broadcast-schedule/channels?page=0&pageSize=1000');
@@ -232,13 +232,13 @@ async function epgChannels() {
     })).filter(c => c.id && c.name);
     if (!list.length) throw new Error('empty');
     epgSource = 'yes';
-    writeJson('epg-channels.json', { t: Date.now(), list });
+    writeJson('epg-channels-v2.json', { t: Date.now(), list });
     return list;
   } catch (e) {
     // yes changed or is down - the nightly backup copy on GitHub (yes + freetv channels)
     try {
       const list = await ghChannels();
-      if (list.length) { epgSource = 'github'; writeJson('epg-channels.json', { t: Date.now(), list }); return list; }
+      if (list.length) { epgSource = 'github'; writeJson('epg-channels-v2.json', { t: Date.now(), list }); return list; }
     } catch (_) {}
     if (cache && cache.list) return cache.list; // stale is better than nothing
     throw e;
@@ -255,7 +255,7 @@ async function epgDay(id, ymd) {
     : [() => yesDay(id, ymd), () => ghDay(id, ymd)];
   let lastErr = null;
   for (const src of sources) {
-    try { const l = await src(); if (l && l.length) { list = l; break; } } catch (e) { lastErr = e; }
+    try { const l = await src(); if (l && l.length) { list = l; if (!String(id).startsWith('ftv:')) epgSource = src === sources[0] ? 'yes' : 'github'; break; } } catch (e) { lastErr = e; }
   }
   if (!list) { if (cache && cache.list) return cache.list; if (lastErr) throw lastErr; list = []; }
   list = list.filter(p => p.title && isFinite(p.start) && isFinite(p.end) && p.end > p.start).sort((a, b) => a.start - b.start);
@@ -263,7 +263,7 @@ async function epgDay(id, ymd) {
   // tidy old guide files
   try {
     for (const f of fs.readdirSync(app.getPath('userData'))) {
-      if (/^epg-.*\.json$/.test(f) && f !== 'epg-channels.json') {
+      if (/^epg-.*\.json$/.test(f) && f !== 'epg-channels-v2.json') {
         const st = fs.statSync(dataFile(f)); if (Date.now() - st.mtimeMs > 3 * 86400e3) fs.unlinkSync(dataFile(f));
       }
     }

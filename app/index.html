@@ -3429,7 +3429,7 @@ if (NATIVE_APP) (() => {
     $('tvMsg').textContent = 'טוען את לוח השידורים של ' + c.name + '…';
     $('tvList').innerHTML = '';
     try { dayList = await R.epg.day(c.id, ymd(d)); }
-    catch (e) { dayList = []; $('tvMsg').textContent = '⚠️ לא הצלחתי לטעון את הלוח (' + (e.message || e) + ')'; return; }
+    catch (e) { dayList = []; $('tvMsg').textContent = /404/.test(String(e && e.message || e)) ? '⚠️ אין לוח שידורים לערוץ הזה ביום הזה. נסה יום אחר או ערוץ אחר.' : '⚠️ לא הצלחתי לטעון את הלוח - בדוק חיבור לאינטרנט.'; return; }
     $('tvMsg').textContent = dayList.length ? '' : 'אין שידורים ללוח הזה.';
     if (dayList.length) R.epg.source().then(src => { if (src === 'github') $('tvMsg').textContent = 'ℹ️ האתר של yes לא ענה - הלוח נטען מהעותק הגיבוי שמתעדכן כל לילה.'; });
     renderGuide();
