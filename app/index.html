@@ -298,6 +298,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
         <label>כתובת IP <input type="text" id="tvHost" placeholder="192.168.1.20" aria-label="כתובת IP של הסטרימר" dir="ltr"></label>
         <button class="btn primary" id="tvPair">חבר סטרימר</button>
       </div>
+      <video id="tvPeek" muted playsinline autoplay hidden style="width:100%;max-width:640px;border-radius:8px;background:#000;margin:6px 0" aria-label="התמונה מכרטיס הלכידה - הקוד של הסטרימר מופיע כאן"></video>
       <div class="tvrow" id="tvCodeRow" hidden>
         <label>הקוד שמוצג בטלוויזיה <input type="text" id="tvCode" maxlength="6" dir="ltr" aria-label="קוד מהטלוויזיה" style="text-transform:uppercase;width:110px"></label>
         <button class="btn primary" id="tvCodeOk">אישור</button>
@@ -3644,7 +3645,15 @@ if (NATIVE_APP) (() => {
     sel.onchange = () => { $('tvHost').value = sel.value; };
     $('tvStat').textContent = 'נמצאו ' + list.length + '. בחר ולחץ "חבר".';
   };
-  R.tv.onNeedCode(() => { $('tvCodeRow').hidden = false; $('tvStat').textContent = 'בטלוויזיה מופיע עכשיו קוד - הקלד אותו כאן.'; $('tvCode').focus(); });
+  // the code shows on the streamer's picture, which reaches Recut through the capture card - mirror it here
+  async function peekOn() {
+    let src = sources.find(x => x.kind === 'hdmi');
+    if (!src) { try { src = await freeCard(); } catch (_) {} }
+    const v = src && src.card.querySelector('video');
+    if (v && v.srcObject) { $('tvPeek').srcObject = v.srcObject; $('tvPeek').hidden = false; $('tvPeek').play().catch(() => {}); }
+  }
+  const peekOff = () => { $('tvPeek').hidden = true; $('tvPeek').srcObject = null; };
+  R.tv.onNeedCode(() => { $('tvCodeRow').hidden = false; $('tvStat').textContent = 'בטלוויזיה מופיע עכשיו קוד (גם בתמונה כאן למטה) - הקלד אותו כאן.'; peekOn(); $('tvCode').focus(); });
   $('tvCodeOk').onclick = () => { R.tv.code($('tvCode').value); $('tvStat').textContent = 'שולח את הקוד…'; };
   $('tvCode').onkeydown = e => { if (e.key === 'Enter') $('tvCodeOk').click(); };
   $('tvPair').onclick = async () => {
@@ -3654,7 +3663,7 @@ if (NATIVE_APP) (() => {
     const sel = $('tvFound'); const nm = sel.style.display !== 'none' && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.replace(/\s*\(.*\)$/, '') : host;
     const r = await R.tv.pair(host, nm);
     if (r.ok) { const free = cardCfgs().find(c => !c.tvHost); if (free && cardCfgs().filter(c => c.tvHost).length === 0) setCardTv(free.devLabel, host); renderTv(); }
-    $('tvCodeRow').hidden = true; $('tvCode').value = '';
+    $('tvCodeRow').hidden = true; $('tvCode').value = ''; peekOff();
     $('tvStat').textContent = r.ok ? '✅ מחובר! עכשיו Recut יכול להחליף ערוצים.' : '⚠️ ' + r.err;
   };
 
