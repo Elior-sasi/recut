@@ -24,7 +24,9 @@ h1 small{color:var(--dim);font-weight:400;font-size:11px;margin-inline-start:8px
 .btn.small{padding:4px 9px;font-size:12px}
 .btn.recstop{width:40px;height:40px;border-radius:50%;background:#3a3a3d;border:2px solid var(--red);color:var(--red);font-size:15px;line-height:1}
 .btn.recstop.on{background:var(--red);color:#fff;border-color:var(--red)}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:12px;padding:12px}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:12px;padding:12px}
+/* one source (or one clip) on screen: use the whole width, and keep the controls visible without scrolling */
+#grid:not(:has(> .card ~ .card)) > .card .vwrap > video{max-height:calc(100vh - 320px);object-fit:contain}
 @media(max-width:520px){#grid{grid-template-columns:1fr}}
 .card{background:var(--panel);border:1px solid #101012;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 12px rgba(0,0,0,.5)}
 .chead{display:flex;align-items:center;gap:8px;padding:7px 10px;background:linear-gradient(180deg,#313136,#2a2a2f);border-bottom:1px solid var(--deep)}
