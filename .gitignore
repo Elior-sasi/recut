@@ -9,3 +9,4 @@ test/in*.mp4
 *.log
 test/vod3.mp4
 test/theme3.mp4
+!test/tv-menu.png
