@@ -1,4 +1,5 @@
 // downloads the built-in AI (engine + model) and asks it one navigation question about a fake TV menu
+// runs in CI on every change to the built-in AI (see .github/workflows/localai.yml)
 import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
