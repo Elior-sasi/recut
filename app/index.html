@@ -4486,7 +4486,9 @@ if (NATIVE_APP) (() => {
     $('tvAdbStat').textContent = '✅ הבדיקה הסתיימה';
     $('tvAdbOut').hidden = false;
     if (r.png) $('tvAdbImg').src = 'data:image/png;base64,' + r.png; else $('tvAdbImg').removeAttribute('src');
-    $('tvAdbTxt').textContent = 'FOCUS:\n' + r.focus + '\n\nMEDIA SESSION:\n' + r.media;
+    const ui = r.ui || {};
+    const uiTxt = !ui.ok ? 'UI: ' + (ui.err || 'לא זמין') : 'UI (' + ui.count + ' רכיבים):\n' + ui.nodes.slice(0, 80).map(n => (n.focused ? '>> ' : '   ') + [n.text, n.desc && '[' + n.desc + ']', n.id && '#' + n.id, n.cls, n.bounds].filter(Boolean).join('  ')).join('\n');
+    $('tvAdbTxt').textContent = uiTxt + '\n\nFOCUS:\n' + r.focus + '\n\nMEDIA SESSION:\n' + r.media;
   };
   $('tvTest').onclick = async () => {
     const num = $('tvTestNum').value;

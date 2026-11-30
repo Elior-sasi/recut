@@ -81,7 +81,25 @@ module.exports.create = ({ dataFile }) => {
     const focus = [/mCurrentFocus=[^\n]*/, /mFocusedApp=[^\n]*/].map(re => (re.exec(win) || [''])[0]).concat([/(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*/.exec(act) || ['']].map(x => x[0])).filter(Boolean).join('\n');
     // keep the media-session part short: the sessions with their state and metadata
     const msShort = ms.split('\n').filter(l => /package=|state=|metadata|description=|active=|PlaybackState|position|duration|title/i.test(l)).slice(0, 60).join('\n');
-    return { ok: true, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus };
+    // the on-screen UI tree (texts + which element has focus) - if the app uses normal Android views
+    const ui = await uiTree(host);
+    return { ok: true, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus, ui };
   }
-  return { connect, launch, front, ensure, probe };
+  // uiautomator dump → [{text, desc, id, cls, focused, bounds}] (only nodes with something to say)
+  async function uiTree(host) {
+    const t = target(host);
+    const d = await run(['-s', t, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], 20000);
+    let xml = d.out;
+    if (!/<hierarchy/.test(xml)) { await run(['-s', t, 'shell', 'uiautomator', 'dump', '/sdcard/recut-ui.xml'], 20000); xml = (await run(['-s', t, 'shell', 'cat', '/sdcard/recut-ui.xml'], 10000)).out; }
+    if (!/<hierarchy/.test(xml)) return { ok: false, err: (d.out || '').trim().slice(0, 200) };
+    const nodes = [];
+    const at = (n, a) => { const m = new RegExp(' ' + a + '="([^"]*)"').exec(n); return m ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#10;/g, ' ') : ''; };
+    for (const m of xml.matchAll(/<node [^>]*>/g)) {
+      const n = m[0], text = at(n, 'text'), desc = at(n, 'content-desc'), focused = at(n, 'focused') === 'true';
+      if (!text && !desc && !focused) continue;
+      nodes.push({ text, desc, id: at(n, 'resource-id').replace(/^.*:id\//, ''), cls: at(n, 'class').replace(/^.*\./, ''), focused, bounds: at(n, 'bounds') });
+    }
+    return { ok: true, count: (xml.match(/<node /g) || []).length, nodes };
+  }
+  return { connect, launch, front, ensure, probe, uiTree };
 };
