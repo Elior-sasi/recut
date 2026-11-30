@@ -355,7 +355,24 @@ function renderHome() {
     const st = iconBtn('stop', 'עצור הקלטה', 'wide', 'עצור את ההקלטה של ' + r.name);
     st.onclick = async () => { if (await ask('לעצור את ההקלטה של "' + r.name + '"?', 'עצור')) cmd('stop', { label: r.label }); };
     now.appendChild(st);
+    if (S.vod && r.name && r.name.indexOf(S.vod) === 0) {
+      // a VOD series: pause it to record something else in between
+      const row = el('div', 'row2'); row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
+      const pe = el('button', 'wide', S.vodPauseEnd ? 'יושהה בסוף הפרק' : 'השהה בסוף הפרק'); pe.disabled = !!S.vodPauseEnd;
+      pe.onclick = () => cmd('vodPause', { when: 'end' });
+      const pn = el('button', 'wide', 'השהה עכשיו');
+      pn.onclick = async () => { if (await ask('להשהות עכשיו? הפרק שבאמצע לא יישמר, ויוקלט שוב כשתמשיך.', 'השהה')) cmd('vodPause', { when: 'now' }); };
+      row.appendChild(pe); row.appendChild(pn); now.appendChild(row);
+    }
     box.appendChild(now);
+  }
+  if (S.vodPaused && !S.vod) {
+    const pz = el('div', 'now');
+    pz.appendChild(el('div', 't', 'סדרה מושהית'));
+    pz.appendChild(el('div', 's', S.vodPaused));
+    const rs = el('button', 'primary wide', 'המשך סדרה'); rs.style.marginTop = '12px';
+    rs.onclick = async () => { if (await ask('להמשיך את הסדרה? אם הניווט החכם לא פעיל, פתח קודם בסטרימר את הפרק הבא ועצור אותו בהתחלה.', 'המשך')) cmd('vodResume'); };
+    pz.appendChild(rs); box.appendChild(pz);
   }
   if (!recs.length) {
     if (S.hasPreview) box.appendChild(liveView('ה-HDMI', false));

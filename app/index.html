@@ -418,7 +418,14 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <div class="tvrow">
         <button class="btn primary" id="vStart">⏺ התחל הקלטת סדרה</button>
         <button class="btn" id="vStop" disabled>■ עצור</button>
+        <button class="btn" id="vPauseEnd" disabled>השהה בסוף הפרק</button>
+        <button class="btn" id="vPauseNow" disabled>השהה עכשיו</button>
         <button class="btn primary" id="vNext" hidden>▶ המשך לקטע הבא</button>
+      </div>
+      <div class="tvrow" id="vPausedRow" hidden>
+        <span class="tvnote" id="vPausedTxt" style="flex:1"></span>
+        <button class="btn primary" id="vResume">▶ המשך סדרה</button>
+        <button class="btn" id="vDrop">שכח</button>
       </div>
       <div class="tvnote" id="vStat" role="status" aria-live="polite"></div>
     </div>
@@ -1531,7 +1538,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     if (outDir && await ensureDirPerm()) {
       try {
         const ext = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
-        const base = recOpts.name ? uniqueName(recOpts.name) : nextName();
+        const base = recOpts.name ? uniqueName(recOpts.name) : (window.__recutSeriesBusy && window.__recutSeriesBusy()) ? betweenName() : nextName();
         const s2 = { base, ext, partNames: [], parts: [], fh: null, w: null, partBytes: 0, partStart: Date.now(), chain: Promise.resolve(), failed: false };
         const openPart = async () => {
           const pn = `${base}.part${s2.partNames.length + 1}.${ext}`;
@@ -1707,6 +1714,8 @@ const RAW_BY_BLOB = new WeakMap(); // recording blob → its raw file name in th
 const rawUsed = blob => { try { if (window.__recutUsed) window.__recutUsed(RAW_BY_BLOB.get(blob)); } catch (_) {} };
 // no date in file names (Elior's choice); a name already taken in the folder gets " (2)" when it's written - see freeName
 function uniqueName(name) { return sanitize(name); }
+// a recording made while a VOD series is running or paused: don't use up the series' next episode name
+function betweenName() { const d = new Date(); return sanitize('הקלטה ' + d.getDate() + '.' + (d.getMonth() + 1) + ' ' + pad(d.getHours()) + '.' + pad(d.getMinutes())); }
 /* warn before the disk fills up - checks now and every minute while recording */
 async function checkDisk(s2, bps, secs, label) {
   let p = '';
@@ -1812,7 +1821,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   hideEmpty();
   fps = Math.round(fps) || 30;
   const url = URL.createObjectURL(blob);
-  const defName = preName || nextName();
+  const defName = preName || ((window.__recutSeriesBusy && window.__recutSeriesBusy()) ? betweenName() : nextName());
   const card = el('div', 'card');
   card.tabIndex = 0;
   card.innerHTML = `
@@ -3557,7 +3566,7 @@ if (NATIVE_APP) (() => {
     vod = { name, S, E0, N, L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
       cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false };
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
-    $('vStart').disabled = true; $('vStop').disabled = false;
+    $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * L * 1.3 + 600), onDone: (card) => vodSplit(card) });
     if (v_navigated) setTimeout(() => R.tv.key('ok', host), 1200);       // starts the episode the AI found
     else if (useRemote) setTimeout(() => R.tv.key('play', host), 1500);
@@ -3583,6 +3592,44 @@ if (NATIVE_APP) (() => {
   }
   $('vNext').onclick = () => { const n = pendingNext; pendingNext = null; $('vNext').hidden = true; if (n) startVod(n.P, n.item); };
   $('vStop').onclick = () => { if (vod) { vod.stopped = true; vod.userStop = true; vod.ctl.stop(); } };
+  // pause a series: finished episodes are split and saved, the rest is remembered for "המשך סדרה"
+  const vodPaused = () => { try { return JSON.parse(localStorage.getItem('recutVodPaused') || 'null'); } catch (_) { return null; } };
+  window.__recutVodPaused = vodPaused;
+  window.__recutSeriesBusy = () => !!(vod || vodPaused());
+  function showPaused() {
+    const z = vodPaused();
+    $('vPausedRow').hidden = !z || !!vod;
+    if (z) $('vPausedTxt').textContent = '⏸ "' + z.P.name + '" מושהית - נשארו פרקים ' + epsLabel(z.P.eps) + ' (עונה ' + z.P.S + ')';
+  }
+  function vodPause(when) {
+    if (!vod) return { ok: false, err: 'אין הקלטת סדרה פעילה' };
+    if (when === 'end') {
+      vod.pauseAtEnd = true; $('vPauseEnd').disabled = true;
+      vStat('⏸ אשהה בסוף ' + fmtEp(vod.S, vod.E0 + vod.live.length) + ' - הפרק ממשיך להיות מוקלט עד הסוף');
+      return { ok: true, msg: 'הסדרה תושהה בסוף הפרק הנוכחי' };
+    }
+    vod.pause = true; vod.stopped = true; vod.userStop = true; vod.ctl.stop();
+    return { ok: true, msg: 'הסדרה הושהתה. הפרקים שהסתיימו נשמרים.' };
+  }
+  function vodResume() {
+    const z = vodPaused();
+    if (!z) return { ok: false, err: 'אין סדרה מושהית' };
+    if (vod) return { ok: false, err: 'כבר רצה הקלטת סדרה' };
+    localStorage.removeItem('recutVodPaused'); showPaused();
+    const P = Object.assign({}, z.P, { runIx: 0 });
+    startVod(P, null);
+    return { ok: true, msg: 'ממשיך את "' + P.name + '" מפרק ' + P.eps[0] };
+  }
+  window.__recutVod = { pause: vodPause, resume: vodResume };
+  $('vPauseNow').onclick = () => vodPause('now');
+  $('vPauseEnd').onclick = () => vodPause('end');
+  $('vResume').onclick = () => {
+    const z = vodPaused();
+    if (z && !z.P.ai && !confirm('פתחת בסטרימר את פרק ' + z.P.eps[0] + ' ועצרת אותו בהתחלה?\nRecut ילחץ Play ויתחיל להקליט.')) return;
+    vodResume();
+  };
+  $('vDrop').onclick = () => { if (confirm('לשכוח את הסדרה המושהית? הפרקים שכבר נשמרו נשארים.')) { localStorage.removeItem('recutVodPaused'); showPaused(); } };
+  showPaused();
 
   // watches the picture + sound while recording: counts episode ends, presses OK on a "next episode"
   // screen, and stops when the screen stays frozen (end of the season / an unexpected pop-up)
@@ -3621,6 +3668,7 @@ if (NATIVE_APP) (() => {
           lastEnd = now; v.live.push((now - v.t0) / 1000);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים · מקליט את ' + fmtEp(v.S, v.E0 + v.live.length));
           if (v.live.length >= v.N) { setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
+          else if (v.pauseAtEnd) { v.pause = true; v.userStop = true; clearInterval(iv); vStat('⏸ הפרק הסתיים - משהה את הסדרה'); setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 3000); }
         }
         darkFrom = 0;
       }
@@ -3639,12 +3687,16 @@ if (NATIVE_APP) (() => {
           if (hasAny(t, BLOCK)) {
             v.stopped = true; v.ctl.stop();
             notify('Recut - הקלטת הסדרה נעצרה', 'על המסך מופיעה בקשה שצריך לטפל בה ידנית (התחברות / קוד / שגיאה).');
-          } else if (hasAny(t, CONT) && v.useRemote && !v.okAt) {
+          } else if (hasAny(t, CONT) && v.useRemote && !v.okAt && !v.pauseAtEnd) {
             v.okAt = Date.now(); R.tv.key('ok', v.host); vStat('⏭ זוהה "' + (CONT.find(w => hasAny(t, [w])) || 'המשך') + '" - לחצתי OK');
           }
         }).finally(() => { v.ocrBusy = false; });
       }
-      if (v.staticFrom && now - v.staticFrom > 20000 && v.useRemote && !v.okAt) {
+      if (v.pauseAtEnd && v.staticFrom && now - v.staticFrom > 8000 && now - lastEnd > v.L * 600) {
+        v.live.push((v.staticFrom - v.t0) / 1000); v.pause = true; v.userStop = true; clearInterval(iv);
+        vStat('⏸ הפרק הסתיים - משהה את הסדרה'); v.stopped = true; v.ctl.stop(); return;
+      }
+      if (v.staticFrom && now - v.staticFrom > 20000 && v.useRemote && !v.okAt && !v.pauseAtEnd) {
         v.okAt = now; R.tv.key('ok', v.host); vStat('⏭ מסך קפוא - לחצתי OK בסטרימר כדי להמשיך לפרק הבא');
       }
       if (v.staticFrom && now - v.staticFrom > 75000) {
@@ -3661,7 +3713,22 @@ if (NATIVE_APP) (() => {
   // after recording: find the exact break near each expected episode end and queue one file per episode
   async function vodSplit(card) {
     const v = vod; vod = null;
-    $('vStart').disabled = false; $('vStop').disabled = true;
+    $('vStart').disabled = false; $('vStop').disabled = true; $('vPauseNow').disabled = true; $('vPauseEnd').disabled = true;
+    // paused: keep only the episodes that finished; the one cut in the middle is dropped and recorded again later
+    const pausing = !!(v && v.pause);
+    const Nlim = pausing ? Math.min(v.N, v.live.length) : (v ? v.N : 0);
+    if (pausing) {
+      const run = v.runs[v.P.runIx] || [];
+      const rest = run.slice(Nlim).concat(...v.runs.slice(v.P.runIx + 1));
+      if (rest.length) {
+        const P2 = Object.assign({}, v.P, { eps: rest, runIx: 0 });
+        localStorage.setItem('recutVodPaused', JSON.stringify({ P: P2, at: Date.now() }));
+      }
+      if (v.item) { v.item.status = 'done'; v.item.note = 'הושהתה'; save(); }
+      showPaused();
+      if (!Nlim) { vStat('⏸ הסדרה הושהתה לפני שפרק הסתיים - לא נשמר פרק. "המשך סדרה" יתחיל מפרק ' + (rest[0] || v.E0) + '.'); return; }
+      vStat('⏸ הסדרה הושהתה אחרי ' + Nlim + ' פרקים. מפצל ושומר אותם…');
+    }
     const more = v && v.runs && v.P && v.P.runIx + 1 < v.runs.length && !v.userStop;
     if (v && v.item && !more) { v.item.status = card ? 'done' : 'failed'; save(); }
     if (!v || !card || !card.findBreaks) { vStat('⚠️ ההקלטה לא נשמרה'); if (v) nextRun(v); return; }
@@ -3672,7 +3739,7 @@ if (NATIVE_APP) (() => {
     const L = v.live.length >= 2 ? median(v.live.map((t, i) => t - (i ? v.live[i - 1] : 0))) : v.L;
     const eps = [];
     let pos = 0;
-    for (let i = 0; i < v.N && pos < dur - 30; i++) {
+    for (let i = 0; i < Nlim && pos < dur - 30; i++) {
       const hint = v.live[i] != null ? v.live[i] : pos + L;
       const lo = pos + L * 0.6, hi = Math.min(dur, pos + L * 1.4);
       let best = null;
@@ -3680,7 +3747,7 @@ if (NATIVE_APP) (() => {
         const score = Math.abs(c.t - hint) - (c.sil ? 20 : 0) - Math.min(10, c.len * 4);
         if (!best || score < best.score) best = { t: c.t, score };
       }
-      const end = i === v.N - 1 && !best ? dur : best ? best.t : Math.min(dur, hint);
+      const end = i === v.N - 1 && !best && !pausing ? dur : best ? best.t : Math.min(dur, hint);
       if (end - pos > Math.min(60, L * 0.3)) eps.push([pos, end]);
       pos = end;
     }
@@ -3706,7 +3773,7 @@ if (NATIVE_APP) (() => {
         if (starts.length >= eps.length) {
           const lastEnd = eps[eps.length - 1][1];
           eps.length = 0;
-          for (let i = 0; i < Math.min(v.N, starts.length); i++) eps.push([starts[i], i + 1 < starts.length ? starts[i + 1] : lastEnd]);
+          for (let i = 0; i < Math.min(Nlim, starts.length); i++) eps.push([starts[i], i + 1 < starts.length ? starts[i + 1] : lastEnd]);
         }
       }
       if (v.cutEnd) {
@@ -4299,7 +4366,7 @@ if (NATIVE_APP) (() => {
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
       rules: store.rules.map(r => ({ chId: r.chId, title: r.title })),
-      watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
+      watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', vodPauseEnd: !!(vod && vod.pauseAtEnd), vodPaused: (() => { const z = vodPaused(); return z ? z.P.name + ' - נשארו פרקים ' + epsLabel(z.P.eps) : ''; })(), hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
     };
   }
   const previewSrc = () => sources.find(x => x.recording() && x.kind === 'hdmi') || sources.find(x => x.recording()) || sources.find(x => x.kind === 'hdmi' && x.hasSignal && x.hasSignal());
@@ -4329,7 +4396,8 @@ if (NATIVE_APP) (() => {
           // what's airing now on the channel Recut last switched to: stop at its end + the margin
           const p = await nowAiring();
           const until = p ? p.end + cfg.padA * 60e3 : 0;
-          const nm = SR && SR.id && SR.title ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
+          const busy = window.__recutSeriesBusy && window.__recutSeriesBusy();
+          const nm = SR && SR.id && SR.title && !busy ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
           await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
           res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
         } else if (c === 'cancel') {
@@ -4555,6 +4623,8 @@ if (NATIVE_APP) (() => {
   const VIDEO = /\.(mp4|mkv|webm|mov|m4v|ts)$/i;
   const RTC = new Map();
   const EXTRA_CMD = {
+    async vodPause(a) { return window.__recutVod ? window.__recutVod.pause(a && a.when === 'end' ? 'end' : 'now') : { ok: false, err: 'לא זמין' }; },
+    async vodResume() { return window.__recutVod ? window.__recutVod.resume() : { ok: false, err: 'לא זמין' }; },
     // smooth live picture on the phone: a direct WebRTC link on the home network (no server in between)
     async rtc(a) {
       const src = previewSrc(); const v = src && src.card.querySelector('video');

@@ -114,6 +114,13 @@ app.whenReady().then(() => setTimeout(async () => {
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-lib.png'), (await w2.webContents.capturePage()).toPNG());
+  // a paused VOD series shows on the phone's home tab with "המשך סדרה"
+  await js(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'סדרת בדיקה', S: 1, eps: [3, 4], L: 2700, ai: false }, at: Date.now() }))`);
+  out.vodPauseNoRun = (await req('POST', '/api/cmd', token, { cmd: 'vodPause', args: { when: 'now' } })).body;
+  await wait(3500);
+  await w2.webContents.executeJavaScript(`document.getElementById('nHome').click()`); await wait(800);
+  out.phonePaused = await w2.webContents.executeJavaScript(`/סדרה מושהית/.test(document.getElementById('recBox').textContent) && /3-4/.test(document.getElementById('recBox').textContent)`);
+  await js(`localStorage.removeItem('recutVodPaused')`);
   await w2.webContents.executeJavaScript(`document.getElementById('nRemote').click()`); await wait(2500);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-pad.png'), (await w2.webContents.capturePage()).toPNG());
   // the live picture on the remote tab: either frames arrive or it says why not, and full screen toggles
@@ -128,7 +135,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.oneDate && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
