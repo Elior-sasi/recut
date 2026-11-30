@@ -133,7 +133,7 @@ function setupIpc() {
     });
   }));
 
-  ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('app:version', () => { try { return require('./package.json').version; } catch { return app.getVersion(); } });
   ipcMain.handle('app:openExternal', (_e, url) => {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
   });
