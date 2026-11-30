@@ -3159,9 +3159,48 @@ if (NATIVE_APP) (() => {
       }
     });
   }
+  // a VOD series and a scheduled broadcast on the same (only) card: pause the series for the broadcast,
+  // then go back to it once the in-between recording is over
+  function seriesAroundBroadcasts(now) {
+    if (vod && !vod.pause && vod.ctl) {
+      const otherFree = cardCfgs().some(c => c.devLabel !== vod.ctl.deviceLabel && !sources.some(x => x.deviceLabel === c.devLabel && x.recording()));
+      const next = !otherFree && store.items.filter(i => i.status === 'pending' && i.type !== 'catchup' && i.type !== 'vod')
+        .map(i => i.start - cfg.padB * 60e3).filter(t => t > now - 60e3).sort((a, b) => a - b)[0];
+      if (next) {
+        const lastEnd = vod.t0 + (vod.live.length ? vod.live[vod.live.length - 1] * 1000 : 0);
+        const epEnd = lastEnd + vod.L * 1000;          // when the current episode should be over
+        const by = next - 120e3;                       // the card must be free 2 minutes before (the channel switch)
+        if (!vod.pauseAtEnd && epEnd + 60e3 < by && next - now < vod.L * 1000 * 1.2) {
+          vod.pauseAtEnd = true; vod.autoPause = true;
+          vStat('⏸ יש שידור מתוזמן ב-' + hhmm(next + cfg.padB * 60e3) + ' - אשהה את הסדרה בסוף הפרק ואחזור אליה אחריו');
+        } else if (now >= by - 30e3) {
+          vod.autoPause = true; vodPause('now');
+          notify('Recut - הסדרה הושהתה', 'מפנה את כרטיס הלכידה לשידור המתוזמן. אחזור לסדרה כשהוא ייגמר.');
+        }
+      }
+    }
+    const z = vodPaused();
+    if (!z || vod || catchRun) return;
+    const recNow = sources.some(x => x.recording && x.recording());
+    if (recNow) { if (!z.sawRec) { z.sawRec = true; localStorage.setItem('recutVodPaused', JSON.stringify(z)); } z.idleFrom = 0; return; }
+    if (!z.sawRec) return; // paused by hand with nothing recorded since: wait for "המשך סדרה"
+    if (!z.idleFrom) { z.idleFrom = now; localStorage.setItem('recutVodPaused', JSON.stringify(z)); return; }
+    if (now - z.idleFrom < 60e3) return;
+    const soon = store.items.some(i => i.status === 'pending' && i.type !== 'catchup' && i.start - cfg.padB * 60e3 - now < 30 * 60e3);
+    if (soon) return;
+    if (ready.ai && ready.tv) {
+      z.P.ai = true; z.P.remote = true; localStorage.setItem('recutVodPaused', JSON.stringify(z));
+      notify('Recut - חוזר לסדרה', z.P.name + ': ממשיך מפרק ' + z.P.eps[0]);
+      vodResume();
+    } else if (!z.told) {
+      z.told = true; localStorage.setItem('recutVodPaused', JSON.stringify(z));
+      notify('Recut - אפשר לחזור לסדרה', 'פתח בסטרימר את פרק ' + z.P.eps[0] + ' של ' + z.P.name + ', עצור אותו בהתחלה ולחץ "המשך סדרה".');
+    }
+  }
   function tick() {
     const now = Date.now();
     if (now - ready.at > 60e3) checkReady();
+    try { seriesAroundBroadcasts(now); } catch (e) { console.warn('series/broadcast', e); }
     let changed = false;
     for (const it of store.items) {
       if (it.status !== 'pending') continue;
@@ -3182,6 +3221,7 @@ if (NATIVE_APP) (() => {
     if (changed) save();
   }
   setInterval(tick, 5000);
+  if (window.__recutTest) Object.assign(window.__recutTest, { seriesTick: n => seriesAroundBroadcasts(n || Date.now()), setVod: v => { vod = v; }, schedItems: () => store.items });
 
   /* ---------- series: every new airing of a programme on that channel ---------- */
   async function refreshSeries() {
@@ -3767,7 +3807,7 @@ if (NATIVE_APP) (() => {
       const rest = run.slice(Nlim).concat(...v.runs.slice(v.P.runIx + 1));
       if (rest.length) {
         const P2 = Object.assign({}, v.P, { eps: rest, runIx: 0 });
-        localStorage.setItem('recutVodPaused', JSON.stringify({ P: P2, at: Date.now() }));
+        localStorage.setItem('recutVodPaused', JSON.stringify({ P: P2, at: Date.now(), auto: !!v.autoPause }));
       }
       if (v.item) { v.item.status = 'done'; v.item.note = 'הושהתה'; save(); }
       showPaused();

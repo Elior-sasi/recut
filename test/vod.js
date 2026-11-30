@@ -45,6 +45,29 @@ app.whenReady().then(() => setTimeout(async () => {
     pauseRes.none = document.querySelectorAll('.qitem').length - n1;
     pauseRes.rest0 = JSON.parse(localStorage.getItem('recutVodPaused')).P.eps;
     localStorage.removeItem('recutVodPaused');
+    // a scheduled broadcast while a series records on the only card
+    const now0 = Date.now(), items = T.schedItems(), stopped = [];
+    const cards = (() => { try { const l = JSON.parse(localStorage.getItem('recutHdmiList') || '[]'); if (l.length) return l; const p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); return p ? [p] : []; } catch (_) { return []; } })();
+    const myCard = cards.length ? cards[0].devLabel : 'X';
+    const oldList = localStorage.getItem('recutHdmiList'); localStorage.setItem('recutHdmiList', JSON.stringify([{ devLabel: myCard }])); // one card only
+    const fakeVod = t0 => ({ name:'ס', S:1, E0:1, N:5, L:2700, live:[], t0, ctl:{ deviceLabel: myCard, stop(){ stopped.push(1); }, recording(){ return true; } }, runs:[[1,2,3,4,5]], P:{ name:'ס', S:1, eps:[1,2,3,4,5], runIx:0 } });
+    const bc = { id:'tbc', title:'שידור', status:'pending', start: now0 + 40*60e3, end: now0 + 70*60e3, chId:'x' };
+    items.push(bc);
+    let fv = fakeVod(now0 - 40*60e3); T.setVod(fv); T.seriesTick(now0);
+    const auto = { endPause: !!fv.pauseAtEnd && !stopped.length };
+    bc.start = now0 + 2*60e3; fv = fakeVod(now0 - 10*60e3); T.setVod(fv); T.seriesTick(now0);
+    auto.nowPause = !!fv.pause && stopped.length === 1;
+    T.setVod(null); items.splice(items.indexOf(bc), 1);
+    if (oldList == null) localStorage.removeItem('recutHdmiList'); else localStorage.setItem('recutHdmiList', oldList);
+    // after the in-between recording: back to the series (or a note when AI navigation isn't ready)
+    localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700, ai:false }, at: now0, sawRec:true, idleFrom: now0 - 120e3 }));
+    T.seriesTick(now0);
+    const z2 = JSON.parse(localStorage.getItem('recutVodPaused') || 'null');
+    auto.resumeOrTell = !z2 || !!z2.told;
+    localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700 }, at: now0 }));
+    T.seriesTick(now0); auto.manualStays = !!JSON.parse(localStorage.getItem('recutVodPaused')) && !JSON.parse(localStorage.getItem('recutVodPaused')).told;
+    pauseRes.auto = auto;
+    localStorage.removeItem('recutVodPaused');
     await new Promise(r=>setTimeout(r,1700)); pauseRes.barGone = document.getElementById('serVod').hidden;
     return {pauseRes, q, stat: document.getElementById('vStat').textContent, fb: window.__fb, eps, runs, label: T.epsLabel(eps), nextShown: !document.getElementById('vNext').hidden};
   })()`, true);
@@ -58,7 +81,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
+    && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
