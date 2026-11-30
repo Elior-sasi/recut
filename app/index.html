@@ -3140,6 +3140,7 @@ if (NATIVE_APP) (() => {
     const host = tvHostFor(assignCard(it));
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host });
     if (r.ok) noteTune(num, it.chId);
+    if (r.ok && r.appOpen === false) { it.note = 'אפליקציית הטלוויזיה לא נפתחה בסטרימר - בדוק מה מוקלט'; save(); notify('Recut - בדוק את הסטרימר', it.title + ': אפליקציית הטלוויזיה לא נפתחה, ייתכן שמוקלט מסך אחר. פתח אותה בשלט על ערוץ ' + num + '.'); }
     if (!r.ok) { it.note = 'החלפת הערוץ נכשלה: ' + r.err; notify('Recut - החלפת ערוץ נכשלה', it.title + ': ' + r.err); save(); }
   }
   const waitSignal = (ctl, ms) => new Promise(res => {

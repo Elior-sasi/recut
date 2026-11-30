@@ -345,7 +345,7 @@ function withRemote(fn, timeoutMs = 20000, host) {
     const finish = v => { if (!done) { done = true; quiet(r); resolve(v); } };
     r.on('unpaired', () => finish({ ok: false, err: 'הסטרימר ביטל את החיבור - צריך לחבר מחדש' }));
     r.on('ready', async () => {
-      try { await fn(r); finish({ ok: true }); } catch (e) { finish({ ok: false, err: String(e && e.message || e) }); }
+      try { const extra = await fn(r); finish(Object.assign({ ok: true }, extra && typeof extra === 'object' ? extra : {})); } catch (e) { finish({ ok: false, err: String(e && e.message || e) }); }
     });
     r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) })); noErr(r);
     setTimeout(() => finish({ ok: false, err: 'הסטרימר לא ענה' }), timeoutMs);
@@ -356,6 +356,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
   return withRemote(async r => {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
+    const res = {};
     // some boxes (the HOT streamer among them) ignore WAKEUP in standby: if it says it's off, press POWER
     for (let i = 0; i < 15 && r._powered === undefined; i++) await sleep(100);
     if (r._powered === false) { r.sendKey(K.KEYCODE_POWER, D.SHORT); await sleep(4000); }
@@ -366,7 +367,15 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
       if (!(pkg && r._app === pkg)) {
         // another app in front (e.g. NEXT TV's sign-in) can swallow the launch, and then the digits land in its fields: go home first
         if (r._app && r._app !== pkg) { r.sendKey(K.KEYCODE_HOME, D.SHORT); await sleep(1500); }
-        r.sendAppLink(pkg ? 'market://launch?id=' + pkg : appLink); await sleep(waitApp); // a bare package name opens that app
+        r.sendAppLink(pkg ? 'market://launch?id=' + pkg : appLink); // a bare package name opens that app
+        if (pkg) {
+          // some boxes ignore the market:// launch (e.g. when the app already runs in the background): try a plain launcher intent
+          for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200);
+          if (r._app !== pkg) { r.sendAppLink('intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;package=' + pkg + ';end'); for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200); }
+          if (r._app !== pkg) { r.sendAppLink('https://play.google.com/store/apps/details?id=' + pkg + '&launch=true'); for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200); }
+          res.appOpen = r._app === pkg; res.app = r._app || '';
+        }
+        await sleep(waitApp);
       }
     }
     for (const ch of String(number || '').replace(/\D/g, '')) {
@@ -374,7 +383,8 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
       await sleep(350);
     }
     if (number) { await sleep(400); r.sendKey(K.KEYCODE_DPAD_CENTER, D.SHORT); await sleep(800); }
-  }, 30000 + (appLink ? waitApp : 0), host);
+    return res;
+  }, 45000 + (appLink ? waitApp : 0), host);
 }
 
 // one remote key (OK on a "next episode" screen, PLAY at the start of a series)
