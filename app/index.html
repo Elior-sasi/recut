@@ -571,6 +571,15 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
     <button class="btn primary" id="spOk" disabled>הקלט את זה</button>
   </div>
 </dialog>
+<dialog id="ovDlg" aria-labelledby="ovTitle" aria-describedby="ovText">
+  <h3 id="ovTitle">כבר יש קובץ בשם הזה</h3>
+  <p id="ovText" style="margin:0 0 14px;line-height:1.6"></p>
+  <div class="row" style="gap:8px;justify-content:flex-start;flex-wrap:wrap">
+    <button class="btn" id="ovReplace">החלף את הקובץ הקיים</button>
+    <button class="btn primary" id="ovKeep">שמור בשם אחר</button>
+    <button class="btn" id="ovCancel">ביטול</button>
+  </div>
+</dialog>
 <dialog id="devDlg">
   <h3>📡 בחירת מקור לכידה</h3>
   <label>מכשיר (כרטיס הלכידה מופיע כאן)
@@ -835,9 +844,29 @@ async function freeName(name) {
   }
   return `${stem} (${Date.now()})${ext}`;
 }
-async function saveOut(blob, name, dirOk) {
+// a manual save asks what to do with a taken name; automatic saves (schedule, phone, queue) just add " (2)"
+function askOverwrite(name, alt) {
+  const d = document.getElementById('ovDlg');
+  document.getElementById('ovText').textContent = `בתיקייה כבר יש "${name}". להחליף אותו, או לשמור את החדש בשם "${alt}"?`;
+  return new Promise(res => {
+    const done = v => { d.close(); res(v); };
+    document.getElementById('ovReplace').onclick = () => done('replace');
+    document.getElementById('ovKeep').onclick = () => done('keep');
+    document.getElementById('ovCancel').onclick = () => done('cancel');
+    d.oncancel = e => { e.preventDefault(); done('cancel'); };
+    d.showModal(); document.getElementById('ovKeep').focus();
+  });
+}
+let lastSavedName = '';
+async function saveOut(blob, name, dirOk, ask) {
   if (outDir && dirOk) {
-    name = await freeName(name);
+    const alt = await freeName(name);
+    if (alt !== name && ask) {
+      const v = await askOverwrite(name, alt);
+      if (v === 'cancel') return 'cancel';
+      if (v === 'keep') name = alt;
+    } else name = alt;
+    lastSavedName = name;
     const fh = await outDir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
     await w.write(blob); await w.close();
@@ -1037,7 +1066,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -2438,8 +2467,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     try {
       const dirOk = await ensureDirPerm();
       const name = clipName(inExt);
-      const how = await saveOut(blob, name, dirOk);
-      if (how === 'folder') status(`✅ נשמר בתיקייה "${outDir.name}": ${name}` + driveNote(), 'ok');
+      const how = await saveOut(blob, name, dirOk, true);
+      if (how === 'folder') status(`✅ נשמר בתיקייה "${outDir.name}": ${lastSavedName}` + driveNote(), 'ok');
+      else if (how === 'cancel' && outDir && dirOk) status('השמירה בוטלה', '');
       else if (how === 'dialog') status(`✅ נשמר: ${name}`, 'ok');
     } catch (e) { status('❌ שמירה נכשלה: ' + (e.message || e), 'err'); }
   };
@@ -2502,9 +2532,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       pctEl.textContent = '100%';
       const name = clipName(outBlob.fmt || job.fmt);
       if (outDir && dirOk) {
-        await saveOut(outBlob, name, dirOk);
+        if (await saveOut(outBlob, name, dirOk, true) === 'cancel') { status('השמירה בוטלה - הקובץ הקיים לא השתנה', ''); return; }
         rawUsed(blob);
-        status(`✅ נשמר בתיקייה "${outDir.name}": ${name} (${mb(outBlob.size)})` + driveNote(), 'ok');
+        status(`✅ נשמר בתיקייה "${outDir.name}": ${lastSavedName} (${mb(outBlob.size)})` + driveNote(), 'ok');
         notifyDone('הקידוד והשמירה הסתיימו: ' + name);
         offerRawDelete();
       } else {

@@ -62,6 +62,20 @@ app.whenReady().then(() => setTimeout(async () => {
   const fr = await req('GET', '/api/frame', token);
   out.frame = fr.status === 200 && fr.type === 'image/jpeg' && fr.body.length > 500;
   out.oneDate = await js(`(() => { const u = window.__recutTest.uniqueName; return u('בדיקה') === 'בדיקה'; })()`);
+  // taken names: automatic saves add " (2)"; a manual save asks - replace / keep both / cancel
+  out.overwrite = await js(`(async () => {
+    const T = window.__recutTest, dir = await navigator.storage.getDirectory(), prev = T.setOutDir(dir);
+    for await (const k of dir.keys()) await dir.removeEntry(k);
+    const b = t => new Blob([t]);
+    await T.saveOut(b('a'), 'x.mp4', true); await T.saveOut(b('b'), 'x.mp4', true);
+    const auto = T.lastSaved();
+    const click = id => setTimeout(() => document.getElementById(id).click(), 150);
+    click('ovReplace'); await T.saveOut(b('c'), 'x.mp4', true, true); const rep = T.lastSaved(), repTxt = await (await (await dir.getFileHandle('x.mp4')).getFile()).text();
+    click('ovKeep'); await T.saveOut(b('d'), 'x.mp4', true, true); const keep = T.lastSaved();
+    click('ovCancel'); const can = await T.saveOut(b('e'), 'x.mp4', true, true);
+    T.setOutDir(prev);
+    return [auto, rep, repTxt, keep, can].join('|');
+  })()`);
   out.quickBad = (await req('GET', '/api/quick/stop?t=nope')).status;
   out.quickStop = await (async () => { const r = await req('GET', '/api/quick/stop?t=' + token); return r.status === 200 && /עצר|לעצור/.test(r.body); })();
   await req('GET', '/api/quick/rec?t=' + token); await wait(800);
@@ -114,7 +128,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.oneDate && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.oneDate && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
