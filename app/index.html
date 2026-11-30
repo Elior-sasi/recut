@@ -825,8 +825,19 @@ async function saveBlobDialog(blob, name) {
   return true;
 }
 // returns: 'folder' | 'dialog' | 'cancel'
+// never overwrite: "שם.mp4" → "שם (2).mp4" when the folder already has it
+async function freeName(name) {
+  if (!outDir) return name;
+  const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+  for (let i = 1; i < 500; i++) {
+    const n = i === 1 ? name : `${stem} (${i})${ext}`;
+    try { await outDir.getFileHandle(n); } catch (_) { return n; }
+  }
+  return `${stem} (${Date.now()})${ext}`;
+}
 async function saveOut(blob, name, dirOk) {
   if (outDir && dirOk) {
+    name = await freeName(name);
     const fh = await outDir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
     await w.write(blob); await w.close();
@@ -1542,7 +1553,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
           await s2.chain;
           await s2.w.close();
           sinkSt.textContent = '⏳ מאחד את חלקי ההקלטה לקובץ אחד...';
-          const finalName = s2.base + '.' + s2.ext;
+          const finalName = await freeName(s2.base + '.' + s2.ext);
           const outFh = await outDir.getFileHandle(finalName, { create: true });
           const w2 = await outFh.createWritable();
           for (const p of s2.parts) await w2.write(await p.getFile()); // streamed, one pass
@@ -1662,14 +1673,11 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   });
   return ctl;
 }
-/* a scheduled file name that never overwrites: "שם - 2026-11-29 2130" */
+/* scheduled file names: just the name; freeName() adds " (2)" if it is taken */
 const RAW_BY_BLOB = new WeakMap(); // recording blob → its raw file name in the save folder
 const rawUsed = blob => { try { if (window.__recutUsed) window.__recutUsed(RAW_BY_BLOB.get(blob)); } catch (_) {} };
-function uniqueName(name) {
-  if (/ - \d{4}-\d\d-\d\d \d{4}$/.test(name || '')) return sanitize(name); // already dated - never twice
-  const d = new Date();
-  return sanitize(name + ' - ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes()));
-}
+// no date in file names (Elior's choice); a name already taken in the folder gets " (2)" when it's written - see freeName
+function uniqueName(name) { return sanitize(name); }
 /* warn before the disk fills up - checks now and every minute while recording */
 async function checkDisk(s2, bps, secs, label) {
   let p = '';

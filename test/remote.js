@@ -61,7 +61,7 @@ app.whenReady().then(() => setTimeout(async () => {
   await req('GET', '/api/frame', token); await wait(2500);
   const fr = await req('GET', '/api/frame', token);
   out.frame = fr.status === 200 && fr.type === 'image/jpeg' && fr.body.length > 500;
-  out.oneDate = await js(`(() => { const u = window.__recutTest.uniqueName, a = u('בדיקה'); return u(a) === a && (a.match(/\\d{4}-\\d\\d-\\d\\d/g) || []).length === 1; })()`);
+  out.oneDate = await js(`(() => { const u = window.__recutTest.uniqueName; return u('בדיקה') === 'בדיקה'; })()`);
   out.quickBad = (await req('GET', '/api/quick/stop?t=nope')).status;
   out.quickStop = await (async () => { const r = await req('GET', '/api/quick/stop?t=' + token); return r.status === 200 && /עצר|לעצור/.test(r.body); })();
   await req('GET', '/api/quick/rec?t=' + token); await wait(800);
