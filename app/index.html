@@ -3422,7 +3422,7 @@ if (NATIVE_APP) (() => {
     };
     const st = await R.tv.status();
     if (!(st && st.paired)) return fail('צריך סטרימר מחובר (לשונית "סטרימר")');
-    if (!(await R.ai.status()) && !(it.byName && st.list && st.list.some(t => t.adb))) return fail('צריך ניווט AI - התקן את ה-AI המובנה בלשונית "הגדרות"');
+    if (!(await R.ai.status()) && !(st.list && st.list.some(t => t.adb))) return fail('צריך ניווט AI - התקן את ה-AI המובנה בלשונית "הגדרות"');
     let ctl;
     try { ctl = await freeCard(it.cardLabel || undefined); }
     catch (e) { try { ctl = await freeCard(); } catch (e2) { return fail(e2.message || String(e2)); } }
@@ -3444,15 +3444,19 @@ if (NATIVE_APP) (() => {
       `Pick exactly that airing (that date and time), not another episode, and put the focus on its Play / watch-from-start button.`;
     // ADB connected: STING+'s screens are read as text - search, result and episode without the AI
     let nav = null, uiMin = null;
-    if (it.byName && st.list && st.list.some(t => t.adb)) {
-      const r = await uiFindByName(host, it.title, it.which, m => { it.note = m; save(); });
+    // a guide airing: the episode number when the guide's title has one, else the newest episode for an airing from the last day
+    const guideWhich = !it.byName ? ((/פרק\s*(\d+)/.exec(it.title || '') || [])[1] ? 'פרק ' + /פרק\s*(\d+)/.exec(it.title)[1] : (Date.now() - it.air < 26 * 3600e3 ? 'האחרון' : null)) : null;
+    const adbFind = st.list && st.list.some(t => t.adb) && (it.byName || guideWhich);
+    if (adbFind) {
+      const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
+      const r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); });
       if (r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא: ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
       else { it.note = r.err + ' - עובר לניווט AI'; save(); }
     }
     if (!nav) nav = await aiNavigate(ctl, host, goal, it);
     if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
     if (!nav.ok) return fail('ניווט AI נעצר: ' + nav.err);
-    if (uiMin) { it.airEnd = it.air + uiMin * 60e3; } // the app says how long the episode is
+    if (uiMin && it.byName) { it.airEnd = it.air + uiMin * 60e3; } // the app says how long the episode is
     const dur = (it.airEnd - it.air) / 1000;
     // the replay's real end decides; these are only the safety limits. TMDB's runtime (if the series card knows
     // this show) is a floor, so a black ad break in the middle is never taken for the end
