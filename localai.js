@@ -102,9 +102,12 @@ function create(baseDir, log = () => {}) {
     return meta();
   }
 
+  // an engine left running by an older Recut (an update replaces the app but may leave its child behind)
+  function killStray() { if (process.platform === 'win32') { try { require('child_process').spawnSync('taskkill', ['/F', '/IM', 'llama-server.exe'], { windowsHide: true }); } catch (_) {} } }
   function stop() { clearTimeout(idle); if (server) { try { server.kill(); } catch (_) {} } server = null; ready = null; }
   function start() {
     if (ready) return ready;
+    if (!server) killStray();
     const m = meta();
     ready = new Promise((resolve, reject) => {
       server = spawn(exe(), ['-m', path.join(modelDir, m.model), '--mmproj', path.join(modelDir, m.mmproj),
@@ -126,17 +129,25 @@ function create(baseDir, log = () => {}) {
   }
 
   // one vision question → the model's text answer
-  async function ask(imageDataUrl, prompt) {
+  async function ask(imageDataUrl, prompt, retry = 0) {
     if (!installed()) throw new Error('המנוע המובנה עוד לא הותקן');
     await start();
     clearTimeout(idle);
-    const r = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, {
+    let r;
+    try {
+      r = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, {
+      signal: AbortSignal.timeout(90000), // a stuck engine (e.g. one left over from before an update) must not hang the run
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         temperature: 0.1, max_tokens: 200, repeat_penalty: 1.3, frequency_penalty: 0.6, response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: imageDataUrl } }, { type: 'text', text: prompt }] }]
       })
-    });
+      });
+    } catch (e) {
+      stop(); killStray();
+      if (retry < 1) return ask(imageDataUrl, prompt, retry + 1);
+      throw new Error('המנוע המובנה לא ענה תוך 90 שניות');
+    }
     idle = setTimeout(stop, 5 * 60000); // free the GPU memory when not in use
     const j = await r.json();
     if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
