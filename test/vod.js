@@ -37,20 +37,28 @@ app.whenReady().then(() => setTimeout(async () => {
     const pq=[...document.querySelectorAll('.qitem')].slice(n0).map(x=>x.querySelector('.qname').textContent);
     const pz=JSON.parse(localStorage.getItem('recutVodPaused')||'null');
     const pauseRes={saved:pq, rest:pz&&pz.P.eps, row:!document.getElementById('vPausedRow').hidden, txt:document.getElementById('vPausedTxt').textContent, busy:window.__recutSeriesBusy()};
+    await new Promise(r=>setTimeout(r,1700));
+    pauseRes.bar = !document.getElementById('serVod').hidden && !document.getElementById('serVodGo').hidden && document.getElementById('serVodEnd').hidden && /מושהית/.test(document.getElementById('serVodTxt').textContent);
     // paused before any episode finished: nothing saved, everything left
     const n1 = document.querySelectorAll('.qitem').length;
     await window.__recutTest.vodSplit(card,{name:'הסדרה',S:2,E0:4,N:3,L:50,live:[],t0:Date.now(),pause:true,userStop:true,P:{name:'הסדרה',S:2,eps:[4,5,6,9],runIx:0,ai:false},runs:[[4,5,6],[9]]});
     pauseRes.none = document.querySelectorAll('.qitem').length - n1;
     pauseRes.rest0 = JSON.parse(localStorage.getItem('recutVodPaused')).P.eps;
     localStorage.removeItem('recutVodPaused');
+    await new Promise(r=>setTimeout(r,1700)); pauseRes.barGone = document.getElementById('serVod').hidden;
     return {pauseRes, q, stat: document.getElementById('vStat').textContent, fb: window.__fb, eps, runs, label: T.epsLabel(eps), nextShown: !document.getElementById('vNext').hidden};
   })()`, true);
+  if (process.env.SHOT) {
+    await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
+    await wait(1800); fs.writeFileSync(require('path').join(__dirname, 'vod-bar.png'), (await win.webContents.capturePage({ x: 0, y: 0, width: 1400, height: 170 })).toPNG());
+    await win.webContents.executeJavaScript(`localStorage.removeItem('recutVodPaused')`);
+  }
   console.log('VOD', JSON.stringify(res));
   console.log('ERRS', JSON.stringify(errs));
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
+    && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

@@ -253,6 +253,8 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
 [role=tab]:focus-visible{outline:2px solid #ededed!important;box-shadow:none!important}
 .ico{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#serVod[hidden]{display:none!important}
+#serVodTxt .rec{color:#ff453a}
 </style>
 </head>
 <body>
@@ -272,6 +274,12 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <span><b id="serTitle">בחר סדרה</b><small id="serSub">שם לפרקים שנשמרים</small></span>
     </button>
     <button class="btn small" id="serNext" aria-label="פרק הבא">‹</button>
+  </div>
+  <div id="serVod" role="group" aria-label="הקלטת סדרה מ-VOD" hidden style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <span id="serVodTxt" role="status" aria-live="polite" class="btn small" style="cursor:default;pointer-events:none"></span>
+    <button class="btn small" id="serVodEnd">השהה בסוף הפרק</button>
+    <button class="btn small" id="serVodNow">השהה עכשיו</button>
+    <button class="btn small primary" id="serVodGo">המשך סדרה</button>
   </div>
   <span id="dirHint">התיקייה נשמרת עד שתחליף אותה. העלאה ל-Drive: לוח שידורים, הגדרות.</span>
 </div>
@@ -3639,6 +3647,25 @@ if (NATIVE_APP) (() => {
     return { ok: true, msg: 'ממשיך את "' + P.name + '" מפרק ' + P.eps[0] };
   }
   window.__recutVod = { pause: vodPause, resume: vodResume };
+  // the same controls in the top bar, next to the series card: only while a series runs or is paused
+  function serVodBar() {
+    const z = vodPaused(), box = $('serVod');
+    box.hidden = !vod && !z;
+    if (vod) {
+      const i = Math.min(vod.live.length, vod.N - 1);
+      $('serVodTxt').innerHTML = '<span class="rec" aria-hidden="true">●</span> ';
+      $('serVodTxt').appendChild(document.createTextNode('מקליט סדרה · ' + fmtEp(vod.S, vod.E0 + i) + (vod.N > 1 ? ' (' + (i + 1) + ' מתוך ' + vod.N + ')' : '')));
+      $('serVodEnd').hidden = false; $('serVodNow').hidden = false; $('serVodGo').hidden = true;
+      $('serVodEnd').disabled = !!vod.pauseAtEnd; $('serVodEnd').textContent = vod.pauseAtEnd ? 'יושהה בסוף הפרק' : 'השהה בסוף הפרק';
+    } else if (z) {
+      $('serVodTxt').textContent = '"' + z.P.name + '" מושהית · נשארו פרקים ' + epsLabel(z.P.eps);
+      $('serVodEnd').hidden = true; $('serVodNow').hidden = true; $('serVodGo').hidden = false;
+    }
+  }
+  $('serVodEnd').onclick = () => { vodPause('end'); serVodBar(); };
+  $('serVodNow').onclick = () => { if (confirm('להשהות עכשיו? הפרק שבאמצע לא יישמר, ויוקלט שוב כשתמשיך.')) { vodPause('now'); serVodBar(); } };
+  $('serVodGo').onclick = () => $('vResume').onclick();
+  setInterval(serVodBar, 1500); serVodBar();
   $('vPauseNow').onclick = () => vodPause('now');
   $('vPauseEnd').onclick = () => vodPause('end');
   $('vResume').onclick = () => {
