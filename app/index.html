@@ -469,6 +469,10 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <button class="btn" id="tvTest">החלף עכשיו</button>
       </div>
       <div class="tvrow">
+        <label>בדיקה: הקלד בשדה החיפוש שפתוח בטלוויזיה <input type="text" id="tvTypeTxt" dir="auto" aria-label="טקסט להקלדה בסטרימר" style="width:200px"></label>
+        <button class="btn" id="tvType">הקלד</button>
+      </div>
+      <div class="tvrow">
         <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
         <span class="tvnote" id="tvAdbStat" role="status" aria-live="polite" style="flex:1"></span>
         <button class="btn" id="tvAdbProbe">🔍 בדיקת ADB</button>
@@ -3428,7 +3432,7 @@ if (NATIVE_APP) (() => {
         `(it may be called "צפייה חוזרת", "קאצ'אפ", "Catch up" or "שודר לאחרונה") or with the app's search. ` +
         (it.which ? `The wanted episode: ${it.which}. ` : 'Pick the most recent episode that already aired. ') +
         `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` +
-        `In STING+ / yes the top menu has a "CatchUp" item and a search (magnifier) icon; the menu runs right-to-left, so from "ראשי" press LEFT to reach the next items. Searching by name is usually fastest: on the search keyboard type the name letter by letter, and as soon as the wanted title shows in the list under the keyboard, move DOWN to it and press OK. Do not press the "חיפוש" button after only one letter.  STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.` +
+        `In STING+ / yes the top menu has a "CatchUp" item and a search (magnifier) icon; the menu runs right-to-left, so from "ראשי" press LEFT to reach the next items. Searching by name is usually fastest: once the search screen is open, give the title in "text" (it is typed at once), then move DOWN to the wanted title in the results and press OK. Only if the box stays empty after that, type with the keyboard letter by letter.  STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.` +
         `Put the focus on its Play / watch-from-start button.`
       : `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
       `The app may call this "צפייה חוזרת", "קאצ'אפ", "Catch up", "שודר לאחרונה", "מהתחלה" or show it when moving back in the TV guide. ` +
@@ -3511,7 +3515,7 @@ if (NATIVE_APP) (() => {
     const video = ctl.card.querySelector('video');
     const hist = [];
     let lastShot = '', stops = 0, wrongApp = false;
-    let empty = 0;
+    let empty = 0, typed = 0;
     for (let step = 1; step <= 30; step++) {
       if (it && it.abort) return { ok: false, err: 'בוטל' };
       vStat('🤖 ניווט AI: צעד ' + step + ' - מסתכל על המסך…');
@@ -3528,6 +3532,17 @@ if (NATIVE_APP) (() => {
       if (r.stop && /התחבר|סיסמ|קוד|PIN|login|password|תשלום|רכיש/i.test(r.say || '') ) return { ok: false, err: r.say || 'המסך דורש פעולה ידנית' };
       if (r.stop) { r.keys = ['back']; r.say = (r.say ? r.say + ' - ' : '') + 'חוזר אחורה ומנסה שוב'; if (++stops > 3) return { ok: false, err: r.say }; }
       if (r.done) return { ok: true, say: r.say };
+      // typing a search in one go (Hebrew too) instead of walking the on-screen keyboard
+      if (r.text && R.tv.text && typed < 3) {
+        typed++;
+        vStat('🤖 צעד ' + step + ': מקליד "' + r.text + '"');
+        if (it) { it.note = 'ניווט AI: צעד ' + step + ' - מקליד "' + r.text + '"'; save(); }
+        await R.tv.text(r.text, host);
+        hist.push('text:' + r.text);
+        if (typed >= 2) goal = goal + ' NOTE: typing with "text" may not reach this box - if the box is still empty, type with the on-screen keyboard keys instead.';
+        await new Promise(x => setTimeout(x, 2500));
+        if (!r.keys.length) continue;
+      }
       if (!r.keys.length) {
         if (++empty >= 3) return { ok: false, err: 'ה-AI לא החליט על לחיצות (ענה: ' + (r.raw || 'כלום') + ')' };
         vStat('🤖 צעד ' + step + ': ה-AI לא בחר מקש' + (r.say ? ' - ' + r.say : '') + ', מנסה שוב');
@@ -3703,7 +3718,7 @@ if (NATIVE_APP) (() => {
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
       const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button. ` +
         (appLink ? `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` : '') +
-        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: type the name letter by letter and as soon as it shows in the list under the keyboard, move DOWN to it and press OK. STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.`);
+        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: once the search screen is open, give the name in "text" (it is typed at once), then move DOWN to it in the results and press OK. Only if the box stays empty after that, type with the keyboard letter by letter. STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.`);
       $('vStart').disabled = false;
       if (!nav.ok) {
         fail('ניווט AI נעצר: ' + nav.err + (item ? '' : '. פתח ידנית את פרק ' + E0 + ', עצור אותו בהתחלה ולחץ "המשך לקטע הבא".'));
@@ -4456,6 +4471,12 @@ if (NATIVE_APP) (() => {
     $('tvAdb').disabled = false;
     $('tvAdbStat').textContent = r.ok ? '✅ ADB מחובר. מעכשיו האפליקציה תיפתח דרך ADB.' : '⚠️ ' + r.err;
     adbShow();
+  };
+  $('tvType').onclick = async () => {
+    const t = $('tvTypeTxt').value.trim();
+    if (!t) { $('tvStat').textContent = '⚠️ כתוב טקסט להקלדה'; return; }
+    const r = await R.tv.text(t);
+    $('tvStat').textContent = r.ok ? '✅ נשלח' + (r.field ? '' : ' (הסטרימר לא דיווח על שדה פתוח - ודא שמקלדת החיפוש פתוחה)') + '. בדוק בתמונה שהטקסט הופיע.' : '⚠️ ' + r.err;
   };
   $('tvAdbProbe').onclick = async () => {
     if (!R.tv.adbProbe) return;

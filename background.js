@@ -92,6 +92,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
   ipcMain.handle('tv:keys', (_e, keys, host) => tvKeys(keys, host));
+  ipcMain.handle('tv:text', (_e, text, host) => tvText(text, host));
   // series / season / episode names: TMDB through Unwatch's server (the key stays there, not in this public app)
   const META = 'https://unwatch-one.vercel.app/api/';
   const metaCache = new Map();
@@ -463,12 +464,54 @@ function liveRemote(host) {
 }
 function dropLive() { if (!liveR) return; clearTimeout(liveR.idle); try { quiet(liveR.r); } catch (_) {} liveR = null; }
 async function tvKeysLive(names, host) {
+  hookIme();
   try {
     const r = await liveRemote(host);
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
     for (const name of (names || []).slice(0, 8)) { const k = K[KEYS[String(name).toLowerCase()] || '']; if (k != null) { r.sendKey(k, D.SHORT); await sleep(120); } }
     return { ok: true };
   } catch (e) { dropLive(); return tvKeys(names, host); } // fall back to a fresh connection
+}
+// typing text into the focused search box, the way Google's TV remote app does it (IME batch edit) - Hebrew too.
+// The library's proto lacks the text fields, so the message is encoded here; the counters come from the box's own IME messages.
+let imeState = { ime: 0, field: 0, at: 0 }, imeHooked = false, imeType = null;
+function hookIme() {
+  if (imeHooked) return;
+  imeHooked = true;
+  try {
+    const { remoteMessageManager: M } = require('androidtv-remote/dist/remote/RemoteMessageManager.js');
+    const orig = M.parse.bind(M);
+    M.parse = buf => {
+      const m = orig(buf);
+      try {
+        const b = m && m.remoteImeBatchEdit;
+        if (b) imeState = { ime: b.imeCounter | 0, field: b.fieldCounter | 0, at: Date.now() };
+        const sh = m && m.remoteImeShowRequest;
+        if (sh && sh.remoteTextFieldStatus) imeState = Object.assign({}, imeState, { field: sh.remoteTextFieldStatus.counterField | 0, at: Date.now() });
+      } catch (_) {}
+      return m;
+    };
+  } catch (e) { console.warn('ime hook', e); }
+}
+function imeMsg() {
+  if (imeType) return imeType;
+  const pb = require('protobufjs');
+  const root = pb.parse('syntax = "proto3"; package rx; message O { int32 start = 1; int32 end = 2; string value = 3; } message E { int32 insert = 1; O text_field_status = 2; } message B { int32 ime_counter = 1; int32 field_counter = 2; repeated E edit_info = 3; } message M { B remote_ime_batch_edit = 21; }').root;
+  return (imeType = root.lookupType('rx.M'));
+}
+async function tvText(text, host) {
+  text = String(text || '').slice(0, 120);
+  if (!text) return { ok: false, err: 'אין טקסט' };
+  hookIme();
+  try {
+    const r = await liveRemote(host);
+    for (let i = 0; i < 15 && Date.now() - imeState.at > 20000; i++) await sleep(200); // the box announces the focused field
+    const T = imeMsg();
+    const len = [...text].length;
+    const msg = T.create({ remoteImeBatchEdit: { imeCounter: imeState.ime, fieldCounter: imeState.field, editInfo: [{ insert: 1, textFieldStatus: { start: len - 1, end: len - 1, value: text } }] } });
+    r.remoteManager.client.write(T.encodeDelimited(msg).finish());
+    return { ok: true, field: Date.now() - imeState.at < 20000 };
+  } catch (e) { dropLive(); return { ok: false, err: String(e && e.message || e) }; }
 }
 function tvKey(name, host) { return tvKeys([name], host); }
 function tvKeys(names, host) {
@@ -527,12 +570,13 @@ const AI_RULES = `You control an Android TV streamer with a remote. You see one 
 Goal: GOAL
 Reply with JSON only, for example: {"keys":["left","left","ok"],"done":false,"say":"נכנס ל-CatchUp"}.
 Allowed keys: up, down, left, right, ok, back, home. At most 4 keys per reply.
+Typing: when a search box or an on-screen keyboard is open and the goal says what to search for, do not press letters one by one - put the words in "text" (for example {"keys":[],"text":"הדרך של נועה","say":"מקליד בחיפוש"}); they are typed into the box at once. After that, move to the results with the arrows.
 Set "done": true only when the focus is on the Play/Watch button (or the episode tile) of exactly the requested episode, so that pressing OK starts it. Do not press ok on that final step.
 Only if a login, payment or PIN screen appears: set "stop" to true and leave keys empty.
 A message inside the app like "not found, try again" is NOT a reason to stop: press back and try another way.
 The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).
 If you see the streamer's home screen, first open the TV provider's app (yes / STING+ / NEXT TV / HOT) with the arrows and ok.
-Always press at least one key unless done or stop is true.`;
+Always press at least one key unless done or stop is true, or you give "text".`;
 let aiLast = 0, aiGap = 0, geminiThink = true, aiRl = 0; // a paid key goes step after step; after the first "too many requests" (free tier) space the steps out
 async function aiStep(img, goal, history, retry = 0) {
   const a = aiCfg();
@@ -582,7 +626,7 @@ async function aiStep(img, goal, history, retry = 0) {
     const raw = [].concat(out.keys || out.key || out.actions || out.action || []).flatMap(k => typeof k === 'string' ? k.split(/[\s,]+/) : [k && (k.key || k.name)]);
     const keys = raw.map(k => String(k || '').trim().toLowerCase().replace(/^keycode_/, '').replace(/^dpad_/, '')).map(k => SYN[k] || k).filter(k => /^(up|down|left|right|ok|back|home)$/.test(k)).slice(0, 4);
     const rl = aiRl; aiRl = 0;
-    return { keys, done: !!out.done, stop: !!out.stop, say: String(out.say || out.reason || ''), raw: String(text || '').slice(0, 160), rl };
+    return { keys, text: typeof out.text === 'string' ? out.text.trim().slice(0, 80) : '', done: !!out.done, stop: !!out.stop, say: String(out.say || out.reason || ''), raw: String(text || '').slice(0, 160), rl };
   } catch (e) { return { error: String(e && e.message || e) }; }
 }
 

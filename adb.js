@@ -76,8 +76,9 @@ module.exports.create = ({ dataFile }) => {
     const t = target(host);
     const png = await new Promise(res => execFile(exe(), ['-s', t, 'exec-out', 'screencap', '-p'], { windowsHide: true, timeout: 15000, encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => res(e ? null : out)));
     const ms = (await run(['-s', t, 'shell', 'dumpsys', 'media_session'], 10000)).out;
-    const win = (await run(['-s', t, 'shell', 'dumpsys', 'window', 'windows'], 10000)).out;
-    const focus = (/mCurrentFocus=[^\n]*/.exec(win) || [''])[0] + '\n' + (/mFocusedApp=[^\n]*/.exec(win) || [''])[0];
+    const win = (await run(['-s', t, 'shell', 'dumpsys', 'window'], 10000)).out;
+    const act = (await run(['-s', t, 'shell', 'dumpsys', 'activity', 'activities'], 10000)).out;
+    const focus = [/mCurrentFocus=[^\n]*/, /mFocusedApp=[^\n]*/].map(re => (re.exec(win) || [''])[0]).concat([/(?:topResumedActivity|mResumedActivity|ResumedActivity)[^\n]*/.exec(act) || ['']].map(x => x[0])).filter(Boolean).join('\n');
     // keep the media-session part short: the sessions with their state and metadata
     const msShort = ms.split('\n').filter(l => /package=|state=|metadata|description=|active=|PlaybackState|position|duration|title/i.test(l)).slice(0, 60).join('\n');
     return { ok: true, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus };
