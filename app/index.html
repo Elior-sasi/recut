@@ -3384,7 +3384,7 @@ if (NATIVE_APP) (() => {
       ? `Inside the TV app, find the programme "${it.title}"${it.ch ? ' from the channel "' + it.ch + '"' : ''} in its catch-up / replay section ` +
         `(it may be called "צפייה חוזרת", "קאצ'אפ", "Catch up" or "שודר לאחרונה") or with the app's search. ` +
         (it.which ? `The wanted episode: ${it.which}. ` : 'Pick the most recent episode that already aired. ') +
-        `The TV app is already open - do not go back to the streamer's home screen. ` +
+        `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` +
         `In STING+ / yes the top menu has a "CatchUp" item and a search (magnifier) icon; the menu runs right-to-left, so from "ראשי" press LEFT to reach the next items. Searching by name is usually fastest: on the search keyboard type the name letter by letter, and as soon as the wanted title shows in the list under the keyboard, move DOWN to it and press OK. Do not press the "חיפוש" button after only one letter. ` +
         `Put the focus on its Play / watch-from-start button.`
       : `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
@@ -3465,7 +3465,7 @@ if (NATIVE_APP) (() => {
   async function aiNavigate(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');
     const hist = [];
-    let lastShot = '', stops = 0;
+    let lastShot = '', stops = 0, wrongApp = false;
     let empty = 0;
     for (let step = 1; step <= 30; step++) {
       if (it && it.abort) return { ok: false, err: 'בוטל' };
@@ -3478,6 +3478,8 @@ if (NATIVE_APP) (() => {
       const g = same ? g0 + ' NOTE: the screen did not change after the last keys (' + hist.slice(-4).join(' ') + ') - those keys did nothing here, try a different direction.' : goal;
       const r = await R.ai.step(shot, g, hist.slice(-24));
       if (r.error) return { ok: false, err: r.error };
+      // a sign-in screen right after starting is usually the wrong app (NEXT TV next to STING+ on the home screen): go home once and try again
+      if (r.stop && /התחבר|סיסמ|קוד|PIN|login|password|כניסה/i.test(r.say || '') && !wrongApp && step < 12) { wrongApp = true; r.stop = false; r.keys = ['home']; r.say = 'אפליקציה לא נכונה - חוזר למסך הבית'; }
       if (r.stop && /התחבר|סיסמ|קוד|PIN|login|password|תשלום|רכיש/i.test(r.say || '') ) return { ok: false, err: r.say || 'המסך דורש פעולה ידנית' };
       if (r.stop) { r.keys = ['back']; r.say = (r.say ? r.say + ' - ' : '') + 'חוזר אחורה ומנסה שוב'; if (++stops > 3) return { ok: false, err: r.say }; }
       if (r.done) return { ok: true, say: r.say };
@@ -3655,7 +3657,7 @@ if (NATIVE_APP) (() => {
       const appLink = LS.get('recutTvApp', '');
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
       const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button. ` +
-        (appLink ? `The TV app is already open - stay in it and do not go to the streamer's home screen or another app. ` : '') +
+        (appLink ? `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` : '') +
         `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: type the name letter by letter and as soon as it shows in the list under the keyboard, move DOWN to it and press OK.`);
       $('vStart').disabled = false;
       if (!nav.ok) {
