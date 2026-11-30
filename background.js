@@ -92,6 +92,16 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
   ipcMain.handle('tv:keys', (_e, keys, host) => tvKeys(keys, host));
+  // series / season / episode names: TMDB through Unwatch's server (the key stays there, not in this public app)
+  const META = 'https://unwatch-one.vercel.app/api/';
+  const metaCache = new Map();
+  const meta = async path => {
+    const c = metaCache.get(path); if (c && Date.now() - c.t < 6 * 3600e3) return c.v;
+    const v = await getJson(META + path); metaCache.set(path, { t: Date.now(), v }); return v;
+  };
+  ipcMain.handle('meta:search', async (_e, q) => { try { return { ok: true, list: ((await meta('search?q=' + encodeURIComponent(String(q).slice(0, 100)))).results || []).filter(r => r.media === 'tv') }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
+  ipcMain.handle('meta:title', async (_e, id) => { try { return { ok: true, t: await meta('title?key=tv:' + (+id)) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
+  ipcMain.handle('meta:season', async (_e, id, n) => { try { return { ok: true, eps: (await meta('season?id=' + (+id) + '&n=' + (+n))).episodes || [] }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:currentApp', (_e, host) => tvCurrentApp(host));
   ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; });
   ipcMain.handle('tv:forget', (_e, host) => { writeJson('tv.json', { list: tvList().filter(t => host && t.host !== host) }); return true; });

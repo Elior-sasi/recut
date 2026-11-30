@@ -55,6 +55,11 @@ contextBridge.exposeInMainWorld('recut', {
     uninstallLocal: () => ipcRenderer.invoke('ai:uninstallLocal'),
     onProgress: cb => ipcRenderer.on('ai:progress', (_e, p) => cb(p))
   },
+  meta: {
+    search: q => ipcRenderer.invoke('meta:search', q),
+    title: id => ipcRenderer.invoke('meta:title', id),
+    season: (id, n) => ipcRenderer.invoke('meta:season', id, n)
+  },
   drive: {
     status: () => ipcRenderer.invoke('drive:status'),
     connect: () => ipcRenderer.invoke('drive:connect'),

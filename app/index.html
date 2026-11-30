@@ -1240,10 +1240,19 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     let fCount = 0, fWin = performance.now(), lowStreak = 0, fpsWarned = false;
     const fcb = () => { fCount++; if (video.isConnected !== false) video.requestVideoFrameCallback(fcb); };
     video.requestVideoFrameCallback(fcb);
+    // frames the card really sends (track stats) - the on-screen count drops to ~1 while Recut is hidden or covered,
+    // which is not the card's fault, so it is only a fallback and only while the window is on screen
+    const vtrack = stream.getVideoTracks()[0];
+    let lastTotal = null;
     const fpsInt = setInterval(() => {
       if (!card.isConnected) { clearInterval(fpsInt); return; }
       const now = performance.now();
-      const real = fCount * 1000 / (now - fWin);
+      let real = null;
+      try { const st = vtrack && vtrack.stats; if (st && st.totalFrames != null) { if (lastTotal != null) real = (st.totalFrames - lastTotal) * 1000 / (now - fWin); lastTotal = st.totalFrames; } } catch (_) {}
+      if (real == null) {
+        if (document.hidden || !document.hasFocus()) { fCount = 0; fWin = now; lowStreak = 0; return; }
+        real = fCount * 1000 / (now - fWin);
+      }
       fCount = 0; fWin = now;
       fpsEl.textContent = 'בפועל: ' + real.toFixed(0) + 'fps';
       const bad = real > 0 && real < fps * 0.7;
