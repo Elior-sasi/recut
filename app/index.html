@@ -4060,7 +4060,7 @@ if (NATIVE_APP) (() => {
       const lab = document.createElement('label'); lab.htmlFor = id; lab.className = 'nm'; lab.textContent = ep.name || 'פרק ' + ep.e;
       li.appendChild(cb); li.appendChild(el('span', 'e', 'פ' + ep.e)); li.appendChild(lab);
       const st = el('span', 'st');
-      if (VP.have) { const h = VP.have.find(x => x.ep === ep.e); st.className = 'st ' + (h ? 'ok' : 'no'); st.textContent = h ? 'ב-STING+' + (h.min ? ' · ' + h.min + ' דק\'' : '') : 'לא נמצא ב-STING+'; if (!h) cb.disabled = true; }
+      if (VP.have) { const h = VP.have.find(x => x.ep === ep.e); st.className = 'st ' + (h ? 'ok' : 'no'); st.textContent = h ? 'ב-⁨STING+⁩' + (h.min ? ' · ' + h.min + ' דק\'' : '') : 'לא נמצא ב-⁨STING+⁩'; if (!h) cb.disabled = true; }
       else if (ep.runtime) st.textContent = ep.runtime + ' דק\'';
       li.appendChild(st);
       $('vpEps').appendChild(li);
@@ -4082,9 +4082,9 @@ if (NATIVE_APP) (() => {
     const r = await uiFindByName(undefined, VP.hit.title, movie ? '' : 'עונה ' + VP.S, m => { $('vpCheck').textContent = '📺 ' + m; }, movie ? { movie: true } : { list: true });
     $('vpSting').disabled = false;
     if (!r.ok) { $('vpCheck').textContent = '⚠️ ' + r.err; return; }
-    if (movie) { $('vpCheck').textContent = '✅ נמצא ב-STING+' + (r.min ? ' · ' + r.min + ' דקות' : ''); VP.movieMin = r.min; return; }
+    if (movie) { $('vpCheck').textContent = '✅ נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : ''); VP.movieMin = r.min; return; }
     VP.have = r.list || [];
-    $('vpCheck').textContent = VP.have.length ? '✅ ב-STING+: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-STING+';
+    $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨STING+⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨STING+⁩';
     vpRenderEps();
   };
   function vpFill() { // the picked series → the recording form below
@@ -4116,14 +4116,21 @@ if (NATIVE_APP) (() => {
     if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     if (!P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
     const t = $('vWhen').value ? new Date($('vWhen').value).getTime() : NaN;
-    if (!isFinite(t) || t < Date.now() + 60e3) { vStat('⚠️ בחר מועד עתידי'); $('vWhen').focus(); return; }
+    const r = await schedVod(P, t);
+    if (!r.ok) { vStat('⚠️ ' + r.err); if (/מועד/.test(r.err)) $('vWhen').focus(); return; }
+    vStat('⏰ ' + r.msg + '. אפשר לסגור את החלון - Recut ימשיך ליד השעון.');
+  };
+  async function schedVod(P, t) {
+    if (!isFinite(t) || t < Date.now() + 60e3) return { ok: false, err: 'בחר מועד עתידי' };
     const st0 = await R.tv.status();
-    if (!(st0 && st0.paired) || !(await R.ai.status())) { vStat('⚠️ הקלטה מתוזמנת מ-VOD צריכה סטרימר מחובר וניווט AI (לשוניות "סטרימר" ו"הגדרות")'); return; }
+    const adbOn = !!(st0 && st0.list && st0.list.some(x => x.adb));
+    if (!(st0 && st0.paired) || !(adbOn || (await R.ai.status()))) return { ok: false, err: 'הקלטה מתוזמנת מ-VOD צריכה סטרימר מחובר, וגם ADB או ניווט AI (לשוניות "סטרימר" ו"הגדרות")' };
     P.ai = true; P.remote = true;
     store.items.push({ id: uid(), type: 'vod', title: P.name + ' - עונה ' + P.S + ' פרקים ' + epsLabel(P.eps), ch: 'VOD', chId: 'vod', start: t, end: t + P.eps.length * P.L * 1300 + runsOf(P.eps).length * 120e3, status: 'pending', vod: P, cardLabel: P.card || undefined });
     save();
-    vStat('⏰ תוזמן ל-' + dayLabel(t) + ' ' + hhmm(t) + '. אפשר לסגור את החלון - Recut ימשיך ליד השעון.');
-  };
+    return { ok: true, msg: 'תוזמן ל-' + dayLabel(t) + ' ' + hhmm(t) };
+  }
+  window.__recutSchedVod = (P, t) => schedVod(P, t);
   async function startVod(P, item) {
     if (vod) { if (item) { item.status = 'failed'; item.note = 'כבר רצה הקלטת סדרה'; save(); } return; }
     if (catchRun) { if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין לסיום ההקלטה מקאצ\'אפ'; save(); } else vStat('⚠️ כרגע רצה הקלטה מקאצ\'אפ - נסה כשהיא תסתיים'); return; }
@@ -5354,6 +5361,36 @@ if (NATIVE_APP) (() => {
       if (!window.__recutVodStart) return { ok: false, err: 'לא זמין' };
       window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true });
       return { ok: true, msg: 'מתחיל: ' + name + ' עונה ' + (+a.S || 1) };
+    },
+    // the VOD picker on the phone: TMDB search / title / season, and what STING+ really has (ADB)
+    async vpSearch(a) {
+      const r = R.meta ? await R.meta.search(String(a.q || '').slice(0, 100), true) : null;
+      if (!r || !r.ok) return { ok: false, err: 'החיפוש לא הצליח' };
+      return { ok: true, list: r.list.slice(0, 18).map(h => ({ key: h.key, tmdb: h.tmdb, media: h.media, title: h.title, year: h.year, poster: h.poster })) };
+    },
+    async vpTitle(a) {
+      const r = await R.meta.titleKey(String(a.key || ''));
+      if (!r || !r.ok) return { ok: false, err: 'לא נטען' };
+      return { ok: true, runtime: r.t.runtime || null, seasons: (r.t.seasons || []).map(x => ({ n: x.n, count: x.count })) };
+    },
+    async vpSeason(a) {
+      const r = await R.meta.season(+a.id, +a.n);
+      return r && r.ok ? { ok: true, eps: r.eps.map(e => ({ e: e.e, name: e.name, runtime: e.runtime })) } : { ok: false, err: 'לא נטען' };
+    },
+    async vpCheck(a) {
+      if (!window.__recutUi) return { ok: false, err: 'לא זמין' };
+      const st = await R.tv.status();
+      if (!(st && st.list && st.list.some(t => t.adb))) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
+      const appLink = LS.get('recutTvApp', '');
+      if (appLink) { await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); }
+      const r = await window.__recutUi.find(undefined, String(a.title || ''), a.movie ? '' : 'עונה ' + (+a.S || 1), () => {}, a.movie ? { movie: true } : { list: true });
+      return r.ok ? { ok: true, list: r.list || null, min: r.min || null } : { ok: false, err: r.err };
+    },
+    async vodSched(a) {
+      const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '')) : [];
+      if (name.length < 2 || !eps.length) return { ok: false, err: 'חסרים שם ופרקים' };
+      if (!window.__recutSchedVod) return { ok: false, err: 'לא זמין' };
+      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true }, +a.when);
     },
     // type into STING+'s search keyboard (open on the TV) from the phone
     async uiType(a) {
