@@ -516,6 +516,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
         <span class="tvnote" id="tvAdbStat" role="status" aria-live="polite" style="flex:1"></span>
         <button class="btn" id="tvAdbProbe">🔍 בדיקת ADB</button>
+        <button class="btn" id="tvPullApk">💾 שמור את ה-APK של STING+ להורדות</button>
       </div>
       <div id="tvAdbOut" hidden style="margin-top:8px">
         <img id="tvAdbImg" alt="צילום מסך של הסטרימר דרך ADB" style="max-width:100%;max-height:260px;border:1px solid var(--line,#444);display:block">
@@ -594,6 +595,8 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
           </ol>
         </div>
         <div class="tvnote" dir="ltr" id="rmUrl" style="word-break:break-all"></div>
+        <div class="tvrow"><button class="btn" id="rmPin">קוד חיבור לאפליקציה במסך הבית</button><span class="tvnote" id="rmPinTxt" role="status" aria-live="polite" style="font-size:20px;letter-spacing:3px"></span></div>
+        <p class="tvnote">אם האפליקציה במסך הבית של הנייד מבקשת לסרוק: לחץ כאן, ובאפליקציה הקלד את 6 הספרות (תקף 10 דקות).</p>
         <button class="btn" id="rmNew">צור קוד חדש (מנתק טלפונים שכבר מחוברים)</button>
       </div>
       <div class="tvnote" id="rmStat" role="status" aria-live="polite"></div>
@@ -4980,6 +4983,12 @@ if (NATIVE_APP) (() => {
     $('tvFind').disabled = false;
     $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + r.min + ' דקות)' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
   };
+  $('tvPullApk').onclick = async () => {
+    if (!R.tv.pullApk) return;
+    $('tvAdbStat').textContent = '⏳ מעתיק את האפליקציה מהסטרימר…';
+    const r = await R.tv.pullApk(LS.get('recutTvApp', '') || 'il.co.stingtv.atv');
+    $('tvAdbStat').textContent = r.ok ? '✅ נשמר בתיקיית ההורדות' + (r.version ? ' (גרסה ' + r.version + ')' : '') + ': ' + r.files.map(f => f.split(/[\\/]/).pop()).join(', ') : '⚠️ ' + r.err;
+  };
   $('tvAdbProbe').onclick = async () => {
     if (!R.tv.adbProbe) return;
     $('tvAdbStat').textContent = '⏳ בודק דרך ADB...';
@@ -5063,6 +5072,7 @@ if (NATIVE_APP) (() => {
     $('rmUrl').textContent = cfg.remote && inf.on ? inf.url : '';
     $('rmStat').textContent = !cfg.remote ? '' : inf.err ? '⚠️ ' + inf.err : !inf.ips.length ? '⚠️ המחשב לא מחובר לרשת ביתית - השלט יעבוד כשיתחבר.' : '';
   }
+  $('rmPin').onclick = async () => { if (!R.remote || !R.remote.pin) return; const c = await R.remote.pin(); $('rmPinTxt').textContent = c.slice(0, 3) + ' ' + c.slice(3); };
   $('rmNew').onclick = async () => { if (!confirm('ליצור קוד חדש? טלפונים שכבר מחוברים יצטרכו לסרוק שוב.')) return; await R.remote.newToken(); applyRemote(); };
   $('ntfyCopy').onclick = () => { try { navigator.clipboard.writeText(cfg.ntfyTopic); $('ntfyStat').textContent = 'הועתק'; } catch (_) {} };
   $('ntfyTest').onclick = async () => { $('ntfyStat').textContent = 'שולח…'; const ok = R.remote && await R.remote.push(cfg.ntfyTopic, 'בדיקה מ-Recut', 'אם ההתראה הזאת הגיעה - הכל מוכן.'); $('ntfyStat').textContent = ok ? '✓ נשלחה. אם לא הגיעה, בדוק שהשם באפליקציה זהה.' : '⚠️ השליחה נכשלה - בדוק חיבור לאינטרנט.'; };

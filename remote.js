@@ -20,13 +20,17 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
   ipcMain.handle('remote:frame', (_e, jpg) => { frame = jpg; frameAt = Date.now(); });
   ipcMain.handle('remote:reply', (_e, id, res) => { const w = waiting.get(id); if (w) { waiting.delete(id); w(res); } });
   ipcMain.handle('remote:config', (_e, on) => configure(!!on));
+  // a short code typed into the phone app pairs it, without scanning (home-screen apps keep their own storage)
+  let pin = null, pinBad = 0;
+  ipcMain.handle('remote:pin', () => { pin = { code: String(crypto.randomInt(100000, 1000000)), until: Date.now() + 10 * 60e3 }; pinBad = 0; return pin.code; });
   ipcMain.handle('remote:newToken', () => { cfg.token = crypto.randomBytes(18).toString('base64url'); writeJson('remote.json', cfg); return info(); });
   ipcMain.handle('remote:push', (_e, topic, title, body) => push(topic, title, body));
 
   // commands that change the schedule are carried out by the page
+  const LONG = { vpCheck: 180000, uiType: 120000, vodStart: 60000 }; // these move around the TV for a while
   const ask = (cmd, args) => new Promise(res => {
     const id = ++seq;
-    const t = setTimeout(() => { waiting.delete(id); res({ ok: false, err: 'Recut לא ענה' }); }, 15000);
+    const t = setTimeout(() => { waiting.delete(id); res({ ok: false, err: 'Recut לא ענה' }); }, LONG[cmd] || 15000);
     waiting.set(id, r => { clearTimeout(t); res(r); });
     send('remote:cmd', id, cmd, args || {});
   });
@@ -85,7 +89,7 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       const ok = t.length === cfg.token.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(cfg.token));
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ name: 'Recut', short_name: 'Recut', lang: 'he', dir: 'rtl', display: 'standalone', background_color: '#141415', theme_color: '#141415',
-        start_url: ok ? '/#t=' + cfg.token : '/', scope: '/', icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] }));
+        start_url: ok ? '/?t=' + cfg.token + '#t=' + cfg.token : '/', scope: '/', icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] }));
       return;
     }
     if (p === '/icon.png' || p === '/apple-touch-icon.png') {
@@ -102,6 +106,12 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       fs.createReadStream(f).pipe(res); return;
     }
     if (!p.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
+    if (p === '/api/pair' && req.method === 'POST') {
+      const b = await body(req).catch(() => ({}));
+      const ok = pin && Date.now() < pin.until && pinBad < 5 && String(b.pin || '').trim() === pin.code;
+      if (!ok) { pinBad++; if (pinBad >= 5) pin = null; json(res, 200, { ok: false, err: pin ? 'הקוד לא נכון' : 'אין קוד פעיל - צור קוד ב-Recut במחשב' }); return; }
+      pin = null; json(res, 200, { ok: true, token: cfg.token }); return;
+    }
     // the video player can't send headers: the token rides in the query for this one
     // iPhone Shortcuts (Control Center / Action button / Siri): one plain GET, answer as short text to show or speak
     const QUICK = { '/api/quick/stop': ['stop', {}], '/api/quick/rec': ['recNow', {}], '/api/quick/pause': ['vodPause', { when: 'end' }], '/api/quick/pausenow': ['vodPause', { when: 'now' }], '/api/quick/resume': ['vodResume', {}] };

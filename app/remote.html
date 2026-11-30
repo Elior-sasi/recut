@@ -136,6 +136,12 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 
 <main>
 <section id="pHome" aria-labelledby="hHome">
+  <form class="card" id="pairForm" hidden>
+    <label for="pairPin" class="t" style="display:block;margin-bottom:6px">חיבור לאפליקציה</label>
+    <p class="m" style="margin:0 0 8px">ב-Recut במחשב: לוח שידורים והקלטות ← הגדרות ← שלט מהנייד ← "קוד חיבור". הקלד כאן את 6 הספרות.</p>
+    <div style="display:flex;gap:8px"><input id="pairPin" class="field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" aria-describedby="pairErr" style="font-size:1.3em;letter-spacing:3px"><button class="primary" type="submit">חבר</button></div>
+    <p id="pairErr" class="m" role="alert" style="margin:6px 0 0;color:#f28b82"></p>
+  </form>
   <h2 id="hHome" class="sr">בית</h2>
   <div id="recBox"></div>
   <div class="status" id="tiles"></div>
@@ -323,7 +329,7 @@ const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' ג\'יגה' : Math.round(b
 
 // the secret comes in the address from the QR code; keep it (home-screen apps have their own storage)
 let token = '';
-try { const m = /[#&]t=([\w-]+)/.exec(location.hash); if (m) { token = m[1]; localStorage.setItem('recutToken', token); } else token = localStorage.getItem('recutToken') || ''; } catch (_) {}
+try { const m = /[#&]t=([\w-]+)/.exec(location.hash) || /[?&]t=([\w-]+)/.exec(location.search); if (m) { token = m[1]; localStorage.setItem('recutToken', token); } else token = localStorage.getItem('recutToken') || ''; } catch (_) {}
 { const l = document.createElement('link'); l.rel = 'manifest'; l.href = '/manifest.webmanifest?t=' + encodeURIComponent(token); document.head.appendChild(l); }
 
 const api = async (path, opts = {}) => {
@@ -798,7 +804,18 @@ const tickAll = async () => { if (document.hidden) return; await refresh(); sync
 setInterval(tickAll, 3000);
 setInterval(loadFrame, 2000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickAll(); loadFrame(); rtcTries = 0; startTvPic(); } else if (pc) rtcStop(false); });
-if (!token) { $('conn').textContent = 'צריך לסרוק את קוד ה-QR'; $('conn').className = 'conn bad'; toast('ב-Recut במחשב: לוח שידורים, הגדרות, "שלט מהנייד", וסורקים את הקוד.'); }
+// pairing without scanning: 6 digits from Recut (הגדרות ← שלט מהנייד ← קוד חיבור)
+$('pairForm').onsubmit = async e => {
+  e.preventDefault();
+  const pin = $('pairPin').value.replace(/\D/g, '');
+  if (pin.length !== 6) { $('pairErr').textContent = 'הקלד 6 ספרות'; return; }
+  try {
+    const r = await (await fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) })).json();
+    if (!r.ok) { $('pairErr').textContent = r.err || 'לא הצליח'; return; }
+    localStorage.setItem('recutToken', r.token); location.replace('/?t=' + r.token + '#t=' + r.token);
+  } catch (err) { $('pairErr').textContent = 'אין חיבור ל-Recut - בדוק שהנייד ברשת של הבית'; }
+};
+if (!token) { $('conn').textContent = 'צריך לחבר את האפליקציה'; $('conn').className = 'conn bad'; $('pairForm').hidden = false; }
 else tickAll().then(loadFrame);
 </script>
 </body>

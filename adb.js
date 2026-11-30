@@ -103,5 +103,24 @@ module.exports.create = ({ dataFile }) => {
     }
     return { ok: true, count: (xml.match(/<node /g) || []).length, nodes };
   }
-  return { connect, launch, front, ensure, probe, uiTree };
+  // copy an installed app's APK(s) off the streamer (for checking which links/screens the installed version has)
+  async function pullApk(host, pkg, dir) {
+    const c = await connect(host); if (!c.ok) return c;
+    const t = target(host);
+    const r = await run(['-s', t, 'shell', 'pm', 'path', pkg], 10000);
+    const paths = (r.out.match(/package:(\S+)/g) || []).map(x => x.slice(8));
+    if (!paths.length) return { ok: false, err: 'האפליקציה ' + pkg + ' לא נמצאה בסטרימר' };
+    const ver = ((await run(['-s', t, 'shell', 'dumpsys', 'package', pkg], 10000)).out.match(/versionName=(\S+)/) || [])[1] || '';
+    fs.mkdirSync(dir, { recursive: true });
+    const files = [];
+    for (const src of paths) {
+      const name = pkg + (ver ? '-' + ver : '') + (paths.length > 1 ? '-' + path.basename(src) : '.apk');
+      const dst = path.join(dir, name.replace(/[\\/:*?"<>|]/g, '_'));
+      const pr = await run(['-s', t, 'pull', src, dst], 180000);
+      if (pr.code) return { ok: false, err: 'ההעתקה נכשלה: ' + pr.out.trim().slice(0, 160) };
+      files.push(dst);
+    }
+    return { ok: true, files, version: ver };
+  }
+  return { connect, launch, front, ensure, probe, uiTree, pullApk };
 };

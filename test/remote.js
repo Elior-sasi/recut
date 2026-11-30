@@ -34,7 +34,7 @@ app.whenReady().then(() => setTimeout(async () => {
   out.noToken = (await req('GET', '/api/state')).status;
   out.badToken = (await req('GET', '/api/state', 'x'.repeat(token.length))).status;
   const man = JSON.parse((await req('GET', '/manifest.webmanifest?t=' + token)).body);
-  out.manifest = man.start_url === '/#t=' + token && man.display === 'standalone';
+  out.manifest = man.start_url === '/?t=' + token + '#t=' + token && man.display === 'standalone';
   out.manifestNoToken = JSON.parse((await req('GET', '/manifest.webmanifest')).body).start_url === '/';
   let st = JSON.parse((await req('GET', '/api/state', token)).body);
   out.state = st.ok === true && Array.isArray(st.items) && !!st.disk;
@@ -91,6 +91,10 @@ app.whenReady().then(() => setTimeout(async () => {
     return r.join('|');
   })()`);
   out.busyFn = await js(`typeof window.__recutBusy() === 'boolean' && document.querySelectorAll('[data-clip]').length >= 0`);
+  const pin = await js(`window.recut.remote.pin()`);
+  out.pairBad = JSON.parse((await req('POST', '/api/pair', '', { pin: '000000' })).body).ok === false;
+  const pin2 = await js(`window.recut.remote.pin()`);
+  out.pairOk = JSON.parse((await req('POST', '/api/pair', '', { pin: pin2 })).body).token === token;
   out.vodNoName = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'vodStart', args: { name: '', eps: '1-3' } })).body).ok === false;
   out.uiTypeNoAdb = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'uiType', args: { text: 'ברוטו' } })).body).ok === false;
   out.phoneVodCard = await js(`true`);
@@ -171,7 +175,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

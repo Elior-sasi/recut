@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('recut', {
     currentApp: host => ipcRenderer.invoke('tv:currentApp', host),
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),
     adbProbe: host => ipcRenderer.invoke('tv:adbProbe', host),
+    pullApk: pkg => ipcRenderer.invoke('tv:pullApk', pkg),
     forget: host => ipcRenderer.invoke('tv:forget', host)
   },
   ocr: png => ipcRenderer.invoke('ocr:read', png),
@@ -81,6 +82,7 @@ contextBridge.exposeInMainWorld('recut', {
   remote: {
     config: on => ipcRenderer.invoke('remote:config', on),
     newToken: () => ipcRenderer.invoke('remote:newToken'),
+    pin: () => ipcRenderer.invoke('remote:pin'),
     state: s => ipcRenderer.invoke('remote:state', s),
     frame: jpg => ipcRenderer.invoke('remote:frame', jpg),
     reply: (id, res) => ipcRenderer.invoke('remote:reply', id, res),
