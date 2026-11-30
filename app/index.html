@@ -4238,12 +4238,25 @@ if (NATIVE_APP) (() => {
   /* guide */
   let channels = [], dayList = [];
   const chSel = $('tvCh'), daySel = $('tvDay');
-  for (let k = -7; k < 7; k++) {
-    const d = new Date(); d.setDate(d.getDate() + k);
-    const o = document.createElement('option'); o.value = String(k); o.textContent = dayLabel(d.getTime());
-    daySel.appendChild(o);
+  // day list relative to today; rebuilt when the date changes (past midnight "today" moves on, a chosen other day keeps its date)
+  let daysFor = '';
+  function buildDays() {
+    const today = new Date().toDateString();
+    if (daysFor === today) return false;
+    const shift = daysFor ? Math.round((new Date(today) - new Date(daysFor)) / 864e5) : 0;
+    const was = +daySel.value || 0;
+    daySel.innerHTML = '';
+    for (let k = -7; k < 7; k++) {
+      const d = new Date(); d.setDate(d.getDate() + k);
+      const o = document.createElement('option'); o.value = String(k); o.textContent = dayLabel(d.getTime());
+      daySel.appendChild(o);
+    }
+    daySel.value = String(!daysFor || was === 0 ? 0 : Math.max(-7, Math.min(6, was - shift)));
+    daysFor = today;
+    return true;
   }
-  daySel.value = '0';
+  buildDays();
+  setInterval(() => { if (buildDays() && typeof loadGrid === 'function' && channels.length) (gView === 'grid' ? loadGrid() : loadDay()); }, 30000);
   async function loadChannels() {
     if (channels.length) { setView(gView); return; }
     $('tvMsg').textContent = 'טוען רשימת ערוצים…';
