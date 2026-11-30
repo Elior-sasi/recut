@@ -81,6 +81,7 @@ app.whenReady().then(() => setTimeout(async () => {
   await wait(6000);
   st = JSON.parse((await req('GET', '/api/state', token)).body);
   out.watchHits = st.watch && st.watch[0] && st.watch[0].hits.length;
+  out.catchName = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'catchName', args: { title: 'הכוכב הבא', ch: 'קשת 12', which: 'האחרון', len: 90 } })).body).ok;
   // raw recordings registry (disk clean-up)
   out.raws = await js(`window.__recutRawDone('גולמי.mp4', 5e9); window.__recutUsed('גולמי.mp4'); JSON.parse(localStorage.getItem('recutRaws')).filter(r=>r.used).length`);
   // the phone page itself renders (in a window, like Safari would)
@@ -102,7 +103,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.phoneLib === 1 && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

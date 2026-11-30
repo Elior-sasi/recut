@@ -133,6 +133,19 @@ video{width:100%;border-radius:var(--r-card);background:#000}
     </div>
     <ul class="list" id="wList" style="margin-bottom:8px"></ul>
   </details>
+  <details class="card" id="cnCard">
+    <summary><svg class="i" data-i="replay"></svg>צפייה חוזרת לפי שם</summary>
+    <p class="m" style="margin:0 0 8px">לתוכנית שכבר שודרה ואינה בלוח. הניווט החכם מחפש אותה בצפייה החוזרת בסטרימר.</p>
+    <label class="s" for="cnTitle" style="display:block;margin:4px 0">שם התוכנית</label>
+    <input id="cnTitle" class="field" placeholder="הכוכב הבא">
+    <label class="s" for="cnCh" style="display:block;margin:8px 0 4px">ערוץ (לא חובה)</label>
+    <input id="cnCh" class="field" placeholder="קשת 12">
+    <label class="s" for="cnWhich" style="display:block;margin:8px 0 4px">איזה פרק (לא חובה)</label>
+    <input id="cnWhich" class="field" placeholder="האחרון, פרק 5, מ-25.11">
+    <label class="s" for="cnLen" style="display:block;margin:8px 0 4px">אורך משוער בדקות</label>
+    <input id="cnLen" class="field" type="number" inputmode="numeric" min="5" max="240" value="60">
+    <button id="cnAdd" class="primary wide" style="margin:12px 0 8px">הוסף לתור</button>
+  </details>
   <div id="gList"></div>
 </section>
 
@@ -327,7 +340,7 @@ function renderHome() {
     else if (it.type === 'vod') t.appendChild(el('span', 'tag', 'VOD'));
     else if (it.rule) t.appendChild(el('span', 'tag', 'כל הסדרה'));
     d.appendChild(t);
-    d.appendChild(el('div', 's num', it.type === 'catchup' ? 'שודר ' + dayLabel(it.air) + ' ' + hhmm(it.air) + (it.note ? ' · ' + it.note : '') : dayLabel(it.start) + ' ' + hhmm(it.start) + '-' + hhmm(it.end) + (it.ch ? ' · ' + it.ch : '')));
+    d.appendChild(el('div', 's num', it.type === 'catchup' && it.byName ? 'לפי שם' + (it.which ? ' · ' + it.which : '') + (it.note ? ' · ' + it.note : '') : it.type === 'catchup' ? 'שודר ' + dayLabel(it.air) + ' ' + hhmm(it.air) + (it.note ? ' · ' + it.note : '') : dayLabel(it.start) + ' ' + hhmm(it.start) + '-' + hhmm(it.end) + (it.ch ? ' · ' + it.ch : '')));
     li.appendChild(d);
     if (it.status === 'pending') {
       const b = el('button', '', 'בטל'); b.setAttribute('aria-label', 'בטל את ' + it.title);
@@ -441,6 +454,11 @@ function renderWatch() {
   }
 }
 const addW = act => { const q = $('wQ').value.trim(); if (q.length < 2) { toast('כתוב שם של לפחות 2 אותיות'); $('wQ').focus(); return; } cmd('watchAdd', { q, act }).then(r => { if (r && r.ok) $('wQ').value = ''; setTimeout(renderWatch, 400); }); };
+$('cnAdd').onclick = () => {
+  const title = $('cnTitle').value.trim();
+  if (title.length < 2) { toast('כתוב שם של תוכנית'); $('cnTitle').focus(); return; }
+  cmd('catchName', { title, ch: $('cnCh').value, which: $('cnWhich').value, len: $('cnLen').value }).then(r => { if (r && r.ok) { $('cnTitle').value = ''; $('cnWhich').value = ''; } });
+};
 $('wNotify').onclick = () => addW('notify'); $('wRecord').onclick = () => addW('record');
 
 /* ---------- library ---------- */

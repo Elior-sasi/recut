@@ -366,6 +366,18 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       </div>
     </div>
     <div class="tvbox">
+      <h4>צפייה חוזרת לפי שם</h4>
+      <p class="tvnote">לתוכנית שכבר שודרה ואינה בלוח (למשל לפני שבועיים): הניווט החכם מחפש אותה בצפייה החוזרת של האפליקציה בסטרימר, ו-Recut מקליט.</p>
+      <div class="tvrow">
+        <label>שם <input type="text" id="cnTitle" placeholder="הכוכב הבא" style="width:200px"></label>
+        <label>ערוץ (לא חובה) <input type="text" id="cnCh" placeholder="קשת 12" style="width:120px"></label>
+        <label>איזה פרק (לא חובה) <input type="text" id="cnWhich" placeholder="האחרון / פרק 5 / מ-25.11" style="width:180px"></label>
+        <label>אורך משוער <input type="number" id="cnLen" min="5" max="240" value="60" style="width:70px" aria-label="אורך משוער בדקות"> דק'</label>
+        <button class="btn primary" id="cnAdd">הוסף לתור</button>
+      </div>
+      <div class="tvnote" id="cnStat" role="status" aria-live="polite"></div>
+    </div>
+    <div class="tvbox">
       <h4>🔔 התראה על תוכנית - חיפוש בכל הערוצים</h4>
       <p class="tvnote">כתוב שם של סדרה, סרט או תוכנית. Recut מחפש אותו בלוח של השבוע הקרוב (בערוצים המועדפים ★, ואם אין - בערוצים הראשיים) כל כמה שעות, ומתריע או מתזמן הקלטה כשהוא מופיע.</p>
       <div class="tvrow">
@@ -3165,6 +3177,17 @@ if (NATIVE_APP) (() => {
     if (n && !(ready.ai && ready.tv)) $('tvMsg').textContent = 'ℹ️ הקלטה מקאצ\'אפ צריכה סטרימר מחובר (לשונית "סטרימר") וניווט AI (לשונית "הגדרות").';
     return n;
   }
+  // a programme from the app's replay by its name only (older than our guide, or not in it)
+  function queueCatchByName(o) {
+    const title = String(o.title || '').trim().slice(0, 100);
+    if (title.length < 2) return { ok: false, err: 'כתוב שם של תוכנית' };
+    const len = Math.max(5, Math.min(240, +o.len || 60)), now = Date.now();
+    const t = Math.max(now, ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
+    store.items.push({ id: uid(), type: 'catchup', byName: true, title, which: String(o.which || '').trim().slice(0, 80), ch: String(o.ch || '').trim().slice(0, 60), chId: 'byname', num: null,
+      air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending' });
+    save();
+    return { ok: true, msg: 'בתור: "' + title + '" מהצפייה החוזרת' + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ולניווט החכם)') };
+  }
   // a scheduled broadcast that didn't make it: try the replay later
   function retryCatchup(it) {
     if (!cfg.catchup || it.type || it.retried || !it.chId || it.chId === 'manual' || it.chId === 'vod') return;
@@ -3194,7 +3217,7 @@ if (NATIVE_APP) (() => {
   }
   async function startCatchup0(it) {
     catchRun = it; it.status = 'starting'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את הצפייה החוזרת…'; save();
-    const when = dayLabel(it.air) + ' ' + hhmm(it.air);
+    const when = it.byName ? 'לפי שם' : dayLabel(it.air) + ' ' + hhmm(it.air);
     const fail = msg => {
       catchRun = null;
       if (/תפוס|busy/.test(msg) && it.tries < 3) { it.status = 'pending'; it.start = Date.now() + 10 * 60e3; it.note = msg + ' - ינסה שוב ב-' + hhmm(it.start); save(); return; }
@@ -3210,7 +3233,12 @@ if (NATIVE_APP) (() => {
     const host = tvHostFor(ctl.deviceLabel);
     await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000)); // wake the streamer
     const d = new Date(it.air);
-    const goal = `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
+    const goal = it.byName
+      ? `Inside the TV app, find the programme "${it.title}"${it.ch ? ' from the channel "' + it.ch + '"' : ''} in its catch-up / replay section ` +
+        `(it may be called "צפייה חוזרת", "קאצ'אפ", "Catch up" or "שודר לאחרונה") or with the app's search. ` +
+        (it.which ? `The wanted episode: ${it.which}. ` : 'Pick the most recent episode that already aired. ') +
+        `Put the focus on its Play / watch-from-start button.`
+      : `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
       `The app may call this "צפייה חוזרת", "קאצ'אפ", "Catch up", "שודר לאחרונה", "מהתחלה" or show it when moving back in the TV guide. ` +
       `Programme: "${it.title}". Channel: "${it.ch}"${it.num ? ' (channel number ' + it.num + ')' : ''}. ` +
       `Aired on ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} at ${hhmm(it.air)}. ` +
@@ -3976,12 +4004,12 @@ if (NATIVE_APP) (() => {
     for (const it of items) {
       const row = el('div', 'prog');
       const t = el('div', 'pt'); t.style.whiteSpace = 'pre-line';
-      t.textContent = it.type === 'catchup' ? 'שודר ' + dayLabel(it.air) + '\n' + hhmm(it.air) + '-' + hhmm(it.airEnd) : dayLabel(it.start) + '\n' + hhmm(it.start) + '-' + hhmm(it.end);
+      t.textContent = it.type === 'catchup' && it.byName ? 'לפי שם\n~' + Math.round((it.airEnd - it.air) / 60000) + ' דק\'' : it.type === 'catchup' ? 'שודר ' + dayLabel(it.air) + '\n' + hhmm(it.air) + '-' + hhmm(it.airEnd) : dayLabel(it.start) + '\n' + hhmm(it.start) + '-' + hhmm(it.end);
       const mid = el('div');
       const n = el('div', 'pn'); n.textContent = it.title;
       const tg = el('span', 'tag ' + (ST[it.status] || ST.pending)[0]); tg.textContent = (ST[it.status] || ST.pending)[1]; n.appendChild(tg);
       if (it.ruleId) { const t2 = el('span', 'tag dim'); t2.textContent = '🔁 סדרה'; n.appendChild(t2); }
-      if (it.type === 'catchup') { const t2 = el('span', 'tag dim'); t2.textContent = it.auto ? '↺ קאצ\'אפ (ניסיון חוזר)' : '↺ קאצ\'אפ'; n.appendChild(t2); }
+      if (it.type === 'catchup') { const t2 = el('span', 'tag dim'); t2.textContent = it.byName ? 'צפייה חוזרת לפי שם' + (it.which ? ' · ' + it.which : '') : it.auto ? 'קאצ\'אפ (ניסיון חוזר)' : 'קאצ\'אפ'; n.appendChild(t2); }
       mid.appendChild(n);
       const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', it.note || ''].filter(Boolean).join(' · '); mid.appendChild(ds);
       const act = el('div', 'pa');
@@ -4192,7 +4220,7 @@ if (NATIVE_APP) (() => {
         until: it && it.type !== 'catchup' && it.type !== 'vod' ? it.end + cfg.padA * 60e3 : inf.stopAfter ? since + inf.stopAfter * 1000 : null };
     });
     const live = ['pending', 'starting', 'recording'];
-    const slim = i => ({ id: i.id, title: i.title, type: i.type || 'tv', ch: i.ch, chId: i.chId, start: i.start, end: i.end, air: i.air, airEnd: i.airEnd, status: i.status, note: i.note || '', rule: !!i.ruleId });
+    const slim = i => ({ id: i.id, title: i.title, type: i.type || 'tv', byName: !!i.byName, which: i.which || '', ch: i.ch, chId: i.chId, start: i.start, end: i.end, air: i.air, airEnd: i.airEnd, status: i.status, note: i.note || '', rule: !!i.ruleId });
     return {
       ok: true, rec,
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
@@ -4441,6 +4469,11 @@ if (NATIVE_APP) (() => {
       row.append(t, mid, act); box.appendChild(row);
     }
   }
+  $('cnAdd').onclick = () => {
+    const r = queueCatchByName({ title: $('cnTitle').value, ch: $('cnCh').value, which: $('cnWhich').value, len: $('cnLen').value });
+    $('cnStat').textContent = r.ok ? r.msg : '⚠️ ' + r.err;
+    if (r.ok) { $('cnTitle').value = ''; $('cnWhich').value = ''; renderSched(); }
+  };
   $('wAdd').onclick = () => { const r = addWatch($('wQ').value, $('wAct').value); $('wStat').textContent = r.ok ? r.msg : '⚠️ ' + r.err; if (r.ok) $('wQ').value = ''; renderWatch(); };
   $('wQ').onkeydown = e => { if (e.key === 'Enter') $('wAdd').click(); };
 
@@ -4474,6 +4507,7 @@ if (NATIVE_APP) (() => {
       catch (e) { return { ok: false, err: e.message || String(e) }; }
     },
     async watchAdd(a) { return addWatch(a.q, a.act); },
+    async catchName(a) { return queueCatchByName(a); },
     async watchDel(a) { return delWatch(String(a.id || '')); }
   };
 
