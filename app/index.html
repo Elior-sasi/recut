@@ -152,6 +152,45 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .tvrow select,.tvrow input[type=text],.tvrow input[type=password],.tvrow input[type=datetime-local],.tvrow input[type=search],.tvrow input[type=number],.tvrow input[type=date],.tvrow input[type=time]{background:#1b1b1d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 9px;font:inherit;font-size:14px;min-height:38px}
 .tvrow input[type=number]{width:72px}
 .tvlist{display:flex;flex-direction:column;gap:6px}
+#paneGuide .gview{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#paneGuide .gview button{background:transparent;border:0;color:var(--dim);min-height:36px;padding:0 14px;font-size:13px;cursor:pointer}
+#paneGuide .gview button[aria-pressed="true"]{background:#2a2a2d;color:#ededed}
+#gBody{display:flex;gap:16px;align-items:flex-start}
+#gMain{flex:1;min-width:0}
+#gDetail{width:280px;flex:0 0 auto;position:sticky;top:0;border-inline-start:1px solid var(--line);padding-inline-start:16px}
+#gDetail img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#1b1b1d;display:block;margin-bottom:10px}
+#gDetail h4{margin:0 0 4px;font-size:16px;font-weight:600;color:#ededed}
+#gDetail .gdm{color:var(--dim);font-size:13px;line-height:1.6}
+#gDetail .gdd{color:#b9b9be;font-size:13px;line-height:1.6;margin:8px 0 12px;max-height:180px;overflow:auto}
+#gDetail .gda{display:flex;flex-direction:column;gap:8px}
+#gDetail .gda .btn{justify-content:center;min-height:40px}
+.rdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e5484d;margin-inline-end:6px;vertical-align:middle;flex:none}
+#paneGuide .btn.primary{background:#ededed;color:#141415;border-color:transparent}
+#paneGuide .prog{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 4px;grid-template-columns:96px 1fr auto}
+#paneGuide .prog.with-img{grid-template-columns:96px 84px 1fr auto}
+#paneGuide .prog .pthumb{width:84px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:#1b1b1d}
+#paneGuide .prog.now{background:transparent;border-inline-start:2px solid #ededed}
+#paneGuide .prog.sel{background:#1c1c1f}
+#paneGuide .prog .pn{font-weight:500}
+#paneGuide .prog .mid{cursor:pointer}
+#paneGuide .tag{background:transparent!important;padding:0;font-weight:400;color:var(--dim)}
+#paneGuide .tag.rec{color:#ff8a8d}
+#gGrid{overflow:auto;max-height:calc(92vh - 230px);border-top:1px solid var(--line);position:relative}
+#gGrid .grow{min-width:max-content;display:flex;border-bottom:1px solid var(--line);min-height:52px}
+#gGrid .gch{position:sticky;inset-inline-start:0;z-index:2;background:var(--bg,#141415);width:120px;flex:0 0 120px;padding:8px 10px;font-size:13px;color:var(--dim);border-inline-end:1px solid var(--line);display:flex;gap:8px;align-items:center}
+#gGrid .gch b{color:#ededed;font-weight:500;font-variant-numeric:tabular-nums}
+#gGrid .glane{position:relative;flex:0 0 auto;height:52px}
+#gGrid .gp{position:absolute;top:5px;bottom:5px;background:#1b1b1d;border:1px solid var(--line);border-radius:6px;padding:4px 8px;color:#ededed;font-size:12.5px;text-align:start;overflow:hidden;white-space:nowrap;cursor:pointer;min-height:0;display:block}
+#gGrid .gp small{display:block;color:#8b8b91;font-size:11px}
+#gGrid .gp:hover,#gGrid .gp:focus-visible{background:#232326}
+#gGrid .gp.past{color:#8b8b91}
+#gGrid .gp.sch{border-color:#e5484d}
+#gGrid .gp.on{background:#232326}
+#gGrid .ghead{min-width:max-content;display:flex;position:sticky;top:0;z-index:3;background:var(--bg,#141415);border-bottom:1px solid var(--line);height:28px}
+#gGrid .ghead .gch{height:28px;padding:0 10px}
+#gGrid .gtick{position:absolute;top:6px;font-size:11px;color:#8b8b91;font-variant-numeric:tabular-nums;transform:translateX(50%)}
+#gGrid .gnow{position:absolute;top:0;bottom:0;width:2px;background:#ededed;z-index:1;pointer-events:none}
+@media (max-width:900px){#gDetail{display:none}}
 .prog{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .prog.now{border-color:#2f7a45;background:#1a2b20}
 .prog.past{opacity:.55}
@@ -254,21 +293,28 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
   </div>
   <div class="tvpane" id="paneGuide" role="tabpanel" aria-labelledby="tabGuide">
     <div class="tvrow">
-      <label>ערוץ <select id="tvCh" aria-label="ערוץ"></select></label>
-      <button class="btn" id="tvFav" aria-pressed="false">☆ מועדף</button>
+      <div class="gview" role="group" aria-label="תצוגת הלוח"><button id="gvGrid" aria-pressed="true">כל הערוצים</button><button id="gvList" aria-pressed="false">ערוץ אחד</button></div>
+      <label class="glistOnly">ערוץ <select id="tvCh" aria-label="ערוץ"></select></label>
+      <button class="btn glistOnly" id="tvFav" aria-pressed="false">☆ מועדף</button>
       <label>יום <select id="tvDay" aria-label="יום"></select></label>
-      <label>מספר הערוץ בסטרימר <input type="number" id="tvNum" min="0" max="9999" aria-label="מספר הערוץ בסטרימר"></label>
+      <label class="glistOnly">מספר הערוץ בסטרימר <input type="number" id="tvNum" min="0" max="9999" aria-label="מספר הערוץ בסטרימר"></label>
       <input type="search" id="tvQ" placeholder="חיפוש תוכנית…" aria-label="חיפוש תוכנית">
     </div>
     <div class="tvnote" id="tvMsg" role="status"></div>
-    <div class="tvlist" id="tvList"></div>
+    <div id="gBody">
+      <div id="gMain">
+        <div id="gGrid" hidden role="region" aria-label="לוח כל הערוצים"></div>
+        <div class="tvlist" id="tvList"></div>
+      </div>
+      <aside id="gDetail" hidden aria-label="פרטי התוכנית" aria-live="polite"></aside>
+    </div>
     <div id="tvCatchBar" role="region" aria-label="הקלטה מקאצ'אפ" hidden>
       <span id="tvCatchN" role="status" aria-live="polite"></span>
       <button class="btn primary" id="tvCatchGo">↺ הקלט את המסומנות מקאצ'אפ</button>
       <button class="btn" id="tvCatchAll"></button>
       <button class="btn" id="tvCatchClear">נקה סימון</button>
     </div>
-    <p class="tvnote">תוכניות שכבר שודרו (מסומנות חיוור): "↺ מקאצ'אפ" - ה-AI פותח את הצפייה החוזרת באפליקציה של הסטרימר ו-Recut מקליט. אפשר לסמן כמה ולהקליט ברצף.</p>
+    <p class="tvnote">תוכנית שכבר שודרה אפשר להקליט מהצפייה החוזרת באפליקציה של הסטרימר. לחיצה על תוכנית פותחת את הפרטים שלה.</p>
   </div>
   <div class="tvpane" id="paneSched" role="tabpanel" aria-labelledby="tabSched" hidden>
     <div class="tvbox">
@@ -605,7 +651,7 @@ if (NATIVE_APP) {
 }
 
 /* ---------- helpers ---------- */
-const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 const fmtTime = t => {
   if (!isFinite(t) || t < 0) t = 0;
@@ -1302,6 +1348,9 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       }
       fCount = 0; fWin = now;
       fpsEl.textContent = 'בפועל: ' + real.toFixed(0) + 'fps';
+      let black = false;
+      try { const cv = fpsEl._cv || (fpsEl._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 9 })); const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(video, 0, 0, 16, 9); const px = cx.getImageData(0, 0, 16, 9).data; let l = 0; for (let i = 0; i < px.length; i += 4) l += px[i] + px[i + 1] + px[i + 2]; black = l / (px.length * 0.75) < 10; } catch (_) {}
+      if (black) { fpsEl.textContent = 'אין תמונה'; fpsEl.style.color = 'var(--dim)'; lowStreak = 0; return; }
       const bad = real > 0 && real < fps * 0.7;
       fpsEl.style.color = bad ? '#ff8589' : 'var(--green)';
       lowStreak = bad ? lowStreak + 1 : 0;
@@ -3625,14 +3674,14 @@ if (NATIVE_APP) (() => {
   }
   daySel.value = '0';
   async function loadChannels() {
-    if (channels.length) { loadDay(); return; }
+    if (channels.length) { setView(gView); return; }
     $('tvMsg').textContent = 'טוען רשימת ערוצים…';
     try { channels = await R.epg.channels(); }
     catch (e) { $('tvMsg').textContent = '⚠️ לא הצלחתי לטעון את לוח השידורים (' + (e.message || e) + '). בדוק חיבור לאינטרנט. הקלטה ידנית עדיין אפשרית בלשונית "מתוזמנות".'; return; }
     fillChannels();
     const last = LS.get('recutLastCh', '');
     if (last && channels.some(c => c.id === last)) chSel.value = last;
-    loadDay();
+    setView(gView);
   }
   function fillChannels() {
     const cur = chSel.value;
@@ -3660,8 +3709,8 @@ if (NATIVE_APP) (() => {
   };
   $('tvNum').onchange = () => { const c = curCh(); if (!c) return; chNums[c.id] = $('tvNum').value ? +$('tvNum').value : null; LS.set('recutChNum', chNums); };
   chSel.onchange = () => { LS.set('recutLastCh', chSel.value); loadDay(); };
-  daySel.onchange = loadDay;
-  $('tvQ').oninput = renderGuide;
+  daySel.onchange = () => (gView === 'grid' ? loadGrid() : loadDay());
+  $('tvQ').oninput = () => (gView === 'grid' ? renderGrid() : renderGuide());
   async function loadDay() {
     syncChExtras();
     const c = curCh(); if (!c) return;
@@ -3685,18 +3734,20 @@ if (NATIVE_APP) (() => {
       const row = el('div', 'prog');
       if (p.end < now) row.classList.add('past'); else if (p.start <= now) row.classList.add('now');
       const t = el('div', 'pt'); t.textContent = hhmm(p.start) + '-' + hhmm(p.end);
-      const mid = el('div');
+      t.appendChild(el('div', 'gdm', Math.round((p.end - p.start) / 60000) + ' דק\''));
+      const mid = el('div', 'mid'); mid.tabIndex = 0; mid.setAttribute('role', 'button'); mid.setAttribute('aria-label', 'פרטים על ' + p.title);
+      mid.onclick = () => showDetail(c, p); mid.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showDetail(c, p); } };
       const n = el('div', 'pn'); n.textContent = p.title;
-      if (p.start <= now && p.end > now) { const tg = el('span', 'tag ok'); tg.textContent = 'משודר עכשיו'; n.appendChild(tg); }
+      if (p.start <= now && p.end > now) { const tg = el('span', 'tag ok'); tg.textContent = 'עכשיו'; n.appendChild(tg); }
       const it = isSched(c.id, p);
-      if (it) { const tg = el('span', 'tag ' + (it.status === 'recording' ? 'rec' : 'ok')); tg.textContent = it.status === 'recording' ? '● מקליט' : it.ruleId ? '🔁 מתוזמן (סדרה)' : '✓ מתוזמן'; n.appendChild(tg); }
+      if (it) { const tg = el('span', 'tag ' + (it.status === 'recording' ? 'rec' : 'ok')); tg.textContent = it.status === 'recording' ? 'מקליט' : it.ruleId ? 'מתוזמן · כל הסדרה' : 'מתוזמן'; n.appendChild(tg); }
       mid.appendChild(n);
       if (p.desc) { const ds = el('div', 'pd'); ds.textContent = p.desc; mid.appendChild(ds); }
       const act = el('div', 'pa');
       if (p.end <= now) {
         const ci = isCatch(c.id, p);
         if (ci) {
-          const tg = el('span', 'tag ' + (ci.status === 'recording' ? 'rec' : 'ok')); tg.textContent = ci.status === 'recording' ? '● מקליט מקאצ\'אפ' : '↺ בתור לקאצ\'אפ'; n.appendChild(tg);
+          const tg = el('span', 'tag ' + (ci.status === 'recording' ? 'rec' : 'ok')); tg.textContent = ci.status === 'recording' ? 'מקליט מהקאצ\'אפ' : 'בתור לקאצ\'אפ'; n.appendChild(tg);
           if (ci.status === 'pending') {
             const b = el('button', 'btn'); b.textContent = 'בטל'; b.setAttribute('aria-label', 'בטל הקלטה מקאצ\'אפ של ' + p.title);
             b.onclick = () => { store.items = store.items.filter(x => x !== ci); save(); renderGuide(); }; act.appendChild(b);
@@ -3708,7 +3759,7 @@ if (NATIVE_APP) (() => {
           if (cb.checked) row.classList.add('sel');
           cb.onchange = () => { if (cb.checked) catchSel.set(key, { c, p }); else catchSel.delete(key); row.classList.toggle('sel', cb.checked); syncCatchBar(p.title); };
           lab.append(cb, document.createTextNode('סמן'));
-          const b = el('button', 'btn primary'); b.textContent = '↺ מקאצ\'אפ';
+          const b = el('button', 'btn primary'); b.textContent = 'צפייה חוזרת';
           b.setAttribute('aria-label', 'הקלט מקאצ\'אפ את ' + p.title + ' ששודר ב-' + dayLabel(p.start) + ' ' + hhmm(p.start));
           b.onclick = () => { queueCatch([{ c, p }]); catchSel.delete(key); syncCatchBar(); renderGuide(); };
           act.append(lab, b);
@@ -3719,17 +3770,18 @@ if (NATIVE_APP) (() => {
           const b = el('button', 'btn'); b.textContent = 'בטל'; b.setAttribute('aria-label', 'בטל הקלטה של ' + p.title);
           b.onclick = () => { store.items = store.items.filter(x => x !== it); save(); renderGuide(); }; act.appendChild(b);
         } else if (!it) {
-          const b = el('button', 'btn primary'); b.textContent = p.start <= now ? '⏺ הקלט מעכשיו' : '⏺ הקלט';
+          const b = el('button', 'btn primary'); b.innerHTML = '<span class="rdot"></span>'; b.append(p.start <= now ? 'הקלט מעכשיו' : 'הקלט');
           b.setAttribute('aria-label', 'הקלט את ' + p.title + ' ב-' + hhmm(p.start));
           b.onclick = () => { addItem(c, p); renderGuide(); }; act.appendChild(b);
         }
         const hasRule = store.rules.some(r => r.chId === c.id && r.title === p.title);
-        const b2 = el('button', 'btn'); b2.textContent = hasRule ? '🔁 סדרה ✓' : '🔁 כל הסדרה';
+        const b2 = el('button', 'btn'); b2.textContent = hasRule ? 'כל הסדרה ✓' : 'כל הסדרה';
         b2.setAttribute('aria-pressed', String(hasRule));
         b2.setAttribute('aria-label', (hasRule ? 'הפסק להקליט את כל הסדרה ' : 'הקלט את כל הפרקים של ') + p.title);
         b2.onclick = () => { toggleRule(c, p.title); renderGuide(); }; act.appendChild(b2);
       }
-      row.append(t, mid, act);
+      if (p.img) { const im = el('img', 'pthumb'); im.alt = ''; im.loading = 'lazy'; im.src = p.img; row.classList.add('with-img'); row.append(t, im, mid, act); }
+      else row.append(t, mid, act);
       box.appendChild(row);
     }
     if (+daySel.value === 0) { const nowRow = box.querySelector('.prog.now'); if (nowRow) nowRow.scrollIntoView({ block: 'center' }); }
@@ -3760,7 +3812,102 @@ if (NATIVE_APP) (() => {
     }
     $('tvCatchAll').disabled = false; syncCatchBar(); renderGuide();
   };
-  const renderGuideMarks = () => { if (!$('paneGuide').hidden && dayList.length) renderGuide(); };
+  /* ---------- all channels on one time line + details panel ---------- */
+  let gView = LS.get('recutGuideView', 'grid');
+  const gridLists = new Map(); let gridDay = null, detail = null;
+  function setView(v) {
+    gView = v; LS.set('recutGuideView', v);
+    $('gvGrid').setAttribute('aria-pressed', String(v === 'grid')); $('gvList').setAttribute('aria-pressed', String(v === 'list'));
+    document.querySelectorAll('#paneGuide .glistOnly').forEach(x => { x.hidden = v === 'grid'; });
+    $('gGrid').hidden = v !== 'grid'; $('tvList').hidden = v === 'grid';
+    if (v === 'grid') loadGrid(); else loadDay();
+  }
+  $('gvGrid').onclick = () => setView('grid'); $('gvList').onclick = () => setView('list');
+  const gridChannels = () => {
+    const f = channels.filter(c => favs.includes(c.id));
+    return (f.length ? f : [...channels].sort((a, b) => (+a.num || 9999) - (+b.num || 9999)).slice(0, 12))
+      .sort((a, b) => (+a.num || 9999) - (+b.num || 9999));
+  };
+  const PX = 4; // pixels per minute
+  async function loadGrid() {
+    if (!channels.length) return;
+    const k = +daySel.value, d = new Date(); d.setDate(d.getDate() + k);
+    const key = ymd(d), list = gridChannels();
+    $('tvMsg').textContent = (favs.length ? '' : 'מוצגים הערוצים הראשיים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי לבחור מה מופיע כאן. ') + 'טוען…';
+    if (gridDay !== key) { gridLists.clear(); gridDay = key; }
+    let i = 0;
+    const worker = async () => { while (i < list.length) { const c = list[i++]; if (gridLists.has(c.id)) continue; try { gridLists.set(c.id, await R.epg.day(c.id, key)); } catch (_) { gridLists.set(c.id, []); } } };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    $('tvMsg').textContent = favs.length ? '' : 'מוצגים הערוצים הראשיים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי לבחור מה מופיע כאן.';
+    renderGrid();
+  }
+  function renderGrid() {
+    const box = $('gGrid'); if (box.hidden) return;
+    const k = +daySel.value, d0 = new Date(); d0.setDate(d0.getDate() + k); d0.setHours(0, 0, 0, 0);
+    const t0 = d0.getTime(), W = 24 * 60 * PX, now = Date.now(), q = $('tvQ').value.trim();
+    const keepScroll = box.dataset.day === String(t0) ? box.scrollLeft : null;
+    box.innerHTML = ''; box.dataset.day = String(t0);
+    const head = el('div', 'ghead'); head.appendChild(el('div', 'gch'));
+    const ticks = el('div', 'glane'); ticks.style.width = W + 'px'; ticks.style.height = '28px';
+    for (let m = 0; m < 24 * 60; m += 30) { const tk = el('span', 'gtick'); tk.textContent = String(Math.floor(m / 60)).padStart(2, '0') + ':' + (m % 60 ? '30' : '00'); tk.style.insetInlineStart = (m * PX) + 'px'; ticks.appendChild(tk); }
+    head.appendChild(ticks); box.appendChild(head);
+    let nowEl = null;
+    for (const c of gridChannels()) {
+      const row = el('div', 'grow');
+      const nm = el('div', 'gch'); if (c.num) nm.appendChild(el('b', '', String(c.num))); nm.appendChild(document.createTextNode(c.name)); row.appendChild(nm);
+      const lane = el('div', 'glane'); lane.style.width = W + 'px';
+      for (const p of gridLists.get(c.id) || []) {
+        const a = Math.max(p.start, t0), b = Math.min(p.end, t0 + 864e5); if (b <= a) continue;
+        if (q && !p.title.includes(q)) continue;
+        const it = isSched(c.id, p), ci = p.end <= now && isCatch(c.id, p);
+        const bt = el('button', 'gp' + (p.end <= now ? ' past' : '') + (p.start <= now && p.end > now ? ' on' : '') + (it || ci ? ' sch' : ''));
+        bt.style.insetInlineStart = ((a - t0) / 60000 * PX) + 'px'; bt.style.width = Math.max(8, (b - a) / 60000 * PX - 3) + 'px';
+        if (it || ci) bt.appendChild(Object.assign(el('span', 'rdot'), { ariaHidden: 'true' }));
+        bt.appendChild(document.createTextNode(p.title));
+        bt.appendChild(el('small', '', hhmm(p.start) + ' · ' + Math.round((p.end - p.start) / 60000) + ' דק\''));
+        bt.setAttribute('aria-label', c.name + ', ' + hhmm(p.start) + '-' + hhmm(p.end) + ', ' + p.title + (it ? ', מתוזמן להקלטה' : '') + (ci ? ', בתור לקאצ\'אפ' : ''));
+        bt.onclick = () => showDetail(c, p);
+        lane.appendChild(bt);
+      }
+      if (now > t0 && now < t0 + 864e5) { const nl = el('div', 'gnow'); nl.style.insetInlineStart = ((now - t0) / 60000 * PX) + 'px'; lane.appendChild(nl); nowEl = nowEl || nl; }
+      row.appendChild(lane); box.appendChild(row);
+    }
+    if (keepScroll != null) box.scrollLeft = keepScroll;
+    else if (nowEl) nowEl.scrollIntoView({ block: 'nearest', inline: 'center' });
+    else { const t8 = box.querySelector('.gtick:nth-child(17)'); if (t8) t8.scrollIntoView({ block: 'nearest', inline: 'start' }); }
+  }
+  function showDetail(c, p) {
+    detail = { c, p };
+    const box = $('gDetail'); box.hidden = false; box.innerHTML = '';
+    const now = Date.now(), it = isSched(c.id, p), ci = isCatch(c.id, p);
+    if (p.img) { const im = el('img'); im.alt = ''; im.src = p.img; box.appendChild(im); }
+    box.appendChild(Object.assign(el('h4'), { textContent: p.title }));
+    const mins = Math.round((p.end - p.start) / 60000);
+    const m = el('div', 'gdm');
+    m.textContent = c.name + (c.num ? ' · ' + c.num : '') + '\n' + dayLabel(p.start) + ' ' + hhmm(p.start) + '-' + hhmm(p.end) + ' · ' + mins + ' דק\'';
+    m.style.whiteSpace = 'pre-line'; box.appendChild(m);
+    if (p.end > now) {
+      const from = Math.max(now, p.start - cfg.padB * 60e3), to = p.end + cfg.padA * 60e3;
+      box.appendChild(el('div', 'gdm', (it ? 'מוקלט ' : 'יוקלט ') + hhmm(from) + '-' + hhmm(to) + (cfg.padA || cfg.padB ? ' (כולל מרווח: ' + cfg.padB + ' דק\' לפני, ' + cfg.padA + ' דק\' אחרי)' : '')));
+    }
+    if (p.desc) box.appendChild(Object.assign(el('div', 'gdd'), { textContent: p.desc }));
+    const act = el('div', 'gda');
+    const again = () => { renderGuideMarks(); showDetail(c, p); };
+    if (p.end <= now) {
+      if (ci && ci.status === 'pending') { const b = el('button', 'btn'); b.textContent = 'בטל את ההקלטה מהקאצ\'אפ'; b.onclick = () => { store.items = store.items.filter(x => x !== ci); save(); again(); }; act.appendChild(b); }
+      else if (!ci) { const b = el('button', 'btn primary'); b.textContent = 'הקלט מהצפייה החוזרת'; b.onclick = () => { queueCatch([{ c, p }]); again(); }; act.appendChild(b); }
+    } else {
+      if (it && it.status === 'pending') { const b = el('button', 'btn'); b.textContent = 'בטל הקלטה'; b.onclick = () => { store.items = store.items.filter(x => x !== it); save(); again(); }; act.appendChild(b); }
+      else if (!it) { const b = el('button', 'btn primary'); b.innerHTML = '<span class="rdot"></span>'; b.append(p.start <= now ? 'הקלט מעכשיו' : 'הקלט'); b.onclick = () => { addItem(c, p); again(); }; act.appendChild(b); }
+      const hasRule = store.rules.some(r => r.chId === c.id && r.title === p.title);
+      const b2 = el('button', 'btn'); b2.textContent = hasRule ? 'הפסק להקליט את כל הסדרה' : 'הקלט את כל הסדרה'; b2.setAttribute('aria-pressed', String(hasRule));
+      b2.onclick = async () => { if (!dayList.length || curCh() !== c) { const d = new Date(p.start); try { dayList = await R.epg.day(c.id, ymd(d)); } catch (_) {} } toggleRule(c, p.title); again(); };
+      act.appendChild(b2);
+    }
+    const x = el('button', 'btn'); x.textContent = 'סגור'; x.onclick = () => { box.hidden = true; detail = null; }; act.appendChild(x);
+    box.appendChild(act);
+  }
+  const renderGuideMarks = () => { if ($('paneGuide').hidden) return; if (gView === 'grid') renderGrid(); else if (dayList.length) renderGuide(); };
   function addItem(c, p) {
     store.items.push({ id: uid(), title: p.title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end, status: 'pending' });
     save();

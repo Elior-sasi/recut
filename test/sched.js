@@ -12,7 +12,7 @@ app.whenReady().then(() => setTimeout(async () => {
   win.webContents.on('console-message', e => { if (e.level === 'error') errs.push(e.message); });
   await wait(2500);
   const js = c => win.webContents.executeJavaScript(c, true);
-  await js(`localStorage.removeItem('recutSched'); location.reload()`).catch(() => {});
+  await js(`localStorage.removeItem('recutSched'); localStorage.setItem('recutGuideView', JSON.stringify('list')); location.reload()`).catch(() => {});
   await wait(3000);
   const out = {};
   // guide renders
@@ -35,6 +35,13 @@ app.whenReady().then(() => setTimeout(async () => {
   await wait(300);
   out.catchItems = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.type==='catchup'&&i.status==='pending').length - ${catch0}`);
   out.catchTags = await js(`[...document.querySelectorAll('#tvList .prog.past .tag')].filter(t=>t.textContent.includes('קאצ')).length`);
+  // all channels on one time line, details panel
+  await js(`document.getElementById('gvGrid').click()`); await wait(1500);
+  out.grid = await js(`document.querySelectorAll('#gGrid .gp').length`);
+  await js(`document.querySelector('#gGrid .gp:not(.past)').click()`); await wait(300);
+  out.detail = await js(`!document.getElementById('gDetail').hidden && document.querySelector('#gDetail h4').textContent`);
+  if (process.env.SHOT) require('fs').writeFileSync(require('path').join(__dirname, 'grid.png'), (await win.webContents.capturePage()).toPNG());
+  await js(`document.getElementById('gvList').click()`); await wait(800);
   await js(`document.getElementById('tabSched').click()`);
   await wait(500);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'sched.png'), (await win.webContents.capturePage()).toPNG());
@@ -66,7 +73,7 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'after.png'), (await win.webContents.capturePage()).toPNG());
   console.log('SCHED', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && !errs.length;
+  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && out.grid > 10 && !!out.detail && !errs.length;
   console.log(ok ? 'SCHEDTEST OK' : 'SCHEDTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
