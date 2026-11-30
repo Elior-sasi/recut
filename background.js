@@ -337,6 +337,7 @@ function withRemote(fn, timeoutMs = 20000, host) {
   return new Promise(resolve => {
     const { AndroidRemote } = atv();
     const r = new AndroidRemote(t.host, { service_name: 'Recut', cert: t.cert });
+    r.on('powered', v => { r._powered = !!v; });
     let done = false;
     const finish = v => { if (!done) { done = true; quiet(r); resolve(v); } };
     r.on('unpaired', () => finish({ ok: false, err: 'הסטרימר ביטל את החיבור - צריך לחבר מחדש' }));
@@ -352,8 +353,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
   return withRemote(async r => {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
-    r.sendKey(K.KEYCODE_WAKEUP, D.SHORT);
-    await sleep(1500);
+    // some boxes (the HOT streamer among them) ignore WAKEUP in standby: if it says it's off, press POWER
+    for (let i = 0; i < 15 && r._powered === undefined; i++) await sleep(100);
+    if (r._powered === false) { r.sendKey(K.KEYCODE_POWER, D.SHORT); await sleep(4000); }
+    else { r.sendKey(K.KEYCODE_WAKEUP, D.SHORT); await sleep(1500); }
     if (appLink) { r.sendAppLink(/^[a-z][\w]*(\.[\w]+)+$/i.test(appLink) ? 'market://launch?id=' + appLink : appLink); await sleep(waitApp); } // a bare package name opens that app
     for (const ch of String(number || '').replace(/\D/g, '')) {
       r.sendKey(K['KEYCODE_' + ch], D.SHORT);

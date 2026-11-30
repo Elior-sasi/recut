@@ -216,15 +216,52 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 #tvDlg .tvchk input{width:20px;height:20px;flex:none;margin:0}
 #tvDlg .tvrow label{flex-direction:row!important;align-items:center;gap:6px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+
+/* ---- unslop pass (direction from unslop by Damir Sokolovsky, @heydamir, CC BY 4.0):
+   graphite surfaces, hairlines instead of shadows, one off-white primary, red only for recording ---- */
+@font-face{font-family:Heebo;src:url(../node_modules/@fontsource-variable/heebo/files/heebo-hebrew-wght-normal.woff2) format("woff2");font-weight:100 900;unicode-range:U+0307-0308,U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:Heebo;src:url(../node_modules/@fontsource-variable/heebo/files/heebo-latin-wght-normal.woff2) format("woff2");font-weight:100 900;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2122,U+2212}
+:root{--bg:#141415;--panel:#19191b;--panel2:#1f1f21;--deep:#0f0f10;--line:rgba(237,237,237,.09);--acc:#ededed;--txt:#ededed;--dim:#a1a1a6;--mute:#8b8b91;--raised:#232325;--ease:cubic-bezier(.22,1,.36,1)}
+body{font-family:Heebo,system-ui,"Segoe UI",Arial,sans-serif;font-size:14px;background:var(--bg)}
+header{background:var(--deep);box-shadow:none;border-bottom:1px solid var(--line);min-height:56px}
+h1{font-weight:500;letter-spacing:0}
+h1 b{color:var(--txt)}
+#bar2,#serPanel{background:var(--bg);border-bottom:1px solid var(--line)}
+.btn{background:var(--raised);border:1px solid var(--line);border-radius:8px;box-shadow:none;min-height:36px;padding:0 14px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s var(--ease),border-color .15s var(--ease),transform .15s var(--ease)}
+.btn:hover:not(:disabled){background:#2a2a2d;border-color:rgba(237,237,237,.16);box-shadow:none}
+.btn:active:not(:disabled){transform:scale(.98)}
+.btn.primary,#paneGuide .btn.primary{background:#ededed;border-color:transparent;color:#141415;font-weight:500}
+.btn.primary:hover:not(:disabled){background:#d9d9dc}
+.btn.small{min-height:32px;padding:0 10px}
+.btn.recstop{background:var(--raised);border:1px solid var(--line);color:var(--red);min-height:0}
+.btn.recstop.on{background:var(--red);color:#fff}
+.btn:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ededed;outline-offset:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:none}
+.chead{background:var(--panel2);border-bottom:1px solid var(--line)}
+.chead .title{font-weight:500}
+.badge{background:transparent;border-color:var(--line);color:var(--dim)}
+.tag{background:transparent!important;color:var(--dim)!important;padding:0;font-weight:400}
+.tag.rec,.tag.bad{color:#ff8a8d!important}
+#serCard,#serRes button,#serEps button{background:var(--raised);border-color:var(--line)}
+#serEps button[aria-pressed="true"]{background:#ededed;color:#141415;border-color:transparent;font-weight:500}
+dialog{background:var(--panel);color:var(--txt);border:1px solid rgba(237,237,237,.14);border-radius:14px}
+#tvDlg .tvhead,#tvDlg [role=tablist]{background:var(--panel2)}
+.tvbox{background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:16px 0}
+.tvbox h4{font-weight:500;font-size:15px}
+input,select,textarea{background:var(--raised);border:1px solid var(--line);color:var(--txt);border-radius:8px}
+#tvDlg [role=tab][aria-selected="true"]{background:#2a2a2d;border-color:rgba(237,237,237,.16);color:#ededed;box-shadow:none}
+[role=tab]:focus-visible{outline:2px solid #ededed!important;box-shadow:none!important}
+.ico{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <header>
   <h1><img src="data:image/png;base64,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" alt="" width="22" height="22" style="vertical-align:-5px;border-radius:5px;margin-inline-end:6px"><b>Recut</b><small>הקלטה · חיתוך · שמירה — במקום אחד</small></h1>
-  <button class="btn primary" id="addScreen">🖥️ הקלטת מסך</button>
+  <button class="btn" id="addScreen">🖥️ הקלטת מסך</button>
   <button class="btn primary" id="addDevice">📡 מקור HDMI</button>
-  <button class="btn" id="tvBtn" style="display:none">📺 לוח שידורים והקלטות (<span id="schedCount">0</span>)</button>
-  <button class="btn" id="qtoggle">📚 רשימת פרקים (<span id="qcount">0</span>)</button>
+  <button class="btn" id="tvBtn" style="display:none"><span>📺 לוח שידורים והקלטות (<span id="schedCount">0</span>)</span></button>
+  <button class="btn" id="qtoggle"><span>📚 רשימת פרקים (<span id="qcount">0</span>)</span></button>
 </header>
 <div id="bar2">
   <button class="btn small" id="pickDir">📁 <span id="dirName">בחר תיקיית שמירה קבועה</span></button>
@@ -236,7 +273,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
     </button>
     <button class="btn small" id="serNext" aria-label="פרק הבא">‹</button>
   </div>
-  <span id="dirHint">טיפ: בחר תיקייה בתוך Google Drive (עם Drive for Desktop מותקן) — וכל שמירה תעלה לענן אוטומטית. התיקייה נשמרת עד שתחליף אותה.</span>
+  <span id="dirHint">התיקייה נשמרת עד שתחליף אותה. העלאה ל-Drive: לוח שידורים, הגדרות.</span>
 </div>
 <section id="serPanel" hidden aria-label="בחירת סדרה, עונה ופרק">
   <div class="sprow">
@@ -418,8 +455,8 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
     <div class="tvbox">
       <h4>ניווט AI באפליקציית הטלוויזיה</h4>
       <p class="tvnote">ב"סדרה מ-VOD" Recut יכול לפתוח לבד את הסדרה והפרק: מודל AI מסתכל על התמונה מכרטיס הלכידה ובוחר על אילו כפתורים בשלט ללחוץ.</p>
-      <div class="tvbox" style="background:#1d2a22;border-color:#2f6b45">
-        <h4>🧠 AI מובנה - חינם, רץ על המחשב שלך</h4>
+      <div class="tvbox">
+        <h4>ניווט חכם מובנה - חינם, רץ על המחשב שלך</h4>
         <p class="tvnote">בלי מפתח ובלי תשלום, ושום תמונה לא יוצאת מהמחשב. משתמש בכרטיס המסך. הורדה חד-פעמית של כ-3.5GB.</p>
         <div class="tvrow">
           <button class="btn primary" id="aiLocalInstall">⬇ התקן את ה-AI המובנה</button>
@@ -4444,6 +4481,42 @@ if (NATIVE_APP) (() => {
   afterChange();
   applyRemote();
   tick();
+})();
+</script>
+
+<script>
+/* unslop: emoji out of the interface chrome, line icons where they help */
+(() => {
+  const EMO = /(\p{Extended_Pictographic}|️|⃣|[⏺⏹⏸↺])\s?/gu;
+  const SEL = 'button,[role=tab],h1,h2,h3,h4,label,legend,summary,option,.tvnote,.tag,.mini,#dirHint,#errbar,.qhead';
+  const clean = root => {
+    const els = root.matches && root.matches(SEL) ? [root] : [];
+    els.push(...(root.querySelectorAll ? root.querySelectorAll(SEL) : []));
+    for (const e of els) {
+      if (e.closest('#tvList .pn,#gGrid,.fname,[data-keep-emoji]')) continue;
+      const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+      const all = nodes.map(n => n.nodeValue).join('');
+      if (!/[\p{L}\p{N}]/u.test(all.replace(EMO, ''))) continue; // icon-only control: leave it
+      for (const n of nodes) { const v = n.nodeValue.replace(EMO, ''); if (v !== n.nodeValue) n.nodeValue = v.replace(/^\s+/, n.previousSibling ? ' ' : ''); }
+    }
+  };
+  const P = {
+    hdmi: '<path d="M4 8h16v8H4z"/><path d="M8 16v3M16 16v3M7 8V5h10v3"/>',
+    screen: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    guide: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>'
+  };
+  const addIcon = (id, k) => { const b = document.getElementById(id); if (!b || b.querySelector('.ico')) return; b.insertAdjacentHTML('afterbegin', '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + P[k] + '</svg>'); };
+  const run = () => {
+    clean(document.body);
+    addIcon('addDevice', 'hdmi'); addIcon('addScreen', 'screen'); addIcon('tvBtn', 'guide'); addIcon('qtoggle', 'list'); addIcon('pickDir', 'folder');
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  new MutationObserver(ms => {
+    for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) clean(n); else if (n.nodeType === 3 && n.parentElement) clean(n.parentElement);
+  }).observe(document.body || document.documentElement, { childList: true, subtree: true });
 })();
 </script>
 </body>
