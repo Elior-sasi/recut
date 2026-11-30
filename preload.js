@@ -61,7 +61,8 @@ contextBridge.exposeInMainWorld('recut', {
     onProgress: cb => ipcRenderer.on('ai:progress', (_e, p) => cb(p))
   },
   meta: {
-    search: q => ipcRenderer.invoke('meta:search', q),
+    search: (q, all) => ipcRenderer.invoke('meta:search', q, all),
+    titleKey: k => ipcRenderer.invoke('meta:titleKey', k),
     title: id => ipcRenderer.invoke('meta:title', id),
     season: (id, n) => ipcRenderer.invoke('meta:season', id, n)
   },

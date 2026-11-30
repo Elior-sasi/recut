@@ -142,6 +142,9 @@ app.whenReady().then(() => setTimeout(async () => {
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
       const r3 = await window.__recutUi.find('h', 'ברוטו', 'האחרון', () => {}, { fromLast: 1, desc: 'בפרק הזה שרדה מגלה סוד על אביו של ברוטו בלילה שקט' });
       out.byDesc = r3.ok && r3.ep === 4 && screen === 'eppage';
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const r4 = await window.__recutUi.find('h', 'ברוטו', 'עונה 1', () => {}, { list: true });
+      out.list = r4.ok ? r4.list.map(x => x.ep + ':' + x.min).join(',') : r4.err;
       out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
     } catch (e) { out.err = String(e.stack || e); }
@@ -158,7 +161,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

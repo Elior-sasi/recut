@@ -107,7 +107,8 @@ function setup(getWin, iconDir) {
     const c = metaCache.get(path); if (c && Date.now() - c.t < 6 * 3600e3) return c.v;
     const v = await getJson(META + path); metaCache.set(path, { t: Date.now(), v }); return v;
   };
-  ipcMain.handle('meta:search', async (_e, q) => { try { return { ok: true, list: ((await meta('search?q=' + encodeURIComponent(String(q).slice(0, 100)))).results || []).filter(r => r.media === 'tv') }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
+  ipcMain.handle('meta:search', async (_e, q, all) => { try { return { ok: true, list: ((await meta('search?q=' + encodeURIComponent(String(q).slice(0, 100)))).results || []).filter(r => r.media === 'tv' || (all && r.media === 'movie')) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
+  ipcMain.handle('meta:titleKey', async (_e, key) => { try { if (!/^(tv|movie):\d+$/.test(String(key))) throw new Error('מזהה לא תקין'); return { ok: true, t: await meta('title?key=' + key) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('meta:title', async (_e, id) => { try { return { ok: true, t: await meta('title?key=tv:' + (+id)) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('meta:season', async (_e, id, n) => { try { return { ok: true, eps: (await meta('season?id=' + (+id) + '&n=' + (+n))).episodes || [] }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:currentApp', (_e, host) => tvCurrentApp(host));
