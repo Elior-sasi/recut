@@ -133,7 +133,7 @@ function create(baseDir, log = () => {}) {
     const r = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        temperature: 0.1, max_tokens: 200, response_format: { type: 'json_object' },
+        temperature: 0.1, max_tokens: 200, repeat_penalty: 1.3, frequency_penalty: 0.6, response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: imageDataUrl } }, { type: 'text', text: prompt }] }]
       })
     });

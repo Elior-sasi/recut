@@ -485,7 +485,10 @@ async function aiStep(img, goal, history, retry = 0) {
       text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
     }
     const m = /\{[\s\S]*\}/.exec(text);
-    const out = m ? JSON.parse(m[0]) : {};
+    let out = {};
+    try { out = m ? JSON.parse(m[0]) : {}; } catch (_) {}
+    // a small model can loop ("down","down",...) and get cut off - take the first keys it wrote
+    if (!out.keys && /"keys"\s*:\s*\[/.test(text)) out = { keys: (text.split(/"keys"\s*:\s*\[/)[1].match(/"([a-z_]+)"/gi) || []).map(k => k.replace(/"/g, '')), say: '' };
     // small models write keys in many ways: "Right", "DPAD_RIGHT", "select", one "key" string...
     const SYN = { center: 'ok', select: 'ok', enter: 'ok', confirm: 'ok', dpad_center: 'ok', 'אישור': 'ok', return: 'back', 'חזור': 'back', 'ימינה': 'right', 'שמאלה': 'left', 'למעלה': 'up', 'למטה': 'down' };
     const raw = [].concat(out.keys || out.key || out.actions || out.action || []).flatMap(k => typeof k === 'string' ? k.split(/[\s,]+/) : [k && (k.key || k.name)]);
