@@ -84,13 +84,22 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       const t = u.searchParams.get('t') || '';
       const ok = t.length === cfg.token.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(cfg.token));
       res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ name: 'Recut', short_name: 'Recut', lang: 'he', dir: 'rtl', display: 'standalone', background_color: '#121212', theme_color: '#141414',
-        start_url: ok ? '/#t=' + cfg.token : '/', scope: '/', icons: [{ src: '/icon.png', sizes: '256x256', type: 'image/png', purpose: 'any' }] }));
+      res.end(JSON.stringify({ name: 'Recut', short_name: 'Recut', lang: 'he', dir: 'rtl', display: 'standalone', background_color: '#141415', theme_color: '#141415',
+        start_url: ok ? '/#t=' + cfg.token : '/', scope: '/', icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] }));
       return;
     }
     if (p === '/icon.png' || p === '/apple-touch-icon.png') {
+      // full-bleed square icons: iOS rounds the corners itself and turns transparency black
+      const f = path.join(appDir, p === '/icon.png' ? 'remote-icon-512.png' : 'remote-icon-180.png');
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=86400' });
-      fs.createReadStream(iconFile).pipe(res); return;
+      fs.createReadStream(fs.existsSync(f) ? f : iconFile).pipe(res); return;
+    }
+    const fm = /^\/font\/heebo-(hebrew|latin)\.woff2$/.exec(p);
+    if (fm) {
+      let f = ''; try { f = require.resolve('@fontsource-variable/heebo/files/heebo-' + fm[1] + '-wght-normal.woff2'); } catch (_) {}
+      if (!f) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'max-age=2592000' });
+      fs.createReadStream(f).pipe(res); return;
     }
     if (!p.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
     // the video player can't send headers: the token rides in the query for this one
@@ -112,7 +121,7 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       if (p === '/api/key' && req.method === 'POST') {
         const b = await body(req);
         const host = b.host || undefined;
-        if (b.number != null) { await tv.tune({ number: String(b.number).replace(/\D/g, '').slice(0, 5), host }); json(res, 200, { ok: true }); return; }
+        if (b.number != null) { const n = String(b.number).replace(/\D/g, '').slice(0, 5); const r = await tv.tune({ number: n, host, appLink: state.appLink || undefined }); if (r && r.ok !== false) send('remote:tuned', n); json(res, 200, r && r.ok === false ? r : { ok: true }); return; }
         await tv.keys((b.keys || []).slice(0, 4), host); json(res, 200, { ok: true }); return;
       }
       if (p === '/api/library') {

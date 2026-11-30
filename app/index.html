@@ -2935,6 +2935,7 @@ if (NATIVE_APP) (() => {
     if (!st || !st.paired) return;
     const host = tvHostFor(assignCard(it));
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host });
+    if (r.ok) noteTune(num, it.chId);
     if (!r.ok) { it.note = 'החלפת הערוץ נכשלה: ' + r.err; notify('Recut - החלפת ערוץ נכשלה', it.title + ': ' + r.err); save(); }
   }
   const waitSignal = (ctl, ms) => new Promise(res => {
@@ -3040,6 +3041,23 @@ if (NATIVE_APP) (() => {
   setInterval(refreshTimes, 30 * 60e3);
 
 
+
+  /* ---------- what's on now: the last channel Recut switched to + the guide ---------- */
+  function noteTune(num, chId) { LS.set('recutLastTune', { num: String(num), chId: chId || '', t: Date.now() }); }
+  if (R.remote && R.remote.onTuned) R.remote.onTuned(num => noteTune(num));
+  async function nowAiring() {
+    const lt = LS.get('recutLastTune', null);
+    if (!lt || Date.now() - lt.t > 12 * 3600e3) return null;
+    let chId = lt.chId;
+    if (!chId) {
+      chId = Object.keys(chNums).find(k => String(chNums[k]) === lt.num) || '';
+      if (!chId) { try { const all = await R.epg.channels(); const c = all.find(x => String(x.num) === lt.num); chId = c ? c.id : ''; } catch (_) {} }
+    }
+    if (!chId) return null;
+    let list = []; try { list = await R.epg.day(chId, ymd(new Date())); } catch (_) { return null; }
+    const now = Date.now(), p = list.find(x => x.start <= now && x.end > now);
+    return p ? Object.assign({ chId, num: lt.num }, p) : null;
+  }
 
   /* ---------- catch-up: record a programme that already aired, from the TV app's replay ---------- */
   const checkReady = () => { ready.at = Date.now(); Promise.all([R.ai.status(), R.tv.status()]).then(([a, t]) => { ready.ai = !!a; ready.tv = !!(t && t.paired); }).catch(() => {}); };
@@ -3847,6 +3865,7 @@ if (NATIVE_APP) (() => {
         const num = $('tvTestNum').value || '1';
         $('tvStat').textContent = 'מחליף ל-' + num + ' ב-' + t.name + '…';
         const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host: t.host });
+        if (r.ok) noteTune(num);
         $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.' : '⚠️ ' + r.err;
         if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
       };
@@ -3902,6 +3921,7 @@ if (NATIVE_APP) (() => {
     if (!num) { $('tvStat').textContent = '⚠️ הקלד מספר ערוץ לבדיקה'; return; }
     $('tvStat').textContent = 'מחליף לערוץ ' + num + '…';
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
+    if (r.ok) noteTune(num);
     $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.' : '⚠️ ' + r.err;
         if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
   };
@@ -3994,7 +4014,7 @@ if (NATIVE_APP) (() => {
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
       rules: store.rules.map(r => ({ chId: r.chId, title: r.title })),
-      watch: watchState(), ai: ready.ai, vod: vod ? vod.name : '', hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
+      watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
     };
   }
   const previewSrc = () => sources.find(x => x.recording() && x.kind === 'hdmi') || sources.find(x => x.recording()) || sources.find(x => x.kind === 'hdmi' && x.hasSignal && x.hasSignal());
@@ -4017,7 +4037,15 @@ if (NATIVE_APP) (() => {
         } else if (c === 'recNow') {
           let ctl = sources.find(x => x.kind === 'hdmi' && !x.recording());
           if (!ctl) ctl = await freeCard();
-          await ctl.start({ name: uniqueName('הקלטה מהנייד') }); res.msg = 'מקליט';
+          // the episode from the series card, or a readable name with the time
+          const SR = window.__recutSeries ? window.__recutSeries() : null;
+          const d0 = new Date(), tt = String(d0.getHours()).padStart(2, '0') + ':' + String(d0.getMinutes()).padStart(2, '0');
+          // what's airing now on the channel Recut last switched to: stop at its end + the margin
+          const p = await nowAiring();
+          const until = p ? p.end + cfg.padA * 60e3 : 0;
+          const nm = SR && SR.id && SR.title ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
+          await ctl.start(Object.assign({ name: uniqueName(nm) }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
+          res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
         } else if (c === 'cancel') {
           const it = store.items.find(i => i.id === a.id);
           if (!it || it.status !== 'pending') res = { ok: false, err: 'כבר לא ממתין' };
