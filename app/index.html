@@ -481,6 +481,11 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
   <label>מכשיר (כרטיס הלכידה מופיע כאן)
     <select id="devSel"></select>
   </label>
+  <div id="devPrevWrap" style="position:relative;width:480px;max-width:100%;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;margin:4px 0 8px">
+    <video id="devPrev" muted playsinline autoplay style="width:100%;height:100%;object-fit:contain;display:block" aria-label="תצוגה מקדימה של המקור הנבחר"></video>
+    <div id="devPrevMsg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:13px;text-align:center;padding:10px">טוען תצוגה מקדימה…</div>
+  </div>
+  <div id="devPrevInfo" role="status" aria-live="polite" style="font-size:12px;color:var(--dim);margin:-4px 0 8px;min-height:16px"></div>
   <label>רזולוציה מבוקשת
     <select id="resSel">
       <option value="3840x2160">4K — ‎3840×2160</option>
@@ -2693,9 +2698,54 @@ document.getElementById('addDevice').onclick = async () => {
     showErr('ℹ️ כדי לראות את שמות ערוצי האודיו, Chrome צריך הרשאת מיקרופון חד־פעמית.\nאם הופיעה בקשה — אשר אותה ופתח שוב את החלון. אם לא, לחץ על סמל המנעול בשורת הכתובת → מיקרופון → אפשר.');
   }
   dlg.showModal();
+  devPreview();
 };
 
 document.getElementById('devCancel').onclick = () => dlg.close();
+/* live preview of the chosen source inside the dialog - stopped before the source really opens */
+let prevStream = null, prevTimer = null, prevSeq = 0;
+function stopDevPreview() {
+  prevSeq++; clearInterval(prevTimer); prevTimer = null;
+  if (prevStream) { prevStream.getTracks().forEach(t => t.stop()); prevStream = null; }
+  const v = document.getElementById('devPrev'); if (v) v.srcObject = null;
+}
+async function devPreview() {
+  stopDevPreview();
+  const my = prevSeq, v = document.getElementById('devPrev'), msg = document.getElementById('devPrevMsg'), info = document.getElementById('devPrevInfo');
+  msg.hidden = false; msg.textContent = 'טוען תצוגה מקדימה…'; info.textContent = '';
+  if (!devSel.value) { msg.textContent = 'לא נבחר מכשיר'; return; }
+  const [w, h] = document.getElementById('resSel').value.split('x').map(Number);
+  const fps = +document.getElementById('fpsSel').value;
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: devSel.value }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } } }); }
+  catch (e) { if (my === prevSeq) msg.textContent = '⚠️ אין תמונה מהמכשיר הזה (' + (e.name === 'NotReadableError' ? 'הוא תפוס בתוכנה אחרת' : (e.message || e.name)) + ')'; return; }
+  if (my !== prevSeq) { st.getTracks().forEach(t => t.stop()); return; }
+  prevStream = st; v.srcObject = st; v.play().catch(() => {});
+  const tr = st.getVideoTracks()[0], set = tr.getSettings();
+  let last = null, t0 = performance.now(), frames = 0;
+  if (v.requestVideoFrameCallback) { const f = () => { frames++; if (prevStream === st) v.requestVideoFrameCallback(f); }; v.requestVideoFrameCallback(f); }
+  let dark = 0;
+  const cv = document.createElement('canvas'); cv.width = 16; cv.height = 9; const cx = cv.getContext('2d', { willReadFrequently: true });
+  prevTimer = setInterval(() => {
+    if (prevStream !== st) return;
+    const now = performance.now();
+    let real = null;
+    try { const s2 = tr.stats; if (s2 && s2.totalFrames != null) { if (last != null) real = (s2.totalFrames - last) * 1000 / (now - t0); last = s2.totalFrames; } } catch (_) {}
+    if (real == null) real = frames * 1000 / (now - t0);
+    frames = 0; t0 = now;
+    let luma = 255;
+    try { cx.drawImage(v, 0, 0, 16, 9); const px = cx.getImageData(0, 0, 16, 9).data; luma = 0; for (let i = 0; i < px.length; i += 4) luma += px[i] + px[i + 1] + px[i + 2]; luma /= px.length * 0.75; } catch (_) {}
+    dark = luma < 8 ? dark + 1 : 0;
+    msg.hidden = !(dark >= 2 || !v.videoWidth);
+    if (!v.videoWidth) msg.textContent = 'מחכה לתמונה…';
+    else if (dark >= 2) msg.textContent = 'המסך שחור - בדוק שהסטרימר דולק ושכבל ה-HDMI מחובר לכרטיס';
+    info.textContent = v.videoWidth ? 'מתקבל: ' + v.videoWidth + '×' + v.videoHeight + ' · ' + Math.round(real || set.frameRate || 0) + ' פריימים בשנייה' + (v.videoHeight && v.videoHeight < h ? ' (פחות ממה שביקשת)' : '') : '';
+  }, 1000);
+}
+devSel.addEventListener('change', devPreview);
+document.getElementById('resSel').addEventListener('change', devPreview);
+document.getElementById('fpsSel').addEventListener('change', devPreview);
+dlg.addEventListener('close', stopDevPreview);
 /* open an HDMI capture source; the same path is used by the dialog and by scheduled recordings */
 async function openHdmi(p) {
   const { devId, choice, w, h, fps } = p;
@@ -2769,6 +2819,8 @@ async function openSavedHdmi(cfg) {
 }
 
 document.getElementById('devOpen').onclick = async () => {
+  stopDevPreview(); // the card can't be opened twice at once on Windows
+  await new Promise(r => setTimeout(r, 250));
   const [w, h] = document.getElementById('resSel').value.split('x').map(Number);
   const fps = +document.getElementById('fpsSel').value;
   const devId = devSel.value;
