@@ -42,7 +42,11 @@ app.whenReady().then(() => setTimeout(async () => {
   const now = new Date(), ymd = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
   const day = JSON.parse((await req('GET', '/api/day?id=' + chs[0].id + '&ymd=' + ymd, token)).body).list;
   out.guide = chs.length === 2 && day.length > 5;
-  const fut = day.find(p => p.start > Date.now() + 60e3), past = day.find(p => p.end < Date.now());
+  let fut = day.find(p => p.start > Date.now() + 60e3), past = day.find(p => p.end < Date.now());
+  if (!fut) { // late in the day: take tomorrow's first programme
+    const tm = new Date(Date.now() + 864e5), ymd2 = tm.getFullYear() + '-' + (tm.getMonth() + 1) + '-' + tm.getDate();
+    fut = JSON.parse((await req('GET', '/api/day?id=' + chs[0].id + '&ymd=' + ymd2, token)).body).list.find(p => p.start > Date.now() + 60e3);
+  }
   const ch = { id: chs[0].id, name: chs[0].name, num: chs[0].num };
   out.record = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'record', args: { ch, p: fut } })).body);
   out.catch = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'catch', args: { ch, p: past } })).body);
@@ -65,7 +69,7 @@ app.whenReady().then(() => setTimeout(async () => {
   // taken names: automatic saves add " (2)"; a manual save asks - replace / keep both / cancel
   out.overwrite = await js(`(async () => {
     const T = window.__recutTest, dir = await navigator.storage.getDirectory(), prev = T.setOutDir(dir);
-    for await (const k of dir.keys()) await dir.removeEntry(k);
+    for await (const k of dir.keys()) await dir.removeEntry(k, { recursive: true });
     const b = t => new Blob([t]);
     await T.saveOut(b('a'), 'x.mp4', true); await T.saveOut(b('b'), 'x.mp4', true);
     const auto = T.lastSaved();
@@ -93,6 +97,17 @@ app.whenReady().then(() => setTimeout(async () => {
   out.quickStop = await (async () => { const r = await req('GET', '/api/quick/stop?t=' + token); return r.status === 200 && /עצר|לעצור/.test(r.body); })();
   await req('GET', '/api/quick/rec?t=' + token); await wait(800);
   out.stop = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'stop', args: {} })).body).ok;
+  await wait(1500);
+  // parts left behind by a cut-off recording are joined into one file
+  out.recover = await js(`(async () => {
+    const T = window.__recutTest; let prev; try { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('rec-test', { create: true }); prev = T.setOutDir(dir);
+    for await (const k of dir.keys()) await dir.removeEntry(k, { recursive: true });
+    for (const [n, t] of [['ep.part1.mp4', 'AAA'], ['ep.part2.mp4', 'BBB']]) { const w = await (await dir.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); }
+    await T.recoverParts();
+    const names = []; for await (const k of dir.keys()) names.push(k);
+    const txt = await (await (await dir.getFileHandle('ep.mp4')).getFile()).text();
+    return names.sort().join(',') + '|' + txt;
+  } catch (e) { return 'ERR ' + (e && e.message || e); } finally { T.setOutDir(prev); } })()`);
   // library + playing a file on the phone (with byte ranges, like Safari asks)
   const vidPath = path.join(DRV, 'פרק בדיקה.mp4'); fs.writeFileSync(vidPath, Buffer.alloc(200000, 7));
   await js(`window.__recutTest.fakeLib = [{ name: 'פרק בדיקה.mp4', path: ${JSON.stringify(vidPath)}, size: 200000, mtime: Date.now(), raw: false }]`);
@@ -153,7 +168,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

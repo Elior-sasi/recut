@@ -1081,7 +1081,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -1594,6 +1594,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       const mtype = mr.mimeType;
       if (sink) {
         const s2 = sink; sink = null;
+        finalizing++; // joining the parts into one file: an update restart here would cut it off
         try {
           s2.closed = true; clearInterval(s2.diskIv);
           await s2.chain;
@@ -1614,8 +1615,8 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
           else if (recOpts.onDone) recOpts.onDone(null, recSec);
         } catch (e2) {
           sinkSt.textContent = '';
-          showErr('⚠️ איחוד קובץ ההקלטה נכשל: ' + (e2.message || e2) + '\nחלקי ההקלטה (‎.part‎) נשארו בתיקייה — אפשר לאחד אותם ידנית או לפנות אליי.');
-        }
+          showErr('⚠️ איחוד קובץ ההקלטה נכשל: ' + (e2.message || e2) + '\nחלקי ההקלטה (‎.part‎) נשארו בתיקייה — Recut יאחד אותם בפעם הבאה שייפתח.');
+        } finally { finalizing--; }
         return;
       }
       const blob = new Blob(chunks, { type: mtype });
@@ -1723,6 +1724,36 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
 const RAW_BY_BLOB = new WeakMap(); // recording blob → its raw file name in the save folder
 const rawUsed = blob => { try { if (window.__recutUsed) window.__recutUsed(RAW_BY_BLOB.get(blob)); } catch (_) {} };
 // no date in file names (Elior's choice); a name already taken in the folder gets " (2)" when it's written - see freeName
+let finalizing = 0;
+window.__recutFinalizing = () => finalizing > 0;
+// a recording cut off before its parts were joined (Recut closed, an update, a crash): join the leftover
+// "<name>.partN.<ext>" files into "<name>.<ext>" the next time Recut opens, and tell the user
+async function recoverParts() {
+  if (!outDir) return;
+  try { if (outDir.queryPermission && (await outDir.queryPermission({ mode: 'readwrite' })) !== 'granted') return; } catch (_) { return; }
+  const groups = {};
+  for await (const [n, h] of outDir.entries()) {
+    const m = /^(.*)\.part(\d+)\.(mp4|webm)$/i.exec(n);
+    if (m && h.kind === 'file') (groups[m[1] + '\u0000' + m[3]] = groups[m[1] + '\u0000' + m[3]] || []).push({ n, i: +m[2], h });
+  }
+  for (const key of Object.keys(groups)) {
+    const [base, ext] = key.split('\u0000');
+    if (sources.some(x => x.recording && x.recording())) return; // never while recording (its parts look the same)
+    const parts = groups[key].sort((a, b) => a.i - b.i);
+    try {
+      finalizing++;
+      const name = await freeName(base + '.' + ext);
+      const fh = await outDir.getFileHandle(name, { create: true }), w = await fh.createWritable();
+      for (const p of parts) await w.write(await p.h.getFile());
+      await w.close();
+      for (const p of parts) { try { await outDir.removeEntry(p.n); } catch (_) {} }
+      const f = await fh.getFile();
+      try { if (window.__recutRawDone) window.__recutRawDone(name, f.size); } catch (_) {}
+      try { window.recut.bg.notify('Recut - הקלטה שוחזרה', '"' + name + '" נשמרה מהחלקים שנשארו אחרי ש-Recut נסגר.'); } catch (_) {}
+    } catch (e) { console.warn('recoverParts', e); } finally { finalizing--; }
+  }
+}
+window.__recutRecoverParts = recoverParts;
 function uniqueName(name) { return sanitize(name); }
 // the name for a recording that wasn't given one. The series card's next episode is used (and advanced) only when
 // the guide says that series is airing now, or when the guide doesn't know (VOD, a channel Recut didn't switch to)
@@ -3241,6 +3272,7 @@ if (NATIVE_APP) (() => {
     if (changed) save();
   }
   setInterval(tick, 5000);
+  setTimeout(() => { try { recoverParts(); } catch (_) {} }, 20000);
   if (window.__recutTest) Object.assign(window.__recutTest, { seriesTick: n => seriesAroundBroadcasts(n || Date.now()), setVod: v => { vod = v; }, schedItems: () => store.items });
 
   /* ---------- series: every new airing of a programme on that channel ---------- */
@@ -4478,6 +4510,7 @@ if (NATIVE_APP) (() => {
   const recSeen = new Map();
   // anything that an update restart would interrupt
   window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || !!pendingNext
+    || (window.__recutFinalizing && window.__recutFinalizing()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
     || queue.some(q => q.status === 'encoding');
   function remoteState() {
