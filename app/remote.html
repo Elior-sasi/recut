@@ -169,6 +169,19 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <input id="cnLen" class="field" type="number" inputmode="numeric" min="5" max="240" value="60">
     <button id="cnAdd" class="primary wide" style="margin:12px 0 8px">הוסף לתור</button>
   </details>
+  <details class="card" id="vdCard">
+    <summary><svg class="i" data-i="replay"></svg>הקלטת סדרה מ-VOD</summary>
+    <p class="m" style="margin:0 0 8px">Recut פותח את הסדרה ב-STING+, בוחר את הפרק ומקליט פרק אחרי פרק - כל פרק בקובץ משלו.</p>
+    <label class="s" for="vdName" style="display:block;margin:4px 0">שם הסדרה</label>
+    <input id="vdName" class="field" placeholder="ברוטו">
+    <label class="s" for="vdS" style="display:block;margin:8px 0 4px">עונה</label>
+    <input id="vdS" class="field" type="number" inputmode="numeric" min="1" max="99" value="1">
+    <label class="s" for="vdEps" style="display:block;margin:8px 0 4px">פרקים</label>
+    <input id="vdEps" class="field" placeholder="1-5 או 1, 4-7">
+    <label class="s" for="vdLen" style="display:block;margin:8px 0 4px">אורך פרק משוער בדקות (נקרא מהמסך כשאפשר)</label>
+    <input id="vdLen" class="field" type="number" inputmode="numeric" min="3" max="240" value="45">
+    <button id="vdGo" class="primary wide" style="margin:12px 0 8px">התחל להקליט</button>
+  </details>
   <div id="gList"></div>
 </section>
 
@@ -222,6 +235,10 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <button data-k="voldown" aria-label="הנמך קול"><svg class="i" data-i="voldown"></svg></button>
     <button data-k="mute" aria-label="השתק"><svg class="i" data-i="mute"></svg></button>
     <button data-k="chdown" aria-label="ערוץ קודם"><svg class="i" data-i="minus"></svg>ערוץ</button>
+  </div>
+  <div class="card" id="tyCard">
+    <label class="s" for="tyText" style="display:block;margin:0 0 4px">הקלדה בחיפוש של STING+ (המקלדת צריכה להיות פתוחה בטלוויזיה)</label>
+    <div style="display:flex;gap:8px"><input id="tyText" class="field" dir="auto" placeholder="הדרך של נועה" style="flex:1"><button id="tyGo" class="primary">הקלד</button></div>
   </div>
   <details class="card" id="qkCard">
     <summary><svg class="i" data-i="remote"></svg>כפתורי הקלטה מחוץ לאפליקציה</summary>
@@ -397,6 +414,7 @@ function renderHome() {
   tile('מקום פנוי', gb(S.disk && S.disk.free), !(S.disk && S.disk.free < 10e9));
   tile('סטרימר', S.tvList && S.tvList.length ? 'מחובר' : 'לא מחובר', !!(S.tvList && S.tvList.length));
   tile('ניווט חכם', S.ai ? 'מוכן' : 'לא מוגדר', !!S.ai);
+  tile('ADB לסטרימר', S.adb ? 'מחובר' : 'לא מחובר', !!S.adb);
   const up = $('upList'); up.innerHTML = '';
   const items = (S.items || []).filter(i => i.status !== 'recording');
   if (!items.length) up.appendChild(el('li', 'empty-note', 'אין הקלטות מתוזמנות. מתזמנים מהלוח.'));
@@ -525,6 +543,13 @@ $('cnAdd').onclick = () => {
   const title = $('cnTitle').value.trim();
   if (title.length < 2) { toast('כתוב שם של תוכנית'); $('cnTitle').focus(); return; }
   cmd('catchName', { title, ch: $('cnCh').value, which: $('cnWhich').value, len: $('cnLen').value }).then(r => { if (r && r.ok) { $('cnTitle').value = ''; $('cnWhich').value = ''; } });
+};
+$('tyGo').onclick = () => { const t = $('tyText').value.trim(); if (!t) { toast('כתוב מה להקליד'); $('tyText').focus(); return; } toast('מקליד…'); cmd('uiType', { text: t }).then(r => { if (r && r.ok) $('tyText').value = ''; }); };
+$('vdGo').onclick = () => {
+  const name = $('vdName').value.trim();
+  if (name.length < 2) { toast('כתוב שם של סדרה'); $('vdName').focus(); return; }
+  if (!$('vdEps').value.trim()) { toast('כתוב אילו פרקים, למשל 1-5'); $('vdEps').focus(); return; }
+  cmd('vodStart', { name, S: $('vdS').value, eps: $('vdEps').value, len: $('vdLen').value });
 };
 $('wNotify').onclick = () => addW('notify'); $('wRecord').onclick = () => addW('record');
 

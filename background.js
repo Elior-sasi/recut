@@ -116,7 +116,8 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:adb', async (_e, host, on) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' };
-    if (on === false) { t.adb = false; writeJson('tv.json', { list }); return { ok: true }; }
+    if (on === false) { t.adb = false; t.adbOff = true; writeJson('tv.json', { list }); return { ok: true }; }
+    t.adbOff = false;
     const r = await adb().connect(t.host);
     if (r.ok) { t.adb = true; writeJson('tv.json', { list }); }
     return r;
@@ -156,7 +157,23 @@ function setup(getWin, iconDir) {
   ipcMain.handle('drive:clearDone', () => drive.clearDone());
   ipcMain.handle('drive:states', (_e, files) => (files || []).map(f => drive.state(f)));
 
-  const tvStat = () => { const l = tvList(); return l.length ? { list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; };
+  // ADB connects by itself: a minute after start and every 30 min, for each streamer the user didn't switch it off on.
+  // The first time the TV asks to allow this computer - one notification asks the user to approve it there.
+  let adbAsked = {};
+  async function adbAuto() {
+    const list = tvList();
+    for (const t of list) {
+      if (t.adbOff) continue;
+      let r; try { r = await adb().connect(t.host); } catch (_) { continue; }
+      const cur = tvList(), x = cur.find(y => y.host === t.host); if (!x) continue;
+      if (r.ok && !x.adb) { x.adb = true; writeJson('tv.json', { list: cur }); }
+      if (!r.ok && r.state === 'unauthorized' && !adbAsked[t.host]) { adbAsked[t.host] = true; sendWin('bg:notifyReq', 'Recut - אישור בטלוויזיה', 'בטלוויזיה מופיעה שאלה "לאפשר ניפוי באגים?" - סמן "תמיד מהמחשב הזה" ואשר. כך Recut יפתח את STING+ ויבחר פרקים בדיוק.'); }
+      if (!r.ok && x.adb && r.state === 'none') { /* streamer off / asleep: keep the flag, try again later */ }
+    }
+  }
+  setTimeout(() => adbAuto().catch(() => {}), 60e3);
+  setInterval(() => adbAuto().catch(() => {}), 30 * 60e3);
+  const tvStat = () => { const l = tvList(); return l.length ? { list: l.map(t => ({ host: t.host, name: t.name || t.host, adb: !!t.adb })) } : null; };
   require('./remote').create({
     getWin, appDir: path.join(__dirname, 'app'), iconFile: path.join(iconDir, 'normal.png'),
     dataFile, readJson, writeJson, ipcMain,
