@@ -2664,12 +2664,17 @@ document.getElementById('addDevice').onclick = async () => {
     return;
   }
   devSel.innerHTML = '';
+  const openIds = new Set(sources.filter(x => x.kind === 'hdmi' && x.card && x.card.isConnected).map(x => x.deviceId));
   for (const d of devs) {
     const o = document.createElement('option');
     o.value = d.deviceId;
-    o.textContent = d.label || 'מכשיר וידאו';
+    o.textContent = (d.label || 'מכשיר וידאו') + (openIds.has(d.deviceId) ? ' (כבר פתוח)' : '');
+    if (openIds.has(d.deviceId)) o.disabled = true;
     devSel.appendChild(o);
   }
+  const free = [...devSel.options].find(o => !o.disabled);
+  if (!free) { showErr('ℹ️ כל כרטיסי הלכידה כבר פתוחים. כדי לפתוח מחדש, סגור קודם את המקור הפתוח (✕).'); return; }
+  devSel.value = free.value;
   const audSel = document.getElementById('audSel');
   const listAuds = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
   let auds = await listAuds();
@@ -2749,6 +2754,9 @@ dlg.addEventListener('close', stopDevPreview);
 /* open an HDMI capture source; the same path is used by the dialog and by scheduled recordings */
 async function openHdmi(p) {
   const { devId, choice, w, h, fps } = p;
+  // one card per capture device: opening it again just brings the open one forward
+  const already = sources.find(x => x.kind === 'hdmi' && (x.deviceId === devId || (p.devLabel && x.deviceLabel === p.devLabel)) && x.card && x.card.isConnected);
+  if (already) { try { already.card.scrollIntoView({ block: 'center' }); already.card.focus(); } catch (_) {} return already; }
   let audio = false;
   if (choice !== '__none') {
     let aid = null;
