@@ -157,7 +157,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('drive:clearDone', () => drive.clearDone());
   ipcMain.handle('drive:states', (_e, files) => (files || []).map(f => drive.state(f)));
 
-  // ADB connects by itself: a minute after start and every 30 min, for each streamer the user didn't switch it off on.
+  // ADB connects by itself right after start (and checks every 30 min; every use reconnects if needed), for each streamer the user didn't switch it off on.
   // The first time the TV asks to allow this computer - one notification asks the user to approve it there.
   let adbAsked = {};
   async function adbAuto() {
@@ -171,7 +171,7 @@ function setup(getWin, iconDir) {
       if (!r.ok && x.adb && r.state === 'none') { /* streamer off / asleep: keep the flag, try again later */ }
     }
   }
-  setTimeout(() => adbAuto().catch(() => {}), 60e3);
+  setTimeout(() => adbAuto().catch(() => {}), 3000);
   setInterval(() => adbAuto().catch(() => {}), 30 * 60e3);
   const tvStat = () => { const l = tvList(); return l.length ? { list: l.map(t => ({ host: t.host, name: t.name || t.host, adb: !!t.adb })) } : null; };
   require('./remote').create({

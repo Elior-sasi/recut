@@ -88,6 +88,8 @@ module.exports.create = ({ dataFile }) => {
   // uiautomator dump → [{text, desc, id, cls, focused, bounds}] (only nodes with something to say)
   async function uiTree(host) {
     const t = target(host);
+    // reconnect if the adb server or the link dropped (cheap when already connected)
+    if ((await run(['-s', t, 'get-state'], 4000)).out.trim() !== 'device') { const c = await connect(host); if (!c.ok) return c; }
     const d = await run(['-s', t, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], 20000);
     let xml = d.out;
     if (!/<hierarchy/.test(xml)) { await run(['-s', t, 'shell', 'uiautomator', 'dump', '/sdcard/recut-ui.xml'], 20000); xml = (await run(['-s', t, 'shell', 'cat', '/sdcard/recut-ui.xml'], 10000)).out; }
