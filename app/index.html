@@ -3239,12 +3239,13 @@ if (NATIVE_APP) (() => {
     catch (e) { try { ctl = await freeCard(); } catch (e2) { return fail(e2.message || String(e2)); } }
     it.cardLabel = ctl.deviceLabel || '';
     const host = tvHostFor(ctl.deviceLabel);
-    await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000)); // wake the streamer
+    await R.tv.tune({ host, appLink: LS.get('recutTvApp', '') || undefined }); await new Promise(r => setTimeout(r, 12000)); // wake the streamer and open the TV app (STING+) so the AI starts inside it
     const d = new Date(it.air);
     const goal = it.byName
       ? `Inside the TV app, find the programme "${it.title}"${it.ch ? ' from the channel "' + it.ch + '"' : ''} in its catch-up / replay section ` +
         `(it may be called "צפייה חוזרת", "קאצ'אפ", "Catch up" or "שודר לאחרונה") or with the app's search. ` +
         (it.which ? `The wanted episode: ${it.which}. ` : 'Pick the most recent episode that already aired. ') +
+        `The TV app is already open - do not go back to the streamer's home screen. ` +
         `Put the focus on its Play / watch-from-start button.`
       : `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
       `The app may call this "צפייה חוזרת", "קאצ'אפ", "Catch up", "שודר לאחרונה", "מהתחלה" or show it when moving back in the TV guide. ` +
