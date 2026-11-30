@@ -3386,7 +3386,7 @@ if (NATIVE_APP) (() => {
         `(it may be called "צפייה חוזרת", "קאצ'אפ", "Catch up" or "שודר לאחרונה") or with the app's search. ` +
         (it.which ? `The wanted episode: ${it.which}. ` : 'Pick the most recent episode that already aired. ') +
         `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` +
-        `In STING+ / yes the top menu has a "CatchUp" item and a search (magnifier) icon; the menu runs right-to-left, so from "ראשי" press LEFT to reach the next items. Searching by name is usually fastest: on the search keyboard type the name letter by letter, and as soon as the wanted title shows in the list under the keyboard, move DOWN to it and press OK. Do not press the "חיפוש" button after only one letter. ` +
+        `In STING+ / yes the top menu has a "CatchUp" item and a search (magnifier) icon; the menu runs right-to-left, so from "ראשי" press LEFT to reach the next items. Searching by name is usually fastest: on the search keyboard type the name letter by letter, and as soon as the wanted title shows in the list under the keyboard, move DOWN to it and press OK. Do not press the "חיפוש" button after only one letter.  STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.` +
         `Put the focus on its Play / watch-from-start button.`
       : `Open the catch-up / replay of a TV programme that already aired, inside the TV app. ` +
       `The app may call this "צפייה חוזרת", "קאצ'אפ", "Catch up", "שודר לאחרונה", "מהתחלה" or show it when moving back in the TV guide. ` +
@@ -3463,7 +3463,9 @@ if (NATIVE_APP) (() => {
   };
   // two JPEG data URLs of nearly the same picture (a rotating banner still counts as a change, so compare sizes loosely)
   const sameFrame = (a, b) => Math.abs(a.length - b.length) < a.length * 0.004;
-  async function aiNavigate(ctl, host, goal, it) {
+  let navigating = 0; // AI navigation in progress: an update restart would cut it off
+  async function aiNavigate(ctl, host, goal, it) { navigating++; try { return await aiNavigate0(ctl, host, goal, it); } finally { navigating--; } }
+  async function aiNavigate0(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');
     const hist = [];
     let lastShot = '', stops = 0, wrongApp = false;
@@ -3659,7 +3661,7 @@ if (NATIVE_APP) (() => {
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
       const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button. ` +
         (appLink ? `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` : '') +
-        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: type the name letter by letter and as soon as it shows in the list under the keyboard, move DOWN to it and press OK.`);
+        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: type the name letter by letter and as soon as it shows in the list under the keyboard, move DOWN to it and press OK. STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.`);
       $('vStart').disabled = false;
       if (!nav.ok) {
         fail('ניווט AI נעצר: ' + nav.err + (item ? '' : '. פתח ידנית את פרק ' + E0 + ', עצור אותו בהתחלה ולחץ "המשך לקטע הבא".'));
@@ -4475,7 +4477,7 @@ if (NATIVE_APP) (() => {
   // what the phone sees
   const recSeen = new Map();
   // anything that an update restart would interrupt
-  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun
+  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || !!pendingNext
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
     || queue.some(q => q.status === 'encoding');
   function remoteState() {
