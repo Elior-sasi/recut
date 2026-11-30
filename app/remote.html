@@ -109,6 +109,7 @@ video{width:100%;border-radius:var(--r-card);background:#000}
 .tv .ping{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:2px solid var(--t1);opacity:0;pointer-events:none}
 .tv .ping.on{animation:ping .35s var(--ease)}
 @keyframes ping{from{opacity:.8;transform:scale(.6)}to{opacity:0;transform:scale(1.2)}}
+.qk{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px;border-top:1px solid var(--line)}
 .hint{color:var(--t3);font-size:.8125rem;text-align:center;margin:-4px 0 12px}
 body.fs{padding:0;overflow:hidden}
 body.fs main>section:not(#pRemote),body.fs nav,body.fs .top{display:none!important}
@@ -218,6 +219,12 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <button data-k="mute" aria-label="השתק"><svg class="i" data-i="mute"></svg></button>
     <button data-k="chdown" aria-label="ערוץ קודם"><svg class="i" data-i="minus"></svg>ערוץ</button>
   </div>
+  <details class="card" id="qkCard">
+    <summary><svg class="i" data-i="remote"></svg>כפתורי הקלטה מחוץ לאפליקציה</summary>
+    <p class="m" style="margin:0 0 8px">לקיצורי דרך של אייפון (Control Center, כפתור הפעולה, Siri). בכל קיצור יש פעולה אחת: "קבל תוכן מ-URL" עם הקישור. עובד ברשת של הבית.</p>
+    <div class="qk"><span class="t">הקלט עכשיו</span><button id="qkRec">העתק קישור</button></div>
+    <div class="qk"><span class="t">עצור הקלטה</span><button id="qkStop">העתק קישור</button></div>
+  </details>
   <section class="block" aria-labelledby="hNum">
     <h2 id="hNum">מעבר לערוץ</h2>
     <div class="numout" id="numOut" aria-live="polite"></div>
@@ -639,6 +646,17 @@ $('tvFs').onclick = () => setFs(!document.body.classList.contains('fs'));
 $('tvFsExit').onclick = () => setFs(false);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('fs')) setFs(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('fs')) setFs(false); });
+
+/* ---------- links for iPhone Shortcuts ---------- */
+const quickUrl = what => location.origin + '/api/quick/' + what + '?t=' + encodeURIComponent(token);
+const copyQuick = async (what, label) => {
+  const url = quickUrl(what);
+  try { await navigator.clipboard.writeText(url); toast('הקישור של "' + label + '" הועתק'); }
+  catch (_) { await ask('העתק את הקישור הזה:\n' + url, 'סגור'); }
+};
+$('qkRec').onclick = () => copyQuick('rec', 'הקלט עכשיו');
+$('qkStop').onclick = () => copyQuick('stop', 'עצור הקלטה');
+$('qkRec').setAttribute('aria-label', 'העתק קישור לקיצור הקלט עכשיו'); $('qkStop').setAttribute('aria-label', 'העתק קישור לקיצור עצור הקלטה');
 
 /* ---------- polling: only while the app is on screen ---------- */
 const tickAll = async () => { if (document.hidden) return; await refresh(); syncTv(); };
