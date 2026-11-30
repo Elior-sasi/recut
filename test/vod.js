@@ -26,6 +26,7 @@ app.whenReady().then(() => setTimeout(async () => {
     const blob=new Blob([bin],{type:'video/mp4'});
     const card=await window.__recutTest.addClip(blob,'video/mp4',25,'בדיקה',true,152,'סדרה (מקור)');
     await new Promise(r=>setTimeout(r,1500));
+    { const tl = card.querySelector('.tl'); delete tl.dataset.wave; card.querySelector('.wavebtn').click(); for (let i = 0; i < 60 && !tl.dataset.wave; i++) await new Promise(r=>setTimeout(r,250)); window.__wave = !!tl.dataset.wave; }
     window.__fb = await card.findBreaks(); await window.__recutTest.vodSplit(card,{name:'הסדרה',S:2,E0:4,N:3,L:50,live:[],t0:Date.now(),P:{eps:[4,5,6,9],runIx:0,ai:false},runs:[[4,5,6],[9]]});
     const q=[...document.querySelectorAll('.qitem')].map(x=>x.querySelector('.qname').textContent+' '+x.querySelector('.qmeta span:last-child').textContent);
     const T = window.__recutTest;
@@ -69,7 +70,7 @@ app.whenReady().then(() => setTimeout(async () => {
     pauseRes.auto = auto;
     localStorage.removeItem('recutVodPaused');
     await new Promise(r=>setTimeout(r,1700)); pauseRes.barGone = document.getElementById('serVod').hidden;
-    return {pauseRes, q, stat: document.getElementById('vStat').textContent, fb: window.__fb, eps, runs, label: T.epsLabel(eps), nextShown: !document.getElementById('vNext').hidden};
+    return {wave: window.__wave, pauseRes, q, stat: document.getElementById('vStat').textContent, fb: window.__fb, eps, runs, label: T.epsLabel(eps), nextShown: !document.getElementById('vNext').hidden};
   })()`, true);
   if (process.env.SHOT) {
     await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
@@ -81,7 +82,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

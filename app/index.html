@@ -2234,7 +2234,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   });
 
   if (blob.size < 8e8) buildThumbs(url, dur, tl); // skip filmstrip on huge files
-  if (hasAudio) buildWaveAuto(blob, tl);          // auto waveform on smaller files
+  if (hasAudio && !(NATIVE && blob.size > 3e8)) buildWaveAuto(blob, tl); // small files: decoded right here
 
   /* engine-based waveform for big files (audio-only decode — fast) */
   card.querySelector('.wavebtn').onclick = async () => {
@@ -2245,11 +2245,13 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     try {
       status('🎵 מפיק גל שמע...');
       const ff = await getFFmpeg(status);
-      await ffPut(ff, 'wv.' + inExt, blob);
-      const code = await ff.exec(['-i', 'wv.' + inExt, '-map', 'a:0', '-ac', '1', '-ar', '400', '-f', 'u8', 'wave.raw']);
+      // the desktop engine reads the recording where it is; only the browser fallback needs a copy
+      let input = NATIVE ? window.recut.pathOf(blob) : '', tmp = '';
+      if (!input) { tmp = 'wv.' + inExt; await ffPut(ff, tmp, blob); input = tmp; }
+      const code = await ff.exec(['-i', input, '-map', 'a:0', '-ac', '1', '-ar', '400', '-f', 'u8', 'wave.raw']);
       if (code !== 0) throw new Error('חילוץ השמע נכשל');
       const u8 = await ff.readFile('wave.raw');
-      try { await ff.deleteFile('wv.' + inExt); await ff.deleteFile('wave.raw'); } catch (_) {}
+      try { if (tmp) await ff.deleteFile(tmp); await ff.deleteFile('wave.raw'); } catch (_) {}
       drawWave(tl, i => ((u8[i] == null ? 128 : u8[i]) - 128) / 128, u8.length);
       btn.textContent = '🎵 הסתר';
       status('✅ גל השמע מוצג על ציר הזמן', 'ok');
@@ -2257,6 +2259,8 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       status('❌ הפקת גל השמע נכשלה: ' + (fsGoneMsg(e2) || e2.message || e2), 'err');
     } finally { btn.disabled = false; }
   };
+  // big recordings (a whole episode is 1-3 GB): the desktop engine reads only the sound, so do it by itself
+  if (hasAudio && NATIVE && blob.size > 3e8) setTimeout(() => { if (!tl.dataset.wave) card.querySelector('.wavebtn').click(); }, 1200);
 
   /* Premiere-style drag on the timeline = select in/out range */
   let dragSel = null;
