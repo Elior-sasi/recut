@@ -2901,15 +2901,23 @@ function setCardTv(devLabel, host) {
 }
 const tvHostFor = devLabel => { const c = cardCfgs().find(x => x.devLabel === devLabel); return c && c.tvHost || undefined; };
 /* a capture card that is free right now: an open one that isn't recording, or a saved one that isn't open */
+const isCam = l => /webcam|web cam|camera|integrated|facetime|מצלמ/i.test(l || '');
 async function freeCard(prefLabel) {
-  const cfgs = cardCfgs();
-  const want = prefLabel ? cfgs.filter(c => c.devLabel === prefLabel) : cfgs;
+  let cfgs = cardCfgs();
+  if (!prefLabel) {
+    // a card wired to a streamer first, the one used last next; a laptop camera only if nothing else exists
+    const last = (() => { try { return (JSON.parse(localStorage.getItem('recutLastHdmi') || 'null') || {}).devLabel; } catch (_) { return ''; } })();
+    const score = c => (c.tvHost ? 4 : 0) + (sources.some(x => x.kind === 'hdmi' && x.deviceLabel === c.devLabel) ? 2 : 0) + (c.devLabel === last ? 1 : 0) - (isCam(c.devLabel) ? 10 : 0);
+    const real = cfgs.filter(c => !isCam(c.devLabel));
+    cfgs = (real.length ? real : cfgs).slice().sort((a, b) => score(b) - score(a));
+  }
+  const want = prefLabel ? cardCfgs().filter(c => c.devLabel === prefLabel) : cfgs;
   for (const c of want) {
     const open = sources.find(x => x.kind === 'hdmi' && x.deviceLabel === c.devLabel);
     if (open && !open.recording()) return open;
     if (!open) { try { return await openSavedHdmi(c); } catch (_) {} }
   }
-  if (!prefLabel) { const any = sources.find(x => x.kind === 'hdmi' && !x.recording()); if (any) return any; }
+  if (!prefLabel) { const any = sources.find(x => x.kind === 'hdmi' && !x.recording() && !isCam(x.deviceLabel)); if (any) return any; }
   if (!cfgs.length) throw new Error('עוד לא נפתח אף מקור HDMI - פתח פעם אחת את "📡 מקור HDMI"');
   throw new Error(prefLabel ? 'כרטיס הלכידה "' + prefLabel + '" תפוס או לא מחובר' : 'כל כרטיסי הלכידה תפוסים או לא מחוברים');
 }
@@ -3216,7 +3224,7 @@ if (NATIVE_APP) (() => {
     catch (e) { catchRun = null; it.status = 'failed'; it.note = e.message || String(e); save(); }
   }
   async function startCatchup0(it) {
-    catchRun = it; it.status = 'starting'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את הצפייה החוזרת…'; save();
+    catchRun = it; it.abort = false; if (isCam(it.cardLabel)) it.cardLabel = ''; it.status = 'starting'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את הצפייה החוזרת…'; save();
     const when = it.byName ? 'לפי שם' : dayLabel(it.air) + ' ' + hhmm(it.air);
     const fail = msg => {
       catchRun = null;
@@ -3243,7 +3251,8 @@ if (NATIVE_APP) (() => {
       `Programme: "${it.title}". Channel: "${it.ch}"${it.num ? ' (channel number ' + it.num + ')' : ''}. ` +
       `Aired on ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} at ${hhmm(it.air)}. ` +
       `Pick exactly that airing (that date and time), not another episode, and put the focus on its Play / watch-from-start button.`;
-    const nav = await aiNavigate(ctl, host, goal);
+    const nav = await aiNavigate(ctl, host, goal, it);
+    if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
     if (!nav.ok) return fail('ניווט AI נעצר: ' + nav.err);
     const dur = (it.airEnd - it.air) / 1000;
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
@@ -3300,11 +3309,12 @@ if (NATIVE_APP) (() => {
     c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
     return c.toDataURL(q ? 'image/jpeg' : 'image/png', q || undefined);
   };
-  async function aiNavigate(ctl, host, goal) {
+  async function aiNavigate(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');
     const hist = [];
     let empty = 0;
     for (let step = 1; step <= 30; step++) {
+      if (it && it.abort) return { ok: false, err: 'בוטל' };
       vStat('🤖 ניווט AI: צעד ' + step + ' - מסתכל על המסך…');
       const r = await R.ai.step(grab(video, 1280, 0.8), goal, hist.slice(-24));
       if (r.error) return { ok: false, err: r.error };
@@ -4017,6 +4027,12 @@ if (NATIVE_APP) (() => {
         const b = el('button', 'btn'); b.textContent = it.status === 'pending' ? 'בטל' : 'הסר מהרשימה';
         b.setAttribute('aria-label', b.textContent + ': ' + it.title);
         b.onclick = () => { store.items = store.items.filter(x => x !== it); save(); };
+        act.appendChild(b);
+      }
+      if (it.status === 'starting' && it.type === 'catchup') {
+        const b = el('button', 'btn'); b.textContent = 'עצור';
+        b.setAttribute('aria-label', 'עצור את החיפוש: ' + it.title);
+        b.onclick = () => { it.abort = true; it.note = 'עוצר…'; save(); };
         act.appendChild(b);
       }
       if (it.status === 'recording') {
