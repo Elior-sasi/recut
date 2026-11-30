@@ -4509,7 +4509,36 @@ if (NATIVE_APP) (() => {
 
   /* ---------- the phone: library + watch commands ---------- */
   const VIDEO = /\.(mp4|mkv|webm|mov|m4v|ts)$/i;
+  const RTC = new Map();
   const EXTRA_CMD = {
+    // smooth live picture on the phone: a direct WebRTC link on the home network (no server in between)
+    async rtc(a) {
+      const src = previewSrc(); const v = src && src.card.querySelector('video');
+      const ms = v && v.srcObject;
+      if (!ms || !ms.getVideoTracks().length) return { ok: false, err: 'אין תמונה - כרטיס הלכידה לא פתוח' };
+      if (!a.sdp || String(a.sdp).length > 60000) return { ok: false, err: 'בקשה לא תקינה' };
+      for (const [k, x] of RTC) if (Date.now() - x.t > 4 * 3600e3 || RTC.size > 2) { try { x.pc.close(); } catch (_) {} RTC.delete(k); }
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      RTC.set(id, { pc, t: Date.now() });
+      pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) { try { pc.close(); } catch (_) {} RTC.delete(id); } };
+      for (const tr of [...ms.getVideoTracks(), ...ms.getAudioTracks()]) {
+        const snd = pc.addTrack(tr, ms);
+        if (tr.kind === 'video') {
+          // 720p is plenty on a phone and keeps the PC's encoder light while recording
+          const h = (tr.getSettings && tr.getSettings().height) || 1080;
+          snd._scale = Math.max(1, h / 720);
+        }
+      }
+      await pc.setRemoteDescription({ type: 'offer', sdp: String(a.sdp) });
+      await pc.setLocalDescription(await pc.createAnswer());
+      for (const snd of pc.getSenders()) if (snd.track && snd.track.kind === 'video') {
+        try { const p0 = snd.getParameters(); p0.encodings = p0.encodings && p0.encodings.length ? p0.encodings : [{}]; p0.encodings[0].maxBitrate = 3500000; p0.encodings[0].scaleResolutionDownBy = snd._scale || 1; p0.encodings[0].maxFramerate = 30; p0.degradationPreference = 'maintain-framerate'; await snd.setParameters(p0); } catch (_) {}
+      }
+      await new Promise(r => { if (pc.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 2500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
+      return { ok: true, id, sdp: pc.localDescription.sdp, audio: ms.getAudioTracks().length > 0 };
+    },
+    async rtcClose(a) { const x = RTC.get(a.id); if (x) { try { x.pc.close(); } catch (_) {} RTC.delete(a.id); } return { ok: true }; },
     // the phone's remote tab: open the capture card if no picture is up yet
     async openSource() {
       if (previewSrc()) return { ok: true, msg: 'התמונה כבר פתוחה' };

@@ -100,6 +100,8 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-pad.png'), (await w2.webContents.capturePage()).toPNG());
   // the live picture on the remote tab: either frames arrive or it says why not, and full screen toggles
   out.tvPic = await w2.webContents.executeJavaScript(`(!document.getElementById('tvImg').hidden) || /כרטיס|טוען/.test(document.getElementById('tvEmptyTxt').textContent)`);
+  await wait(5000);
+  out.rtc = await w2.webContents.executeJavaScript(`(() => { const v = document.getElementById('tvVid'); return !v.hidden && v.videoWidth > 0 ? v.videoWidth + 'x' + v.videoHeight : 'none:' + rtcState; })()`);
   out.fastFrame = [200, 204].includes((await req('GET', '/api/frame?fast=1', token)).status);
   out.fs = await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click(); const a = document.body.classList.contains('fs') && getComputedStyle(document.getElementById('tvPic')).position === 'fixed'; document.getElementById('tvFsExit').click(); a && !document.body.classList.contains('fs')`);
   if (process.env.SHOT) { await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click()`); await wait(300); fs.writeFileSync(path.join(__dirname, 'remote-fs.png'), (await w2.webContents.capturePage()).toPNG()); await w2.webContents.executeJavaScript(`document.getElementById('tvFsExit').click()`); }
@@ -108,7 +110,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
