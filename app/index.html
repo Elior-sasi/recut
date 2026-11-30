@@ -4409,23 +4409,38 @@ if (NATIVE_APP) (() => {
   $('gvGrid').onclick = () => setView('grid'); $('gvList').onclick = () => setView('list');
   const gridChannels = () => {
     const f = channels.filter(c => favs.includes(c.id));
-    return (f.length ? f : [...channels].sort((a, b) => (+a.num || 9999) - (+b.num || 9999)).slice(0, 12))
-      .sort((a, b) => (+a.num || 9999) - (+b.num || 9999));
+    return (f.length ? f : [...channels]).sort((a, b) => (+a.num || 9999) - (+b.num || 9999));
   };
   const PX = 4; // pixels per minute
   async function loadGrid() {
     if (!channels.length) return;
     const k = +daySel.value, d = new Date(); d.setDate(d.getDate() + k);
-    const key = ymd(d), list = gridChannels();
-    $('tvMsg').textContent = (favs.length ? '' : 'מוצגים הערוצים הראשיים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי לבחור מה מופיע כאן. ') + 'טוען…';
+    const key = ymd(d), list = gridChannels().slice(0, 14); // the first rows now; the rest load as they scroll into view
+    $('tvMsg').textContent = (favs.length ? '' : 'מוצגים כל הערוצים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי להציג רק אותם. ') + 'טוען…';
     if (gridDay !== key) { gridLists.clear(); gridDay = key; }
     let i = 0;
     const worker = async () => { while (i < list.length) { const c = list[i++]; if (gridLists.has(c.id)) continue; try { gridLists.set(c.id, await R.epg.day(c.id, key)); } catch (_) { gridLists.set(c.id, []); } } };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    $('tvMsg').textContent = favs.length ? '' : 'מוצגים הערוצים הראשיים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי לבחור מה מופיע כאן.';
+    $('tvMsg').textContent = favs.length ? '' : 'מוצגים כל הערוצים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי להציג רק אותם.';
     renderGrid();
   }
+  // rows further down load their programmes when they scroll into view, then the grid redraws (keeping the scroll)
+  let lazyIO = null, lazyQ = new Set(), lazyT = null;
+  function lazyObs() {
+    if (lazyIO) return lazyIO;
+    lazyIO = new IntersectionObserver(ents => {
+      for (const e of ents) if (e.isIntersecting && e.target.dataset.lazy) { lazyQ.add(e.target.dataset.lazy); lazyIO.unobserve(e.target); }
+      if (lazyQ.size && !lazyT) lazyT = setTimeout(async () => {
+        const ids = [...lazyQ]; lazyQ.clear(); const day = gridDay;
+        await Promise.all(ids.map(async id => { try { gridLists.set(id, await R.epg.day(id, day)); } catch (_) { gridLists.set(id, []); } }));
+        lazyT = null;
+        if (day === gridDay) { const box = $('gGrid'), top = box.scrollTop, left = box.scrollLeft; renderGrid(); box.scrollTop = top; box.scrollLeft = left; }
+      }, 250);
+    }, { root: $('gGrid'), rootMargin: '300px 0px' });
+    return lazyIO;
+  }
   function renderGrid() {
+    if (lazyIO) lazyIO.disconnect();
     const box = $('gGrid'); if (box.hidden) return;
     const k = +daySel.value, d0 = new Date(); d0.setDate(d0.getDate() + k); d0.setHours(0, 0, 0, 0);
     const t0 = d0.getTime(), W = 24 * 60 * PX, now = Date.now(), q = $('tvQ').value.trim();
@@ -4440,6 +4455,7 @@ if (NATIVE_APP) (() => {
       const row = el('div', 'grow');
       const nm = el('div', 'gch'); if (c.num) nm.appendChild(el('b', '', String(c.num))); nm.appendChild(document.createTextNode(c.name)); row.appendChild(nm);
       const lane = el('div', 'glane'); lane.style.width = W + 'px';
+      if (!gridLists.has(c.id)) { row.dataset.lazy = c.id; lazyObs().observe(row); }
       for (const p of gridLists.get(c.id) || []) {
         const a = Math.max(p.start, t0), b = Math.min(p.end, t0 + 864e5); if (b <= a) continue;
         if (q && !p.title.includes(q)) continue;
