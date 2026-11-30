@@ -229,27 +229,30 @@ async function ftvDay(siteId, ymd) {
     .filter(p => p.title && isFinite(p.start) && isFinite(p.end));
 }
 let epgSource = 'yes';
+// Hebrew channel names, as yes shows them on its guide page (the API gives English names only), by channel number
+const HE_NAMES = {"4": "yes ישראלי", "8": "yes דוקו", "9": "ישראל פלוס", "10": "ערוץ הכלכלה", "11": "כאן 11", "12": "קשת 12", "13": "רשת 13", "14": "ערוץ 14", "16": "ערוץ 16", "17": "ערוץ הדרמות הטורקיות+", "21": "ערוץ הדרמות הטורקיות 2", "22": "ערוץ הדרמות הטורקיות 3", "23": "ערוץ 23 - רק ישראלי", "24": "ערוץ 24 החדש", "25": "הערוץ הים תיכוני", "27": "ערוץ ההומור", "30": "ערוץ הדרמות הישראליות", "32": "הערוץ הים תיכוני+", "33": "מכאן", "35": "ויוה טלנובלות", "36": "ויוה איסטנבול", "37": "ויוה וינטג'", "38": "הערוץ הים תיכוני 2", "39": "ערוץ הדרמות הספרדיות 1", "40": "ערוץ הדרמות הספרדיות 2", "44": "ערוץ ההיסטוריה", "45": "ערוץ ההיסטוריה HD", "46": "ערוץ האקשן העולמי 1", "51": "ספורט 1", "52": "ספורט 2", "53": "ספורט 3", "54": "ספורט 4", "63": "מוטורויז'ן", "65": "בית+", "66": "ערוץ העיצוב", "67": "ערוץ הנופש", "68": "ערוץ האהבה", "69": "ערוץ האופנה הישראלי", "70": "ערוץ הריאליטי", "71": "ערוץ השעשועונים", "72": "ערוץ הטיולים", "73": "ערוץ האוכל", "74": "ערוץ החיים הטובים", "75": "דרמות יומיות", "78": "יויו", "79": "שירי ילדותי", "80": "כאן חינוכית", "81": "בייבי", "82": "הופ!", "83": "ילדות ישראלית", "86": "ערוץ הכוכבים", "87": "ערוץ הילדים", "93": "ערוץ ג'וניור", "95": "לולי", "96": "ילדותי", "97": "ערוץ הידברות", "98": "ערוץ 98", "99": "ערוץ הכנסת", "109": "ערוץ הסרטים הים תיכוני 2", "110": "ערוץ האקשן העולמי 2", "111": "ערוץ הסרטים הים תיכוני 1", "112": "ערוץ הדרמות ההודיות 1", "113": "ערוץ הדרמות ההודיות 2", "114": "בוליווד - סרטים הודים", "115": "בוליווד - סדרות", "116": "ערוץ הבריאות", "117": "ערוץ אגו", "200": "מוזיקה il", "201": "במה ישראלית", "210": "ערוץ המוסיקה היוונית", "221": "דוק - ערוץ הבריאות של ישראל", "311": "כאן 11 מונגש", "312": "קשת 12 מונגש", "313": "רשת 13 מונגש", "511": "כאן 11 מונגש"};
 async function epgChannels() {
   if (MOCK) return [{ id: '12', name: 'קשת 12', num: 12, logo: '' }, { id: '13', name: 'רשת 13', num: 13, logo: '' }];
-  const cache = readJson('epg-channels-v2.json', null);
+  const cache = readJson('epg-channels-v3.json', null);
   if (cache && Date.now() - cache.t < 24 * 3600e3 && cache.list.length) return cache.list;
   try {
     const d = await getJson('https://svc.yes.co.il/api/content/broadcast-schedule/channels?page=0&pageSize=1000');
     const list = (d.items || d.channels || []).map(c => ({
       id: String(pick(c, 'channelId', 'id')),
-      name: String(pick(c, 'title', 'name') || ''),
+      name: HE_NAMES[String(pick(c, 'channelNumber', 'number', 'lcn'))] || String(pick(c, 'title', 'name') || ''),
+      en: String(pick(c, 'title', 'name') || ''),
       num: pick(c, 'channelNumber', 'number', 'lcn'),
       logo: pick(c, 'logoUrl', 'logo', 'imageUrl', 'image') || ''
     })).filter(c => c.id && c.name);
     if (!list.length) throw new Error('empty');
     epgSource = 'yes';
-    writeJson('epg-channels-v2.json', { t: Date.now(), list });
+    writeJson('epg-channels-v3.json', { t: Date.now(), list });
     return list;
   } catch (e) {
     // yes changed or is down - the nightly backup copy on GitHub (yes + freetv channels)
     try {
       const list = await ghChannels();
-      if (list.length) { epgSource = 'github'; writeJson('epg-channels-v2.json', { t: Date.now(), list }); return list; }
+      if (list.length) { epgSource = 'github'; writeJson('epg-channels-v3.json', { t: Date.now(), list }); return list; }
     } catch (_) {}
     if (cache && cache.list) return cache.list; // stale is better than nothing
     throw e;
@@ -274,7 +277,7 @@ async function epgDay(id, ymd) {
   // tidy old guide files
   try {
     for (const f of fs.readdirSync(app.getPath('userData'))) {
-      if (/^epg-.*\.json$/.test(f) && f !== 'epg-channels-v2.json') {
+      if (/^epg-.*\.json$/.test(f) && f !== 'epg-channels-v3.json') {
         const st = fs.statSync(dataFile(f)); if (Date.now() - st.mtimeMs > 9 * 86400e3) fs.unlinkSync(dataFile(f));
       }
     }
