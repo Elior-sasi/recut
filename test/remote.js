@@ -76,6 +76,8 @@ app.whenReady().then(() => setTimeout(async () => {
     T.setOutDir(prev);
     return [auto, rep, repTxt, keep, can].join('|');
   })()`);
+  out.quickResume = await (async () => { const r = await req('GET', '/api/quick/resume?t=' + token); return r.status === 200 && /אין סדרה מושהית/.test(String(r.body)); })();
+  out.quickPause = await (async () => { const r = await req('GET', '/api/quick/pause?t=' + token); return r.status === 200 && /אין הקלטת סדרה/.test(String(r.body)); })();
   out.quickBad = (await req('GET', '/api/quick/stop?t=nope')).status;
   out.quickStop = await (async () => { const r = await req('GET', '/api/quick/stop?t=' + token); return r.status === 200 && /עצר|לעצור/.test(r.body); })();
   await req('GET', '/api/quick/rec?t=' + token); await wait(800);
@@ -135,7 +137,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

@@ -104,10 +104,11 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
     if (!p.startsWith('/api/')) { res.writeHead(404); res.end(); return; }
     // the video player can't send headers: the token rides in the query for this one
     // iPhone Shortcuts (Control Center / Action button / Siri): one plain GET, answer as short text to show or speak
-    if (p === '/api/quick/stop' || p === '/api/quick/rec') {
+    const QUICK = { '/api/quick/stop': ['stop', {}], '/api/quick/rec': ['recNow', {}], '/api/quick/pause': ['vodPause', { when: 'end' }], '/api/quick/pausenow': ['vodPause', { when: 'now' }], '/api/quick/resume': ['vodResume', {}] };
+    if (QUICK[p]) {
       const txt = (code, t) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(t); };
       if (!tokenOk(req, u.searchParams.get('t'))) { txt(401, 'קוד השלט לא תקף - העתק שוב את הקישור מאפליקציית Recut'); return; }
-      const r = await ask(p.endsWith('stop') ? 'stop' : 'recNow', {});
+      const r = await ask(QUICK[p][0], QUICK[p][1]);
       txt(200, r.ok ? (r.msg || 'בוצע') : (r.err || 'לא הצליח')); return;
     }
     if (!tokenOk(req, p === '/api/video' ? u.searchParams.get('t') : '')) { json(res, 401, { ok: false, err: 'קוד השלט לא תקף - סרוק שוב את הקוד מ-Recut' }); return; }

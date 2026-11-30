@@ -224,6 +224,9 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <p class="m" style="margin:0 0 8px">לקיצורי דרך של אייפון (Control Center, כפתור הפעולה, Siri). בכל קיצור יש פעולה אחת: "קבל תוכן מ-URL" עם הקישור. עובד ברשת של הבית.</p>
     <div class="qk"><span class="t">הקלט עכשיו</span><button id="qkRec">העתק קישור</button></div>
     <div class="qk"><span class="t">עצור הקלטה</span><button id="qkStop">העתק קישור</button></div>
+    <div class="qk"><span class="t">השהה סדרה (בסוף הפרק)</span><button id="qkPause">העתק קישור</button></div>
+    <div class="qk"><span class="t">השהה סדרה עכשיו</span><button id="qkPauseNow">העתק קישור</button></div>
+    <div class="qk"><span class="t">המשך סדרה</span><button id="qkResume">העתק קישור</button></div>
   </details>
   <section class="block" aria-labelledby="hNum">
     <h2 id="hNum">מעבר לערוץ</h2>
@@ -673,6 +676,9 @@ const copyQuick = async (what, label) => {
 };
 $('qkRec').onclick = () => copyQuick('rec', 'הקלט עכשיו');
 $('qkStop').onclick = () => copyQuick('stop', 'עצור הקלטה');
+for (const [id, what, label] of [['qkPause', 'pause', 'השהה סדרה'], ['qkPauseNow', 'pausenow', 'השהה סדרה עכשיו'], ['qkResume', 'resume', 'המשך סדרה']]) {
+  $(id).onclick = () => copyQuick(what, label); $(id).setAttribute('aria-label', 'העתק קישור לקיצור ' + label);
+}
 $('qkRec').setAttribute('aria-label', 'העתק קישור לקיצור הקלט עכשיו'); $('qkStop').setAttribute('aria-label', 'העתק קישור לקיצור עצור הקלטה');
 
 /* ---------- polling: only while the app is on screen ---------- */
