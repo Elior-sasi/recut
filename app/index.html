@@ -1823,6 +1823,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   const url = URL.createObjectURL(blob);
   const defName = preName || ((window.__recutSeriesBusy && window.__recutSeriesBusy()) ? betweenName() : nextName());
   const card = el('div', 'card');
+  card.dataset.clip = '1';
   card.tabIndex = 0;
   card.innerHTML = `
     <div class="chead">
@@ -2600,8 +2601,25 @@ if (NATIVE_APP) {
     };
     bar.appendChild(b);
     document.body.insertBefore(bar, document.body.firstChild);
+    // install by itself once Recut is idle: nothing recording or about to, nothing being saved,
+    // and no editing in progress (no open clips, or nobody touched Recut for 30 minutes)
+    clearInterval(window.__autoUpdIv);
+    window.__autoUpdIv = setInterval(async () => {
+      const busy = window.__recutBusy ? window.__recutBusy() : true;
+      const clips = document.querySelectorAll('[data-clip]').length;
+      const idleMin = (Date.now() - lastInput) / 60000;
+      if (busy || curProgFill || (clips && idleMin < 30) || idleMin < 2) return;
+      clearInterval(window.__autoUpdIv);
+      bar.firstChild.textContent = 'מתקין את הגרסה החדשה - Recut ייפתח מחדש בעוד רגע';
+      try { localStorage.setItem('recutAutoUpdated', String(v)); } catch (_) {}
+      if (!(await window.recut.installUpdate())) window.__autoUpdIv = null;
+    }, 60000);
   });
+  // after an automatic update: say so once
+  try { const au = localStorage.getItem('recutAutoUpdated'); if (au) { localStorage.removeItem('recutAutoUpdated'); window.recut.version().then(cur => { try { window.recut.bg.notify('Recut עודכן', 'עכשיו בגרסה ' + cur); } catch (_) {} }); } } catch (_) {}
 }
+let lastInput = Date.now();
+for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { lastInput = Date.now(); }, { capture: true, passive: true });
 
 /* ---------- screen / window picker (desktop app) ---------- */
 if (NATIVE_APP && window.recut.onPickSource) {
@@ -4347,6 +4365,10 @@ if (NATIVE_APP) (() => {
 
   // what the phone sees
   const recSeen = new Map();
+  // anything that an update restart would interrupt
+  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun
+    || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
+    || queue.some(q => q.status === 'encoding');
   function remoteState() {
     const now = Date.now();
     const recs = sources.filter(x => x.recording());

@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('recut', {
   },
   onUpdateReady: cb => ipcRenderer.on('update-ready', (_e, v) => cb(v)),
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
   openExternal: url => ipcRenderer.invoke('app:openExternal', url),
   // screen/window picker: cb(list) must resolve to {id, audio} or null
   onPickSource: cb => ipcRenderer.on('pick-source', async (_e, token, list) => {

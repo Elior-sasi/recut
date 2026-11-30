@@ -272,8 +272,9 @@ function setupUpdates(win) {
     return true;
   });
   const check = () => updater.checkForUpdates().catch(() => {});
+  ipcMain.handle('update:check', () => { check(); return true; });
   setTimeout(check, 8000);
-  setInterval(check, 4 * 3600 * 1000);
+  setInterval(check, 20 * 60 * 1000); // a new version is found within ~20 minutes, no restart needed
 }
 
 app.on('window-all-closed', () => { for (const p of procs.values()) { try { p.kill(); } catch (_) {} } cleanup(); app.quit(); });
