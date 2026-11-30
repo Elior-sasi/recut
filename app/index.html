@@ -1081,7 +1081,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -1520,7 +1520,9 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   let sink = null; // direct-to-disk recording state
   let recOpts = {};
   const startRec = async (opts = {}) => {
-    recOpts = opts || {};
+    recOpts = Object.assign({}, opts || {});
+    // no name given (record button, hotkey, phone): the series card's next episode only if that series is what's on
+    if (!recOpts.name && NATIVE_APP) { try { recOpts.name = await autoRecName(); } catch (_) {} }
     if (recOpts.stopAfter > 0) {
       const d = Math.round(recOpts.stopAfter);
       card.querySelector('.autoh').value = Math.floor(d / 3600);
@@ -1722,6 +1724,19 @@ const RAW_BY_BLOB = new WeakMap(); // recording blob → its raw file name in th
 const rawUsed = blob => { try { if (window.__recutUsed) window.__recutUsed(RAW_BY_BLOB.get(blob)); } catch (_) {} };
 // no date in file names (Elior's choice); a name already taken in the folder gets " (2)" when it's written - see freeName
 function uniqueName(name) { return sanitize(name); }
+// the name for a recording that wasn't given one. The series card's next episode is used (and advanced) only when
+// the guide says that series is airing now, or when the guide doesn't know (VOD, a channel Recut didn't switch to)
+async function autoRecName() {
+  if (window.__recutSeriesBusy && window.__recutSeriesBusy()) return betweenName();
+  const SR = window.__recutSeries ? window.__recutSeries() : null;
+  let p = null; try { p = window.__recutNowAiring ? await Promise.race([window.__recutNowAiring(), new Promise(r => setTimeout(() => r(null), 2500))]) : null; } catch (_) {} // never hold the start back
+  const nz = t => String(t || '').replace(/[֑-ׇ]/g, '').replace(/["'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (SR && SR.id && SR.title) {
+    if (!p || nz(p.title).includes(nz(SR.title)) || nz(SR.title).includes(nz(p.title))) return nextName();
+    return sanitize(p.title);
+  }
+  return p ? sanitize(p.title) : nextName();
+}
 // a recording made while a VOD series is running or paused: don't use up the series' next episode name
 function betweenName() { const d = new Date(); return sanitize('הקלטה ' + d.getDate() + '.' + (d.getMonth() + 1) + ' ' + pad(d.getHours()) + '.' + pad(d.getMinutes())); }
 /* warn before the disk fills up - checks now and every minute while recording */
@@ -3274,6 +3289,7 @@ if (NATIVE_APP) (() => {
   /* ---------- what's on now: the last channel Recut switched to + the guide ---------- */
   function noteTune(num, chId) { LS.set('recutLastTune', { num: String(num), chId: chId || '', t: Date.now() }); }
   if (R.remote && R.remote.onTuned) R.remote.onTuned(num => noteTune(num));
+  window.__recutNowAiring = () => nowAiring();
   async function nowAiring() {
     const lt = LS.get('recutLastTune', null);
     if (!lt || Date.now() - lt.t > 12 * 3600e3) return null;
@@ -3380,10 +3396,17 @@ if (NATIVE_APP) (() => {
     if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
     if (!nav.ok) return fail('ניווט AI נעצר: ' + nav.err);
     const dur = (it.airEnd - it.air) / 1000;
+    // the replay's real end decides; these are only the safety limits. TMDB's runtime (if the series card knows
+    // this show) is a floor, so a black ad break in the middle is never taken for the end
+    const SR = window.__recutSeries ? window.__recutSeries() : null;
+    const sameShow = SR && SR.title && norm(SR.title) === norm(it.title);
+    const rt = sameShow ? (((SR.eps || {})[SR.season] || []).find(x => x.e === SR.ep) || {}).runtime || 0 : 0;
+    const minS = Math.max(rt * 60 * 0.9, it.byName ? dur * 0.5 : dur * 0.8);
+    const maxS = it.byName ? dur * 1.5 : dur + 600;
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
     notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
     await ctl.start({
-      name: it.title + ' (' + catchDate(it.air) + ')', stopAfter: Math.round(dur + 300),
+      name: it.title + ' (' + catchDate(it.air) + ')', stopAfter: Math.round(maxS),
       onDone: async (card, recSec) => {
         catchRun = null;
         it.status = recSec > 30 ? 'done' : 'failed';
@@ -3397,10 +3420,12 @@ if (NATIVE_APP) (() => {
       }
     });
     setTimeout(() => R.tv.key('ok', host), 1200); // play the airing the AI found
-    catchWatch(ctl, dur, host);
+    catchWatch(ctl, minS, host);
   }
   // stops when the programme is over: after most of its length, a frozen + silent screen (the app's menu)
-  function catchWatch(ctl, dur, host) {
+  // a screen that barely moves: a frozen picture, or the end screen with a small spinner (STING+'s blue circle)
+  const stillish = (cur, prev) => { let moved = 0; for (let i = 0; i < cur.length; i++) if (Math.abs(cur[i] - prev[i]) > 10) moved++; return moved / cur.length < 0.04; };
+  function catchWatch(ctl, minS, host) {
     const video = ctl.card.querySelector('video'), t0 = Date.now();
     const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18;
     const cx = cv.getContext('2d', { willReadFrequently: true });
@@ -3415,14 +3440,15 @@ if (NATIVE_APP) (() => {
         const px = cx.getImageData(0, 0, 32, 18).data, n = px.length / 4;
         let df = 0; const cur = new Float32Array(n);
         for (let i = 0; i < px.length; i += 4) { cur[i >> 2] = (px[i] * 3 + px[i + 1] * 6 + px[i + 2]) / 10; if (prev) df += Math.abs(cur[i >> 2] - prev[i >> 2]); }
-        diff = prev ? df / n : 99; prev = cur;
+        diff = prev ? df / n : 99; var calm = prev ? stillish(cur, prev) : false; prev = cur;
       } catch (_) {}
       let rms = 0; if (an) { an.getFloatTimeDomainData(buf); for (const x of buf) rms += x * x; rms = Math.sqrt(rms / buf.length); }
-      if (diff < 1.2 && (!an || rms < 0.004)) { if (!still) still = now; } else { still = 0; okAt = 0; }
+      if ((diff < 1.2 || calm) && (!an || rms < 0.004)) { if (!still) still = now; } else { still = 0; okAt = 0; }
       const el2 = (now - t0) / 1000;
       // early on: a frozen screen is a pop-up or the player waiting - one OK
-      if (still && now - still > 20000 && el2 < dur * 0.8 && !okAt) { okAt = now; R.tv.key('ok', host); }
-      if (still && now - still > (el2 > dur * 0.8 ? 25000 : 90000)) { clearInterval(iv); ctl.stop(); }
+      if (still && now - still > 20000 && el2 < minS && !okAt) { okAt = now; R.tv.key('ok', host); }
+      // past the floor: the replay is over once the screen stays still and silent (12s), else only after 90s
+      if (still && now - still > (el2 > minS ? 12000 : 90000)) { clearInterval(iv); ctl.stop(); }
     }, 1000);
   }
 
@@ -3748,9 +3774,10 @@ if (NATIVE_APP) (() => {
       try {
         cx.drawImage(video, 0, 0, 32, 18);
         const d = cx.getImageData(0, 0, 32, 18).data;
-        let sum = 0, df = 0;
-        for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; sum += y; if (prev) df += Math.abs(y - prev[i >> 2]); }
+        let sum = 0, df = 0, moved = 0;
+        for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; sum += y; if (prev) { const dd = Math.abs(y - prev[i >> 2]); df += dd; if (dd > 10) moved++; } }
         const n = d.length / 4; luma = sum / n; diff = prev ? df / n : 99;
+        if (prev && moved / n < 0.04) diff = Math.min(diff, 1); // only a small spinner moves: counts as a still screen
         prev = prev || new Float32Array(n); for (let i = 0; i < d.length; i += 4) prev[i >> 2] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10;
       } catch (_) {}
       let rms = 0;
@@ -4498,7 +4525,8 @@ if (NATIVE_APP) (() => {
           const p = await nowAiring();
           const until = p ? p.end + cfg.padA * 60e3 : 0;
           const busy = window.__recutSeriesBusy && window.__recutSeriesBusy();
-          const nm = SR && SR.id && SR.title && !busy ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
+          const onAir = !p || norm(p.title).includes(norm(SR && SR.title || '')) || norm(SR && SR.title || '-').includes(norm(p.title));
+          const nm = SR && SR.id && SR.title && !busy && onAir ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
           await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
           res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
         } else if (c === 'cancel') {
