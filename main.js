@@ -6,6 +6,9 @@ const os = require('os');
 const { spawn, execFile } = require('child_process');
 
 app.setAppUserModelId('il.eliorsasi.recut');
+// one bad reply from a device must not freeze the whole app behind an error box
+process.on('uncaughtException', e => console.error('uncaught:', e));
+process.on('unhandledRejection', e => console.error('unhandled rejection:', e));
 const bg = require('./background');
 
 // one Recut at a time - a second launch (desktop icon, wake timer) just shows the running one

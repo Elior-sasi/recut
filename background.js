@@ -310,6 +310,9 @@ function tvList() {
   if (Array.isArray(t.list)) return t.list.filter(x => x.cert && x.cert.key);
   return t.cert && t.cert.key ? [{ host: t.host, name: t.host, cert: t.cert }] : [];
 }
+// the streamer can answer a request with an error message (e.g. an app link it won't open);
+// the library emits it as 'error' on an inner object nobody listens to, which would crash Recut
+function noErr(r) { try { for (const o of [r, r.remoteManager, r.pairingManager]) if (o && !o.listenerCount('error')) o.on('error', e => console.warn('streamer error:', e && (e.error || e.message) || e)); } catch (_) {} }
 function tvPair(sender, host, name) {
   return new Promise(resolve => {
     try { if (pairing) quiet(pairing); } catch (_) {}
@@ -324,7 +327,7 @@ function tvPair(sender, host, name) {
       quiet(r); pairing = null;
       finish({ ok: true });
     });
-    r.start().then(ok => { if (!ok) finish({ ok: false, err: 'החיבור לסטרימר נכשל' }); }).catch(err => finish({ ok: false, err: String(err && err.message || err) }));
+    r.start().then(ok => { if (!ok) finish({ ok: false, err: 'החיבור לסטרימר נכשל' }); }).catch(err => finish({ ok: false, err: String(err && err.message || err) })); noErr(r);
     setTimeout(() => finish({ ok: false, err: 'הזמן עבר - לא התקבלה תשובה מהסטרימר' }), 120000);
   });
 }
@@ -344,7 +347,7 @@ function withRemote(fn, timeoutMs = 20000, host) {
     r.on('ready', async () => {
       try { await fn(r); finish({ ok: true }); } catch (e) { finish({ ok: false, err: String(e && e.message || e) }); }
     });
-    r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) }));
+    r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) })); noErr(r);
     setTimeout(() => finish({ ok: false, err: 'הסטרימר לא ענה' }), timeoutMs);
   });
 }
@@ -382,7 +385,7 @@ function tvCurrentApp(host) {
     const finish = v => { if (!done) { done = true; quiet(r); resolve(v); } };
     r.on('current_app', pkg => { if (pkg) finish({ ok: true, app: String(pkg) }); });
     r.on('unpaired', () => finish({ ok: false, err: 'הסטרימר ביטל את החיבור - צריך לחבר מחדש' }));
-    r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) }));
+    r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) })); noErr(r);
     setTimeout(() => finish({ ok: false, err: 'הסטרימר לא אמר איזו אפליקציה פתוחה' }), 10000);
   });
 }
