@@ -340,7 +340,7 @@ function withRemote(fn, timeoutMs = 20000, host) {
   return new Promise(resolve => {
     const { AndroidRemote } = atv();
     const r = new AndroidRemote(t.host, { service_name: 'Recut', cert: t.cert });
-    r.on('powered', v => { r._powered = !!v; });
+    r.on('powered', v => { r._powered = !!v; }); r.on('current_app', a => { r._app = String(a || ''); });
     let done = false;
     const finish = v => { if (!done) { done = true; quiet(r); resolve(v); } };
     r.on('unpaired', () => finish({ ok: false, err: 'הסטרימר ביטל את החיבור - צריך לחבר מחדש' }));
@@ -360,7 +360,15 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
     for (let i = 0; i < 15 && r._powered === undefined; i++) await sleep(100);
     if (r._powered === false) { r.sendKey(K.KEYCODE_POWER, D.SHORT); await sleep(4000); }
     else { r.sendKey(K.KEYCODE_WAKEUP, D.SHORT); await sleep(1500); }
-    if (appLink) { r.sendAppLink(/^[a-z][\w]*(\.[\w]+)+$/i.test(appLink) ? 'market://launch?id=' + appLink : appLink); await sleep(waitApp); } // a bare package name opens that app
+    if (appLink) {
+      const pkg = /^[a-z][\w]*(\.[\w]+)+$/i.test(appLink) ? appLink : '';
+      for (let i = 0; i < 10 && r._app === undefined; i++) await sleep(100);
+      if (!(pkg && r._app === pkg)) {
+        // another app in front (e.g. NEXT TV's sign-in) can swallow the launch, and then the digits land in its fields: go home first
+        if (r._app && r._app !== pkg) { r.sendKey(K.KEYCODE_HOME, D.SHORT); await sleep(1500); }
+        r.sendAppLink(pkg ? 'market://launch?id=' + pkg : appLink); await sleep(waitApp); // a bare package name opens that app
+      }
+    }
     for (const ch of String(number || '').replace(/\D/g, '')) {
       r.sendKey(K['KEYCODE_' + ch], D.SHORT);
       await sleep(350);
