@@ -3109,7 +3109,7 @@ if (NATIVE_APP) (() => {
     const busy = new Set(sources.filter(x => x.recording()).map(x => x.deviceLabel));
     store.items.forEach(i => { if (i !== it && i.cardLabel && ['starting', 'recording'].includes(i.status)) busy.add(i.cardLabel); });
     store.items.forEach(i => { if (i !== it && i.cardLabel && i.status === 'pending' && i.start < it.end && i.end > it.start) busy.add(i.cardLabel); });
-    const c = cardCfgs().find(x => !busy.has(x.devLabel));
+    const c = cardCfgs().find(x => !busy.has(x.devLabel) && !isCam(x.devLabel)) || cardCfgs().find(x => !busy.has(x.devLabel));
     it.cardLabel = c ? c.devLabel : '';
     return it.cardLabel;
   }
@@ -3163,7 +3163,7 @@ if (NATIVE_APP) (() => {
   // then go back to it once the in-between recording is over
   function seriesAroundBroadcasts(now) {
     if (vod && !vod.pause && vod.ctl) {
-      const otherFree = cardCfgs().some(c => c.devLabel !== vod.ctl.deviceLabel && !sources.some(x => x.deviceLabel === c.devLabel && x.recording()));
+      const otherFree = cardCfgs().some(c => c.devLabel !== vod.ctl.deviceLabel && !isCam(c.devLabel) && !sources.some(x => x.deviceLabel === c.devLabel && x.recording()));
       const next = !otherFree && store.items.filter(i => i.status === 'pending' && i.type !== 'catchup' && i.type !== 'vod')
         .map(i => i.start - cfg.padB * 60e3).filter(t => t > now - 60e3).sort((a, b) => a - b)[0];
       if (next) {
@@ -3605,7 +3605,8 @@ if (NATIVE_APP) (() => {
     const later = P.runIx > 0;
     const until = Date.now() + N * L * 1300;
     const clash = store.items.find(i => i !== item && i.status === 'pending' && i.start - cfg.padB * 60e3 < until);
-    if (!item && clash && cardCfgs().length < 2 && !confirm('יש הקלטה מתוזמנת ב-' + dayLabel(clash.start) + ' ' + hhmm(clash.start) + ' (' + clash.title + '), וכרטיס הלכידה יהיה תפוס בהקלטת הסדרה. להמשיך בכל זאת?')) return;
+    const realCards = cardCfgs().filter(c => !isCam(c.devLabel)).length;
+    if (clash && realCards < 2) vStat('ℹ️ יש הקלטה מתוזמנת ב-' + hhmm(clash.start) + ' (' + clash.title + ') - הסדרה תושהה לפניה ותחזור אחריה.');
     let ctl;
     try { ctl = await freeCard(P.card || undefined); } catch (e) { fail(e.message || String(e)); return; }
     const st0 = await R.tv.status();
