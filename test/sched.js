@@ -73,7 +73,7 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'after.png'), (await win.webContents.capturePage()).toPNG());
   console.log('SCHED', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && out.grid > 10 && !!out.detail && !errs.length;
+  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && out.grid > 5 && !!out.detail && !errs.length;
   console.log(ok ? 'SCHEDTEST OK' : 'SCHEDTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

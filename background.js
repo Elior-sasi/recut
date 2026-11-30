@@ -93,6 +93,13 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
   ipcMain.handle('tv:keys', (_e, keys, host) => tvKeys(keys, host));
   ipcMain.handle('tv:text', (_e, text, host) => tvText(text, host));
+  ipcMain.handle('tv:keysLive', (_e, keys, host) => tvKeysLive(keys, host));
+  // the streamer's on-screen UI through ADB (texts, ids, bounds, which element has focus)
+  ipcMain.handle('tv:ui', async (_e, host) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };
+    try { return await adb().uiTree(t.host); } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   // series / season / episode names: TMDB through Unwatch's server (the key stays there, not in this public app)
   const META = 'https://unwatch-one.vercel.app/api/';
   const metaCache = new Map();
@@ -468,7 +475,7 @@ async function tvKeysLive(names, host) {
   try {
     const r = await liveRemote(host);
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
-    for (const name of (names || []).slice(0, 8)) { const k = K[KEYS[String(name).toLowerCase()] || '']; if (k != null) { r.sendKey(k, D.SHORT); await sleep(120); } }
+    for (const name of (names || []).slice(0, 16)) { const k = K[KEYS[String(name).toLowerCase()] || '']; if (k != null) { r.sendKey(k, D.SHORT); await sleep(180); } }
     return { ok: true };
   } catch (e) { dropLive(); return tvKeys(names, host); } // fall back to a fresh connection
 }

@@ -471,6 +471,8 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <div class="tvrow">
         <label>בדיקה: הקלד בשדה החיפוש שפתוח בטלוויזיה <input type="text" id="tvTypeTxt" dir="auto" aria-label="טקסט להקלדה בסטרימר" style="width:200px"></label>
         <button class="btn" id="tvType">הקלד</button>
+        <button class="btn" id="tvFind">🔎 חפש ובחר פרק (ADB)</button>
+        <label>פרק <input type="text" id="tvFindEp" dir="auto" placeholder="3 / האחרון" aria-label="איזה פרק לבחור" style="width:90px"></label>
       </div>
       <div class="tvrow">
         <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
@@ -3420,7 +3422,7 @@ if (NATIVE_APP) (() => {
     };
     const st = await R.tv.status();
     if (!(st && st.paired)) return fail('צריך סטרימר מחובר (לשונית "סטרימר")');
-    if (!(await R.ai.status())) return fail('צריך ניווט AI - התקן את ה-AI המובנה בלשונית "הגדרות"');
+    if (!(await R.ai.status()) && !(it.byName && st.list && st.list.some(t => t.adb))) return fail('צריך ניווט AI - התקן את ה-AI המובנה בלשונית "הגדרות"');
     let ctl;
     try { ctl = await freeCard(it.cardLabel || undefined); }
     catch (e) { try { ctl = await freeCard(); } catch (e2) { return fail(e2.message || String(e2)); } }
@@ -3440,17 +3442,25 @@ if (NATIVE_APP) (() => {
       `Programme: "${it.title}". Channel: "${it.ch}"${it.num ? ' (channel number ' + it.num + ')' : ''}. ` +
       `Aired on ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} at ${hhmm(it.air)}. ` +
       `Pick exactly that airing (that date and time), not another episode, and put the focus on its Play / watch-from-start button.`;
-    const nav = await aiNavigate(ctl, host, goal, it);
+    // ADB connected: STING+'s screens are read as text - search, result and episode without the AI
+    let nav = null, uiMin = null;
+    if (it.byName && st.list && st.list.some(t => t.adb)) {
+      const r = await uiFindByName(host, it.title, it.which, m => { it.note = m; save(); });
+      if (r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא: ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
+      else { it.note = r.err + ' - עובר לניווט AI'; save(); }
+    }
+    if (!nav) nav = await aiNavigate(ctl, host, goal, it);
     if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
     if (!nav.ok) return fail('ניווט AI נעצר: ' + nav.err);
+    if (uiMin) { it.airEnd = it.air + uiMin * 60e3; } // the app says how long the episode is
     const dur = (it.airEnd - it.air) / 1000;
     // the replay's real end decides; these are only the safety limits. TMDB's runtime (if the series card knows
     // this show) is a floor, so a black ad break in the middle is never taken for the end
     const SR = window.__recutSeries ? window.__recutSeries() : null;
     const sameShow = SR && SR.title && norm(SR.title) === norm(it.title);
     const rt = sameShow ? (((SR.eps || {})[SR.season] || []).find(x => x.e === SR.ep) || {}).runtime || 0 : 0;
-    const minS = Math.max(rt * 60 * 0.9, it.byName ? dur * 0.5 : dur * 0.8);
-    const maxS = it.byName ? dur * 1.5 : dur + 600;
+    const minS = uiMin ? uiMin * 60 * 0.9 : Math.max(rt * 60 * 0.9, it.byName ? dur * 0.5 : dur * 0.8);
+    const maxS = uiMin ? uiMin * 60 + 180 : it.byName ? dur * 1.5 : dur + 600;
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
     notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
     await ctl.start({
@@ -3512,6 +3522,152 @@ if (NATIVE_APP) (() => {
   const sameFrame = (a, b) => Math.abs(a.length - b.length) < a.length * 0.004;
   let navigating = 0; // AI navigation in progress: an update restart would cut it off
   async function aiNavigate(ctl, host, goal, it) { navigating++; try { return await aiNavigate0(ctl, host, goal, it); } finally { navigating--; } }
+  /* ---------- navigating STING+ by its on-screen UI (ADB reads texts + focus): exact, no AI ---------- */
+  const U = {
+    box: b => { const m = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(b || ''); return m ? { x1: +m[1], y1: +m[2], x2: +m[3], y2: +m[4], cx: (+m[1] + +m[3]) / 2, cy: (+m[2] + +m[4]) / 2, w: +m[3] - +m[1], h: +m[4] - +m[2] } : null; },
+    sleep: ms => new Promise(r => setTimeout(r, window.__recutUiSim ? 1 : ms)),
+    norm: t => String(t || '').replace(/[֑-ׇ"'״׳`.,:!?\-–]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+  };
+  async function uiRead(host) {
+    const r = window.__recutUiSim ? window.__recutUiSim.ui() : R.tv.ui ? await R.tv.ui(host) : null;
+    if (!r || !r.ok) return null;
+    const nodes = r.nodes.map(n => Object.assign({}, n, { b: U.box(n.bounds) })).filter(n => n.b);
+    return { nodes, focus: nodes.find(n => n.focused) || null };
+  }
+  const uiKeys = (keys, host) => !keys.length ? Promise.resolve({ ok: true }) : window.__recutUiSim ? Promise.resolve(window.__recutUiSim.keys(keys)) : (R.tv.keysLive || R.tv.keys)(keys, host);
+  // move the focus onto a node: arrows toward it, checking the focus after each step
+  async function uiMoveTo(host, pick, maxSteps = 30) {
+    let same = 0, lastKey = '', prev = '', single = false;
+    for (let i = 0; i < maxSteps; i++) {
+      const u = await uiRead(host); if (!u || !u.focus) return null;
+      const t = pick(u); if (!t) return null;
+      const f = u.focus.b, tb = t.b;
+      if (tb.cx >= f.x1 && tb.cx <= f.x2 && tb.cy >= f.y1 - 8 && tb.cy <= f.y2 + 60) return u;
+      const sig = u.focus.bounds;
+      same = sig === prev ? same + 1 : 0; prev = sig;
+      const dy = tb.cy - f.cy, dx = tb.cx - f.cx;
+      let key = Math.abs(dy) > Math.max(f.h / 2, 40) ? (dy > 0 ? 'down' : 'up') : (dx > 0 ? 'right' : 'left');
+      if (same && key === lastKey) key = /up|down/.test(key) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'); // stuck: try the other axis
+      if (same > 3) return null;
+      // several steps at once when the target is far on one axis
+      const opp = { left: 'right', right: 'left', up: 'down', down: 'up' };
+      if (opp[key] === lastKey) single = true; // overshot once: from now on one step at a time
+      const n = !single && /left|right/.test(key) ? Math.max(1, Math.min(6, Math.floor(Math.abs(dx) / Math.max(f.w * 1.6, 90)))) : 1;
+      lastKey = key;
+      await uiKeys(Array(n).fill(key), host);
+      await U.sleep(350);
+    }
+    return null;
+  }
+  const isKey = n => n.id === 'widget_search_CTextView';
+  const hubVisible = u => u && u.nodes.some(n => n.id === 'widget_main_hub_menu_item_text' && n.text === 'ראשי');
+  // back to STING+'s top menu (BACK until it shows), then the magnifier → the search keyboard
+  async function uiOpenSearch(host) {
+    let u = await uiRead(host);
+    for (let i = 0; i < 5 && u && !hubVisible(u) && !u.nodes.some(isKey); i++) { await uiKeys(['back'], host); await U.sleep(1200); u = await uiRead(host); }
+    if (!u) return false;
+    if (u.nodes.some(isKey)) return true;
+    if (!hubVisible(u)) return false;
+    const glyph = n => n.id === 'widget_main_hub_menu_item_text' && !/[֐-׿A-Za-z0-9]/.test(n.text);
+    // the magnifier: of the two icons at the end of the menu (settings, search), the one next to CatchUp
+    const mag = uu => uu.nodes.filter(glyph).sort((a, b) => b.b.cx - a.b.cx)[0];
+    if (!mag(u)) return false;
+    // the focus may be inside the page below the menu: UP until it is in the menu row
+    for (let i = 0; i < 6 && u.focus && u.focus.b.y1 > 200; i++) { await uiKeys(['up'], host); await U.sleep(400); u = await uiRead(host); if (!u) return false; }
+    if (!(await uiMoveTo(host, mag, 20))) return false;
+    await uiKeys(['ok'], host); await U.sleep(1500);
+    u = await uiRead(host);
+    return !!(u && u.nodes.some(isKey));
+  }
+  // type on STING+'s own keyboard: find each key, move there, OK
+  async function uiType(host, text) {
+    let u = await uiRead(host);
+    if (!u || !u.nodes.some(isKey)) return false;
+    if (!u.focus || !isKey(u.nodes.find(n => n.focused && isKey(n)) || {}) ) {
+      // enter the keyboard from the magnifier
+      if (!(u.focus && u.nodes.filter(isKey).some(k => k.b.cx >= u.focus.b.x1 && k.b.cx <= u.focus.b.x2 && k.b.cy >= u.focus.b.y1 && k.b.cy <= u.focus.b.y2))) { await uiKeys(['down'], host); await U.sleep(500); }
+    }
+    const keyFor = (uu, ch) => {
+      const keys = uu.nodes.filter(isKey);
+      if (ch === ' ') { const row3 = keys.filter(k => /\d/.test(k.text)).map(k => k.b.cy)[0]; const r = keys.filter(k => Math.abs(k.b.cy - row3) < 20).sort((a, b) => b.b.cx - a.b.cx); return r[1] || null; }
+      return keys.find(k => k.text === ch) || null;
+    };
+    for (const ch of [...String(text)]) {
+      if (!keyFor(u, ch)) continue; // not on this keyboard (punctuation): skip
+      const got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
+      if (!got) return false;
+      await uiKeys(['ok'], host); await U.sleep(300);
+      u = got;
+    }
+    return true;
+  }
+  const epNum = t => { const m = /פרק\s*(\d+)/.exec(t || ''); return m ? +m[1] : null; };
+  // the episode tile under the focus (its title + "פרק N | 23 דקות")
+  function focusedTile(u) {
+    if (!u || !u.focus) return null;
+    const f = u.focus.b;
+    const inF = n => n.b.cx >= f.x1 && n.b.cx <= f.x2 && n.b.y1 >= f.y1 - 10 && n.b.y1 <= f.y2 + 80;
+    const title = u.nodes.find(n => n.id === 'widget_horizontal_container_item_title' && inF(n));
+    const dur = u.nodes.find(n => n.id === 'widget_horizontal_container_item_duration' && inF(n));
+    if (!title && !dur) return null;
+    const mins = dur && /(\d+)\s*דק/.exec(dur.text);
+    return { title: title ? title.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
+  }
+  // in a series page: go down to the episodes row (of season S, if given) and to episode E (or the last one)
+  async function uiPickEpisode(host, S, E) {
+    let u = await uiRead(host);
+    for (let i = 0; i < 8 && !focusedTile(u); i++) { await uiKeys(['down'], host); await U.sleep(700); u = await uiRead(host); if (!u) return null; }
+    if (!focusedTile(u)) return null;
+    if (S) {
+      // rows are titled "עונה N": move down until the focused tile sits under that title
+      for (let i = 0; i < 8; i++) {
+        const titles = u.nodes.filter(n => n.id === 'widget_horizontal_container_title').sort((a, b) => a.b.y1 - b.b.y1);
+        const above = titles.filter(t => t.b.y2 <= u.focus.b.y1 + 5).pop();
+        const sn = above && /עונה\s*(\d+)/.exec(above.text);
+        if (sn && +sn[1] === S) break;
+        if (sn && +sn[1] > S) { await uiKeys(['up'], host); } else await uiKeys(['down'], host);
+        await U.sleep(700); u = await uiRead(host); if (!u) return null;
+        if (i === 7) return null;
+      }
+    }
+    let lastSig = '', stuck = 0;
+    for (let i = 0; i < 80; i++) {
+      const t = focusedTile(u); if (!t) return null;
+      if (E && t.ep === E) return t;
+      const sig = u.focus.bounds + t.title;
+      stuck = sig === lastSig ? stuck + 1 : 0; lastSig = sig;
+      if (!E && stuck >= 2) return t; // the end of the row = the last episode
+      if (E && stuck >= 2) return null;
+      // RTL row: later episodes to the LEFT
+      await uiKeys([!E || (t.ep || 0) < E ? 'left' : 'right'], host);
+      await U.sleep(450); u = await uiRead(host); if (!u) return null;
+    }
+    return null;
+  }
+  // catch-up / VOD by name through the UI: search → result → episode tile focused (OK is pressed by the caller)
+  async function uiFindByName(host, title, which, note) {
+    const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
+    note('פותח את החיפוש של STING+…');
+    if (!(await uiOpenSearch(host))) return { ok: false, err: 'לא הגעתי למסך החיפוש' };
+    note('מקליד "' + title + '"…');
+    if (!(await uiType(host, title))) return { ok: false, err: 'ההקלדה נעצרה' };
+    await U.sleep(2000);
+    // a result whose text matches the title (not a keyboard key, not the menu)
+    const want = U.norm(title);
+    const pickRes = uu => uu.nodes.filter(n => !isKey(n) && n.id !== 'widget_main_hub_menu_item_text' && n.text && n.b.y1 > 330 && (U.norm(n.text) === want || U.norm(n.text).startsWith(want) || (want.length > 3 && U.norm(n.text).includes(want)))).sort((a, b) => (U.norm(a.text) === want ? 0 : 1) - (U.norm(b.text) === want ? 0 : 1) || a.b.y1 - b.b.y1 || b.b.cx - a.b.cx)[0];
+    let u = await uiRead(host);
+    for (let i = 0; i < 4 && u && !pickRes(u); i++) { await U.sleep(1500); u = await uiRead(host); }
+    if (!u || !pickRes(u)) return { ok: false, err: 'לא מצאתי את "' + title + '" בתוצאות החיפוש' };
+    note('בוחר את "' + title + '" בתוצאות…');
+    if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
+    await uiKeys(['ok'], host); await U.sleep(2500);
+    note('בוחר פרק…');
+    const t = await uiPickEpisode(host, S ? +S : null, E ? +E : null);
+    if (!t) return { ok: false, err: 'לא מצאתי את הפרק בדף של התוכנית' };
+    return { ok: true, ep: t.ep, min: t.min, tileTitle: t.title };
+  }
+  window.__recutUi = { read: h => uiRead(h), find: (h, t, w, note) => uiFindByName(h, t, w, note || (() => {})), type: (h, t) => uiType(h, t), openSearch: h => uiOpenSearch(h), pickEp: (h, s, e) => uiPickEpisode(h, s, e), focusedTile };
+
   async function aiNavigate0(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');
     const hist = [];
@@ -4478,6 +4634,16 @@ if (NATIVE_APP) (() => {
     if (!t) { $('tvStat').textContent = '⚠️ כתוב טקסט להקלדה'; return; }
     const r = await R.tv.text(t);
     $('tvStat').textContent = r.ok ? '✅ נשלח' + (r.field ? '' : ' (הסטרימר לא דיווח על שדה פתוח - ודא שמקלדת החיפוש פתוחה)') + '. בדוק בתמונה שהטקסט הופיע.' : '⚠️ ' + r.err;
+  };
+  $('tvFind').onclick = async () => {
+    const t = $('tvTypeTxt').value.trim();
+    if (!t) { $('tvStat').textContent = '⚠️ כתוב שם תוכנית בשדה'; return; }
+    if (!window.__recutUi) return;
+    $('tvFind').disabled = true;
+    const ep = $('tvFindEp').value.trim();
+    const r = await window.__recutUi.find(undefined, t, /^\d+$/.test(ep) ? 'פרק ' + ep : ep, m => { $('tvStat').textContent = '⏳ ' + m; });
+    $('tvFind').disabled = false;
+    $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + r.min + ' דקות)' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
   };
   $('tvAdbProbe').onclick = async () => {
     if (!R.tv.adbProbe) return;

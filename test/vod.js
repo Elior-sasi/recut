@@ -72,6 +72,69 @@ app.whenReady().then(() => setTimeout(async () => {
     await new Promise(r=>setTimeout(r,1700)); pauseRes.barGone = document.getElementById('serVod').hidden;
     return {wave: window.__wave, pauseRes, q, stat: document.getElementById('vStat').textContent, fb: window.__fb, eps, runs, label: T.epsLabel(eps), nextShown: !document.getElementById('vNext').hidden};
   })()`, true);
+  // STING+ by its UI tree (a simulated app): search → type → result → episode 3 / the last episode
+  res.ui = await win.webContents.executeJavaScript(`(async () => {
+    const B = (x1, y1, x2, y2) => '[' + x1 + ',' + y1 + '][' + x2 + ',' + y2 + ']';
+    const rows = ['אבגדהוזחטיכךלמם', 'נןסעפףצץקרשת:\\'"', '⌫␣0987654321⊕-,'];
+    let screen = 'series0', typed = '', fr = 0, fc = 0, menuI = 0, epI = 0, inEps = false;
+    const menu = ['ראשי', 'ערוצים', 'ישראלי', 'סרטים', 'סדרות', 'דוקו', 'ילדים', 'CatchUp', '⌕', '⚙'];
+    const menuX = i => 1600 - i * 150;
+    const EPS = 6;
+    const sim = {
+      ui() {
+        const nodes = [];
+        const hub = () => menu.forEach((m, i) => nodes.push({ text: m, id: 'widget_main_hub_menu_item_text', bounds: B(menuX(i) - 50, 74, menuX(i) + 50, 123), focused: (screen === 'hub' && menuI === i) || (screen === 'search' && fr === -1 && m === '⌕') }));
+        if (screen === 'hub') hub();
+        if (screen === 'search') {
+          hub();
+          rows.forEach((r, ri) => [...r].forEach((ch, ci) => nodes.push({ text: ch === '␣' ? '⊟' : ch === '⌫' ? '⊠' : ch, id: 'widget_search_CTextView', bounds: B(1683 - ci * 100, 224 + ri * 102, 1767 - ci * 100, 308 + ri * 102), focused: fr === ri && fc === ci })));
+          if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
+          if (fr === 3) nodes.find(n => n.id === 'res_title').focused = true;
+        }
+        if (screen === 'series' || screen === 'series0') {
+          nodes.push({ text: 'ברוטו', id: 'widget_actionmenu_content_info_title', bounds: B(100, 80, 1770, 149) });
+          nodes.push({ text: '', id: 'play', bounds: B(1626, 456, 1770, 671), focused: !inEps });
+          nodes.push({ text: 'עונה 1', id: 'widget_horizontal_container_title', bounds: B(200, 560, 1860, 600) });
+          for (let e = 1; e <= EPS; e++) {
+            const x = 1544 - (e - 1 - Math.max(0, epI - 2)) * 485;
+            nodes.push({ text: '', id: 'tile', bounds: B(x - 297, 612, x + 245, 827), focused: inEps && epI === e - 1 });
+            nodes.push({ text: 'ברוטו - פרק ' + e, id: 'widget_horizontal_container_item_title', bounds: B(x, 827, x + 206, 833) });
+            nodes.push({ text: 'פרק ' + e + ' | 23 דקות', id: 'widget_horizontal_container_item_duration', bounds: B(x + 5, 827, x + 205, 874) });
+          }
+        }
+        return { ok: true, nodes: nodes.map(n => Object.assign({ desc: '', cls: 'TextView' }, n)) };
+      },
+      keys(ks) {
+        for (const k of ks) {
+          if (screen === 'series0') { if (k === 'back') screen = 'hub'; continue; }
+          if (screen === 'hub') { if (k === 'left') menuI = Math.min(menu.length - 1, menuI + 1); if (k === 'right') menuI = Math.max(0, menuI - 1); if (k === 'ok' && menu[menuI] === '⌕') { screen = 'search'; fr = -1; } continue; }
+          if (screen === 'search') {
+            if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } continue; }
+            if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2; continue; }
+            if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
+            if (k === 'up') fr = Math.max(0, fr - 1);
+            if (k === 'down') fr = fr === 2 ? (typed.includes('ברוטו') ? 3 : 2) : fr + 1;
+            if (k === 'ok') { const ch = rows[fr][fc]; typed += ch === '␣' ? ' ' : ch; }
+            continue;
+          }
+          if (screen === 'series') { if (k === 'down') inEps = true; if (inEps && k === 'left') epI = Math.min(EPS - 1, epI + 1); if (inEps && k === 'right') epI = Math.max(0, epI - 1); }
+        }
+        return { ok: true };
+      }
+    };
+    window.__recutUiSim = sim;
+    const out = {};
+    try {
+      const r = await window.__recutUi.find('h', 'ברוטו', 'פרק 3');
+      out.typed = typed; out.ep3 = r.ok && r.ep === 3 && r.min === 23;
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const r2 = await window.__recutUi.find('h', 'ברוטו', 'האחרון');
+      out.last = r2.ok && r2.ep === EPS;
+      out.err = (r.err || '') + (r2.err || '');
+    } catch (e) { out.err = String(e.stack || e); }
+    window.__recutUiSim = null;
+    return out;
+  })()`, true);
   if (process.env.SHOT) {
     await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
     await wait(1800); fs.writeFileSync(require('path').join(__dirname, 'vod-bar.png'), (await win.webContents.capturePage({ x: 0, y: 0, width: 1400, height: 170 })).toPNG());
@@ -82,7 +145,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]';
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
