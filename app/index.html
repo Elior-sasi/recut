@@ -3408,6 +3408,24 @@ if (NATIVE_APP) (() => {
     if (it.note !== 'ממתין עד שתסתיים ההקלטה של ' + clash.title) { it.note = 'ממתין עד שתסתיים ההקלטה של ' + clash.title; save(); }
     return true;
   }
+  // the guide around an airing: how many newer episodes of the same title aired since (reruns don't count), and its description
+  async function airingsSince(it) {
+    const out = { k: 0, desc: '' };
+    if (!it.chId || it.chId === 'byname') return out;
+    const key = t => String(t || '').replace(/[\u0591-\u05C7"'״׳`]/g, '').replace(/\s+/g, ' ').trim();
+    const progs = [];
+    for (let d = new Date(it.air); d.getTime() < Date.now() + 864e5; d.setDate(d.getDate() + 1)) {
+      try { progs.push(...(await R.epg.day(it.chId, ymd(d)) || [])); } catch (_) {}
+      if (progs.length > 3000) break;
+    }
+    const same = progs.filter(p => key(p.title) === key(it.title)).sort((a, b) => a.start - b.start);
+    const me = same.find(p => Math.abs(p.start - it.air) < 120e3);
+    out.desc = me ? me.desc || '' : '';
+    const id = p => key(p.desc) || 't' + p.start;
+    const seen = new Set([me ? id(me) : '']);
+    for (const p of same) if (p.start > it.air + 120e3 && p.start < Date.now() && !seen.has(id(p))) { seen.add(id(p)); out.k++; }
+    return out;
+  }
   async function startCatchup(it) {
     try { await startCatchup0(it); }
     catch (e) { catchRun = null; it.status = 'failed'; it.note = e.message || String(e); save(); }
@@ -3444,12 +3462,18 @@ if (NATIVE_APP) (() => {
       `Pick exactly that airing (that date and time), not another episode, and put the focus on its Play / watch-from-start button.`;
     // ADB connected: STING+'s screens are read as text - search, result and episode without the AI
     let nav = null, uiMin = null;
-    // a guide airing: the episode number when the guide's title has one, else the newest episode for an airing from the last day
-    const guideWhich = !it.byName ? ((/פרק\s*(\d+)/.exec(it.title || '') || [])[1] ? 'פרק ' + /פרק\s*(\d+)/.exec(it.title)[1] : (Date.now() - it.air < 26 * 3600e3 ? 'האחרון' : null)) : null;
-    const adbFind = st.list && st.list.some(t => t.adb) && (it.byName || guideWhich);
+    // a guide airing: the episode number when the guide's title has one; else count the newer episodes of that title the guide
+    // aired since (reruns = same description) and go that many back from the newest - then check the description against the app
+    const epInTitle = (/פרק\s*(\d+)/.exec(it.title || '') || [])[1];
+    let guideWhich = null, opt = {};
+    if (!it.byName) {
+      if (epInTitle) guideWhich = 'פרק ' + epInTitle;
+      else { const a = await airingsSince(it); guideWhich = 'האחרון'; opt = { fromLast: a.k, desc: a.desc }; }
+    }
+    const adbFind = st.list && st.list.some(t => t.adb);
     if (adbFind) {
       const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
-      const r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); });
+      const r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); }, opt);
       if (r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא: ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
       else { it.note = r.err + ' - עובר לניווט AI'; save(); }
     }
@@ -3637,7 +3661,7 @@ if (NATIVE_APP) (() => {
     return { title: title ? title.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
   }
   // in a series page: go down to the episodes row (of season S, if given) and to episode E (or the last one)
-  async function uiPickEpisode(host, S, E) {
+  async function uiPickEpisode(host, S, E, fromLast = 0) {
     let u = await uiRead(host);
     for (let i = 0; i < 8 && !focusedTile(u); i++) { await uiKeys(['down'], host); await U.sleep(700); u = await uiRead(host); if (!u) return null; }
     if (!focusedTile(u)) return null;
@@ -3659,7 +3683,11 @@ if (NATIVE_APP) (() => {
       if (E && t.ep === E) return t;
       const sig = u.focus.bounds + t.title;
       stuck = sig === lastSig ? stuck + 1 : 0; lastSig = sig;
-      if (!E && stuck >= 2) return t; // the end of the row = the last episode
+      if (!E && stuck >= 2) { // the end of the row = the last episode; an older airing = some episodes back (RIGHT)
+        if (!fromLast) return t;
+        await uiKeys(Array(Math.min(fromLast, 40)).fill('right'), host); await U.sleep(600);
+        return focusedTile(await uiRead(host));
+      }
       if (E && stuck >= 2) return null;
       // RTL row: later episodes to the LEFT
       await uiKeys([!E || (t.ep || 0) < E ? 'left' : 'right'], host);
@@ -3668,7 +3696,7 @@ if (NATIVE_APP) (() => {
     return null;
   }
   // catch-up / VOD by name through the UI: search → result → episode tile focused (OK is pressed by the caller)
-  async function uiFindByName(host, title, which, note) {
+  async function uiFindByName(host, title, which, note, opt = {}) {
     const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
     note('פותח את החיפוש של STING+…');
     if (!(await uiOpenSearch(host))) return { ok: false, err: 'לא הגעתי למסך החיפוש' };
@@ -3685,8 +3713,35 @@ if (NATIVE_APP) (() => {
     if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
     await uiKeys(['ok'], host); await U.sleep(2500);
     note('בוחר פרק…');
-    const t = await uiPickEpisode(host, S ? +S : null, E ? +E : null);
+    let t = await uiPickEpisode(host, S ? +S : null, E ? +E : null, opt.fromLast || 0);
     if (!t) return { ok: false, err: 'לא מצאתי את הפרק בדף של התוכנית' };
+    // the guide's description of the airing vs. each episode's own text: check this one and its neighbours
+    if (opt.desc && U.norm(opt.desc).length > 25) {
+      note('בודק שזה הפרק ששודר…');
+      const words = new Set(U.norm(opt.desc).split(' ').filter(w => w.length > 2));
+      const sim = txt => { const w = U.norm(txt).split(' ').filter(x => x.length > 2); if (!w.length || !words.size) return 0; let hit = 0; for (const x of w) if (words.has(x)) hit++; return hit / Math.min(w.length, words.size); };
+      const look = async () => { // open the tile's page, read its text, come back
+        await uiKeys(['ok'], host); await U.sleep(2200);
+        const u = await uiRead(host);
+        const syn = u && u.nodes.find(n => /synopsis/.test(n.id));
+        const score = syn ? sim(syn.text) : 0;
+        return { score, u };
+      };
+      let pos = 0, onPage = false;
+      for (const want of [0, 1, -1, 2, -2]) { // 0 = the tile picked by order; +n older (RIGHT), -n newer (LEFT)
+        if (onPage) { await uiKeys(['back'], host); await U.sleep(1500); onPage = false; }
+        const d = want - pos;
+        if (d) { await uiKeys(Array(Math.abs(d)).fill(d > 0 ? 'right' : 'left'), host); await U.sleep(600); pos = want; }
+        const r = await look(); onPage = true;
+        if (r.score >= 0.35) {
+          const ti = r.u.nodes.find(n => /info_title/.test(n.id)) || {};
+          return { ok: true, ep: epNum(ti.text) || t.ep, min: t.min, tileTitle: ti.text || t.title, onPage: true };
+        }
+      }
+      await uiKeys(['back'], host); await U.sleep(1500);
+      if (pos) { await uiKeys(Array(Math.abs(pos)).fill(pos > 0 ? 'left' : 'right'), host); await U.sleep(600); }
+      note('לא הצלחתי לאמת לפי התיאור - בוחר לפי סדר השידורים');
+    }
     return { ok: true, ep: t.ep, min: t.min, tileTitle: t.title };
   }
   // an episode's page ("לצפייה" / "המשך צפייה" / "מההתחלה"): move to the watch button and press OK
@@ -3700,7 +3755,7 @@ if (NATIVE_APP) (() => {
     return true;
   }
   setInterval(() => R.tv.status().then(st => { window.__recutAdbOn = !!(st && st.list && st.list.some(t => t.adb)); }).catch(() => {}), 20000);
-  window.__recutUi = { pressWatch: h => uiPressWatch(h), read: h => uiRead(h), find: (h, t, w, note) => uiFindByName(h, t, w, note || (() => {})), type: (h, t) => uiType(h, t), openSearch: h => uiOpenSearch(h), pickEp: (h, s, e) => uiPickEpisode(h, s, e), focusedTile };
+  window.__recutUi = { pressWatch: h => uiPressWatch(h), read: h => uiRead(h), find: (h, t, w, note, opt) => uiFindByName(h, t, w, note || (() => {}), opt || {}), type: (h, t) => uiType(h, t), openSearch: h => uiOpenSearch(h), pickEp: (h, s, e) => uiPickEpisode(h, s, e), focusedTile };
 
   async function aiNavigate0(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');

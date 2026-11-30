@@ -76,7 +76,8 @@ app.whenReady().then(() => setTimeout(async () => {
   res.ui = await win.webContents.executeJavaScript(`(async () => {
     const B = (x1, y1, x2, y2) => '[' + x1 + ',' + y1 + '][' + x2 + ',' + y2 + ']';
     const rows = ['אבגדהוזחטיכךלמם', 'נןסעפףצץקרשת:\\'"', '⌫␣0987654321⊕-,'];
-    let screen = 'series0', typed = '', fr = 0, fc = 0, menuI = 0, epI = 0, inEps = false;
+    let screen = 'series0', typed = '', fr = 0, fc = 0, menuI = 0, epI = 0, inEps = false, epPage = 0;
+    const SYN = { 1: 'ברוטו מגיע לאקדמיה הראשונה', 2: 'מפגש עם הנינג׳ות הזקנים בכפר', 3: 'שיעור ראשון בזריקת כוכבים', 4: 'שרדה מגלה סוד על אביו של ברוטו בלילה', 5: 'מבחן הסיום מתקרב והלחץ עולה', 6: 'קרב גדול בשער הכפר בבוקר' };
     const menu = ['ראשי', 'ערוצים', 'ישראלי', 'סרטים', 'סדרות', 'דוקו', 'ילדים', 'CatchUp', '⌕', '⚙'];
     const menuX = i => 1600 - i * 150;
     const EPS = 6;
@@ -90,6 +91,11 @@ app.whenReady().then(() => setTimeout(async () => {
           rows.forEach((r, ri) => [...r].forEach((ch, ci) => nodes.push({ text: ch === '␣' ? '⊟' : ch === '⌫' ? '⊠' : ch, id: 'widget_search_CTextView', bounds: B(1683 - ci * 100, 224 + ri * 102, 1767 - ci * 100, 308 + ri * 102), focused: fr === ri && fc === ci })));
           if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
           if (fr === 3) nodes.find(n => n.id === 'res_title').focused = true;
+        }
+        if (screen === 'eppage') {
+          nodes.push({ text: 'ברוטו - פרק ' + epPage, id: 'widget_actionmenu_content_info_title', bounds: B(100, 80, 1770, 149) });
+          nodes.push({ text: SYN[epPage], id: 'widget_actionmenu_content_info_synopsis', bounds: B(1020, 232, 1770, 411) });
+          nodes.push({ text: 'לצפייה', id: 'widget_actionmenu_action_text', bounds: B(1626, 606, 1770, 671), focused: true });
         }
         if (screen === 'series' || screen === 'series0') {
           nodes.push({ text: 'ברוטו', id: 'widget_actionmenu_content_info_title', bounds: B(100, 80, 1770, 149) });
@@ -117,6 +123,8 @@ app.whenReady().then(() => setTimeout(async () => {
             if (k === 'ok') { const ch = rows[fr][fc]; typed += ch === '␣' ? ' ' : ch; }
             continue;
           }
+          if (screen === 'eppage') { if (k === 'back') screen = 'series'; continue; }
+          if (screen === 'series' && inEps && k === 'ok') { screen = 'eppage'; epPage = epI + 1; continue; }
           if (screen === 'series') { if (k === 'down') inEps = true; if (inEps && k === 'left') epI = Math.min(EPS - 1, epI + 1); if (inEps && k === 'right') epI = Math.max(0, epI - 1); }
         }
         return { ok: true };
@@ -130,6 +138,11 @@ app.whenReady().then(() => setTimeout(async () => {
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
       const r2 = await window.__recutUi.find('h', 'ברוטו', 'האחרון');
       out.last = r2.ok && r2.ep === EPS;
+      // an older airing: 1 episode back by the guide's count, but its description is episode 4's
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const r3 = await window.__recutUi.find('h', 'ברוטו', 'האחרון', () => {}, { fromLast: 1, desc: 'בפרק הזה שרדה מגלה סוד על אביו של ברוטו בלילה שקט' });
+      out.byDesc = r3.ok && r3.ep === 4 && screen === 'eppage';
+      out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
     } catch (e) { out.err = String(e.stack || e); }
     window.__recutUiSim = null;
@@ -145,7 +158,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
