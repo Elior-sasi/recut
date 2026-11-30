@@ -2971,7 +2971,7 @@ async function devPreview() {
   let last = null, t0 = performance.now(), frames = 0;
   if (v.requestVideoFrameCallback) { const f = () => { frames++; if (prevStream === st) v.requestVideoFrameCallback(f); }; v.requestVideoFrameCallback(f); }
   let dark = 0;
-  const cv = document.createElement('canvas'); cv.width = 16; cv.height = 9; const cx = cv.getContext('2d', { willReadFrequently: true });
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 36; const cx = cv.getContext('2d', { willReadFrequently: true });
   prevTimer = setInterval(() => {
     if (prevStream !== st) return;
     const now = performance.now();
@@ -2980,8 +2980,9 @@ async function devPreview() {
     if (real == null) real = frames * 1000 / (now - t0);
     frames = 0; t0 = now;
     let luma = 255;
-    try { cx.drawImage(v, 0, 0, 16, 9); const px = cx.getImageData(0, 0, 16, 9).data; luma = 0; for (let i = 0; i < px.length; i += 4) luma += px[i] + px[i + 1] + px[i + 2]; luma /= px.length * 0.75; } catch (_) {}
-    dark = luma < 8 ? dark + 1 : 0;
+    // "black" = no bright pixel at all; a dark app screen (black background with white text) still has some
+    try { cx.drawImage(v, 0, 0, 64, 36); const px = cx.getImageData(0, 0, 64, 36).data; luma = 0; for (let i = 0; i < px.length; i += 4) luma = Math.max(luma, (px[i] + px[i + 1] + px[i + 2]) / 3); } catch (_) {}
+    dark = luma < 24 ? dark + 1 : 0;
     msg.hidden = !(dark >= 2 || !v.videoWidth);
     if (!v.videoWidth) msg.textContent = 'מחכה לתמונה…';
     else if (dark >= 2) msg.textContent = 'המסך שחור - בדוק שהסטרימר דולק ושכבל ה-HDMI מחובר לכרטיס';
