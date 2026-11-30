@@ -69,13 +69,17 @@ nav .nd{position:relative;display:inline-flex}
 nav .nd .dot{position:absolute;top:-2px;inset-inline-end:-6px;width:7px;height:7px}
 .sel{display:flex;gap:8px;margin-bottom:12px}
 .sel select,.field{flex:1;min-height:48px;border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--line);padding:0 12px;width:100%}
-.prog{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.prog{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;row-gap:10px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
 .prog.past .tm,.prog.past .t{color:var(--t3)}
 .prog.on{border-inline-start:2px solid var(--t1);padding-inline-start:10px}
 .prog .tm{font-variant-numeric:tabular-nums;color:var(--t2);font-size:.875rem;min-width:3.2em}
-.prog > div{flex:1;min-width:0}
-.prog .acts{flex:0 0 auto;display:flex;flex-direction:column;gap:8px}
-.prog .acts button{min-height:44px;font-size:.8125rem;padding:0 12px}
+.prog > div{min-width:0}
+.prog .t{overflow-wrap:anywhere}
+.prog .desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* the buttons go under the programme, so a long title (or big text) keeps the whole width */
+.prog .acts{grid-column:2;display:flex;flex-wrap:wrap;gap:8px}
+.prog .acts:empty{display:none}
+.prog .acts button{min-height:44px;font-size:.875rem;padding:0 14px;flex:1 1 auto;max-width:100%}
 .desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 details.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:4px 16px;margin-bottom:16px}
 details.card summary{min-height:48px;display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--t2);list-style:none}

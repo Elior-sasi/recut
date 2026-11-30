@@ -124,6 +124,11 @@ app.whenReady().then(() => setTimeout(async () => {
   await w2.webContents.executeJavaScript(`document.getElementById('nGuide').click()`); await wait(1500);
   out.phoneGuide = await w2.webContents.executeJavaScript(`document.querySelectorAll('#gList .prog').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-guide.png'), (await w2.webContents.capturePage()).toPNG());
+  if (process.env.SHOT) { // big text (iPhone "larger text"): nothing may overlap
+    await w2.webContents.executeJavaScript(`document.documentElement.style.fontSize = '170%'`); await wait(400);
+    fs.writeFileSync(path.join(__dirname, 'remote-guide-big.png'), (await w2.webContents.capturePage()).toPNG());
+    await w2.webContents.executeJavaScript(`document.documentElement.style.fontSize = ''`);
+  }
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-lib.png'), (await w2.webContents.capturePage()).toPNG());
@@ -131,8 +136,8 @@ app.whenReady().then(() => setTimeout(async () => {
   await js(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'סדרת בדיקה', S: 1, eps: [3, 4], L: 2700, ai: false }, at: Date.now() }))`);
   out.vodPauseNoRun = (await req('POST', '/api/cmd', token, { cmd: 'vodPause', args: { when: 'now' } })).body;
   await wait(3500);
-  await w2.webContents.executeJavaScript(`document.getElementById('nHome').click()`); await wait(800);
-  out.phonePaused = await w2.webContents.executeJavaScript(`/סדרה מושהית/.test(document.getElementById('recBox').textContent) && /3-4/.test(document.getElementById('recBox').textContent)`);
+  await w2.webContents.executeJavaScript(`document.getElementById('nHome').click()`);
+  for (let i = 0; i < 20 && !out.phonePaused; i++) { await wait(500); out.phonePaused = await w2.webContents.executeJavaScript(`/סדרה מושהית/.test(document.getElementById('recBox').textContent) && /3-4/.test(document.getElementById('recBox').textContent)`); }
   await js(`localStorage.removeItem('recutVodPaused')`);
   await w2.webContents.executeJavaScript(`document.getElementById('nRemote').click()`); await wait(2500);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-pad.png'), (await w2.webContents.capturePage()).toPNG());
