@@ -24,6 +24,7 @@
       "localai.js",
       "remote.js",
       "drive.js",
+      "adb.js",
       "app/**",
       "build/icons/**"
     ],

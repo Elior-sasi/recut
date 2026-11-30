@@ -1,0 +1,73 @@
+// ADB over the network (the streamer's "USB debugging" / network debugging, port 5555): opens a TV app by its
+// package name exactly - the Google TV remote protocol has no "open app X" command, only links.
+// Google's platform-tools (adb) are downloaded once into userData/adb on first use.
+const path = require('path'), fs = require('fs'), https = require('https');
+const { execFile } = require('child_process');
+
+module.exports.create = ({ dataFile }) => {
+  const dir = dataFile('adb');
+  const win = process.platform === 'win32';
+  const exe = () => path.join(dir, 'platform-tools', win ? 'adb.exe' : 'adb');
+  const URL = 'https://dl.google.com/android/repository/platform-tools-latest-' + (win ? 'windows' : process.platform === 'darwin' ? 'darwin' : 'linux') + '.zip';
+
+  function download(url, file, left = 5) {
+    return new Promise((res, rej) => {
+      https.get(url, { headers: { 'User-Agent': 'Recut' } }, r => {
+        if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left) { r.resume(); return download(new global.URL(r.headers.location, url).href, file, left - 1).then(res, rej); }
+        if (r.statusCode !== 200) { r.resume(); return rej(new Error('הורדת adb נכשלה (' + r.statusCode + ')')); }
+        const out = fs.createWriteStream(file); r.pipe(out);
+        out.on('finish', () => out.close(() => res())); out.on('error', rej); r.on('error', rej);
+      }).on('error', rej);
+    });
+  }
+  let busy = null;
+  function ensure() {
+    if (fs.existsSync(exe())) return Promise.resolve();
+    if (busy) return busy;
+    busy = (async () => {
+      fs.mkdirSync(dir, { recursive: true });
+      const zip = path.join(dir, 'pt.zip');
+      await download(URL, zip);
+      await new Promise((res, rej) => execFile(win ? 'tar' : 'unzip', win ? ['-xf', zip, '-C', dir] : ['-o', '-q', zip, '-d', dir], { windowsHide: true }, e => e ? rej(e) : res()));
+      try { fs.unlinkSync(zip); } catch (_) {}
+      if (!win) try { fs.chmodSync(exe(), 0o755); } catch (_) {}
+      if (!fs.existsSync(exe())) throw new Error('adb לא נמצא אחרי ההורדה');
+    })().finally(() => { busy = null; });
+    return busy;
+  }
+  const run = (args, timeout = 15000) => new Promise(res => execFile(exe(), args, { windowsHide: true, timeout }, (e, out, err) => res({ code: e ? (e.code || 1) : 0, out: String(out || '') + String(err || '') })));
+  const target = host => /:\d+$/.test(host) ? host : host + ':5555';
+
+  // connect + say what state the streamer is in: device (ready) / unauthorized (approve on the TV) / no connection
+  async function connect(host) {
+    try { await ensure(); } catch (e) { return { ok: false, err: String(e.message || e) }; }
+    const t = target(host);
+    const c = await run(['connect', t], 12000);
+    if (/cannot|failed|refused|unable|timed out/i.test(c.out) && !/already connected|connected to/i.test(c.out)) return { ok: false, state: 'none', err: 'אין חיבור ADB לסטרימר (' + c.out.trim().slice(0, 120) + ')' };
+    for (let i = 0; i < 6; i++) {
+      const s = (await run(['-s', t, 'get-state'], 5000)).out.trim();
+      if (s === 'device') return { ok: true, state: 'device' };
+      if (/unauthorized/i.test(s) && i === 5) return { ok: false, state: 'unauthorized', err: 'צריך לאשר בטלוויזיה את "לאפשר ניפוי באגים" (סמן "תמיד מהמחשב הזה")' };
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    return { ok: false, state: 'offline', err: 'הסטרימר לא ענה ל-ADB' };
+  }
+  // open the app's TV launcher screen by package name
+  async function launch(host, pkg) {
+    const c = await connect(host);
+    if (!c.ok) return c;
+    const r = await run(['-s', target(host), 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1'], 15000);
+    if (/Events injected: 1/.test(r.out)) return { ok: true };
+    const r2 = await run(['-s', target(host), 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], 15000);
+    return /Events injected: 1/.test(r2.out) ? { ok: true } : { ok: false, err: 'ADB לא הצליח לפתוח את ' + pkg + ': ' + (r.out + r2.out).trim().slice(0, 160) };
+  }
+  // the package of the app in front (for checks)
+  async function front(host) {
+    const c = await connect(host);
+    if (!c.ok) return c;
+    const r = await run(['-s', target(host), 'shell', 'dumpsys', 'activity', 'activities'], 10000);
+    const m = /(?:mResumedActivity|topResumedActivity)[^\n]*?\s([\w.]+)\/[\w.$]+/.exec(r.out);
+    return { ok: true, app: m ? m[1] : null };
+  }
+  return { connect, launch, front, ensure };
+};

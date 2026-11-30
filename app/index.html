@@ -468,6 +468,11 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <label>בדיקה: עבור לערוץ <input type="number" id="tvTestNum" min="0" max="9999" aria-label="מספר ערוץ לבדיקה"></label>
         <button class="btn" id="tvTest">החלף עכשיו</button>
       </div>
+      <div class="tvrow">
+        <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
+        <span class="tvnote" id="tvAdbStat" role="status" aria-live="polite" style="flex:1"></span>
+      </div>
+      <p class="tvnote">דורש "ניפוי באגים ב-USB" באפשרויות המפתחים של הסטרימר. בחיבור הראשון הטלוויזיה שואלת אם לאפשר - לבחור "תמיד מהמחשב הזה" ואישור.</p>
     </div>
   </div>
   <div class="tvpane" id="paneSet" role="tabpanel" aria-labelledby="tabSet" hidden>
@@ -4379,7 +4384,7 @@ if (NATIVE_APP) (() => {
         $('tvStat').textContent = 'מחליף ל-' + num + ' ב-' + t.name + '…';
         const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host: t.host });
         if (r.ok) noteTune(num);
-        $('tvStat').textContent = !r.ok ? '⚠️ ' + r.err : r.appOpen === false ? '⚠️ אפליקציית הטלוויזיה לא נפתחה (פתוחה: ' + (r.app || '?') + ') - הערוץ לא הוקלד' : '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.';
+        $('tvStat').textContent = !r.ok ? '⚠️ ' + r.err : r.appOpen === false ? '⚠️ אפליקציית הטלוויזיה לא נפתחה (פתוחה: ' + (r.app || '?') + ') - הערוץ לא הוקלד' + (r.adb && r.adb !== 'ok' ? ' · ADB: ' + r.adb : '') : '✅ נשלח' + (r.adb === 'ok' ? ' (האפליקציה נפתחה דרך ADB)' : '') + '. בדוק בתמונה כאן למטה שהערוץ התחלף.';
         if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
       };
       const fb = el('button', 'btn'); fb.textContent = 'נתק';
@@ -4429,13 +4434,31 @@ if (NATIVE_APP) (() => {
     $('tvStat').textContent = r.ok ? '✅ מחובר! עכשיו Recut יכול להחליף ערוצים.' : '⚠️ ' + r.err;
   };
 
+  const adbShow = () => R.tv.status().then(st => {
+    const on = st && st.list && st.list.some(t => t.adb);
+    $('tvAdb').textContent = on ? '🔌 ADB מחובר - נתק' : '🔌 חבר ADB - פתיחה מדויקת של האפליקציה';
+    $('tvAdb').dataset.on = on ? '1' : '';
+    if (on && !$('tvAdbStat').textContent) $('tvAdbStat').textContent = '✅ האפליקציה תיפתח דרך ADB';
+  }).catch(() => {});
+  if (R.tv.adb) adbShow();
+  $('tvAdb').onclick = async () => {
+    if (!R.tv.adb) return;
+    if ($('tvAdb').dataset.on) { await R.tv.adb(undefined, false); $('tvAdbStat').textContent = 'ADB כבוי - חוזר לפתיחה דרך השלט'; return adbShow(); }
+    $('tvAdb').disabled = true;
+    $('tvAdbStat').textContent = '⏳ מתחבר (בפעם הראשונה מוריד את adb מ-Google, כ-7MB). אם בטלוויזיה קופצת שאלה - לבחור "תמיד מהמחשב הזה" ולאשר.';
+    let r = await R.tv.adb();
+    if (!r.ok && r.state === 'unauthorized') { $('tvAdbStat').textContent = '⏳ ' + r.err + ' - מחכה לאישור...'; r = await R.tv.adb(); }
+    $('tvAdb').disabled = false;
+    $('tvAdbStat').textContent = r.ok ? '✅ ADB מחובר. מעכשיו האפליקציה תיפתח דרך ADB.' : '⚠️ ' + r.err;
+    adbShow();
+  };
   $('tvTest').onclick = async () => {
     const num = $('tvTestNum').value;
     if (!num) { $('tvStat').textContent = '⚠️ הקלד מספר ערוץ לבדיקה'; return; }
     $('tvStat').textContent = 'מחליף לערוץ ' + num + '…';
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
     if (r.ok) noteTune(num);
-    $('tvStat').textContent = !r.ok ? '⚠️ ' + r.err : r.appOpen === false ? '⚠️ אפליקציית הטלוויזיה לא נפתחה (פתוחה: ' + (r.app || '?') + ') - הערוץ לא הוקלד' : '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.';
+    $('tvStat').textContent = !r.ok ? '⚠️ ' + r.err : r.appOpen === false ? '⚠️ אפליקציית הטלוויזיה לא נפתחה (פתוחה: ' + (r.app || '?') + ') - הערוץ לא הוקלד' + (r.adb && r.adb !== 'ok' ? ' · ADB: ' + r.adb : '') : '✅ נשלח' + (r.adb === 'ok' ? ' (האפליקציה נפתחה דרך ADB)' : '') + '. בדוק בתמונה כאן למטה שהערוץ התחלף.';
         if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
   };
 

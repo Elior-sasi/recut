@@ -103,7 +103,16 @@ function setup(getWin, iconDir) {
   ipcMain.handle('meta:title', async (_e, id) => { try { return { ok: true, t: await meta('title?key=tv:' + (+id)) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('meta:season', async (_e, id, n) => { try { return { ok: true, eps: (await meta('season?id=' + (+id) + '&n=' + (+n))).episodes || [] }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:currentApp', (_e, host) => tvCurrentApp(host));
-  ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host })) } : null; });
+  // ADB: connect once (the TV asks to allow it), then tune opens the app by package through ADB
+  ipcMain.handle('tv:adb', async (_e, host, on) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' };
+    if (on === false) { t.adb = false; writeJson('tv.json', { list }); return { ok: true }; }
+    const r = await adb().connect(t.host);
+    if (r.ok) { t.adb = true; writeJson('tv.json', { list }); }
+    return r;
+  });
+  ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host, adb: !!t.adb })) } : null; });
   ipcMain.handle('tv:forget', (_e, host) => { writeJson('tv.json', { list: tvList().filter(t => host && t.host !== host) }); return true; });
 
   /* ---------- reading text on the screen (episode numbers, pop-ups) - local, no internet ---------- */
@@ -299,6 +308,8 @@ async function yesDay(id, ymd) {
 /* ---------- Android TV remote ---------- */
 let pairing = null;
 function atv() { return require('androidtv-remote'); }
+let adbMod = null;
+const adb = () => adbMod || (adbMod = require('./adb').create({ dataFile }));
 function quiet(remote) {
   // the library reconnects forever after a close - switch that off when we are done
   try { if (remote.remoteManager) remote.remoteManager.start = async () => {}; remote.stop(); } catch (_) {}
@@ -367,6 +378,17 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
       if (!(pkg && r._app === pkg)) {
         // another app in front (e.g. NEXT TV's sign-in) can swallow the launch, and then the digits land in its fields: go home first
         if (r._app && r._app !== pkg) { r.sendKey(K.KEYCODE_HOME, D.SHORT); await sleep(1500); }
+        // ADB connected for this streamer: open the app by its package, exactly (no store / chooser)
+        const tItem = tvList().find(x => x.host === host) || tvList()[0];
+        if (pkg && tItem && tItem.adb) {
+          const a = await adb().launch(tItem.host, pkg);
+          res.adb = a.ok ? 'ok' : a.err;
+          if (a.ok) {
+            for (let i = 0; i < 40 && r._app !== pkg; i++) await sleep(200);
+            if (r._app) { res.appOpen = r._app === pkg; res.app = r._app; }
+            if (!r._app || r._app === pkg) { await sleep(Math.min(waitApp, 6000)); return await typeDigits(); }
+          }
+        }
         // apps whose own web link opens them (read from the app's manifest): sturdier than market://, which the HOT box ignores at times
         // (STING+'s own https link only opens a browser chooser on the streamer's build of the app - not used)
         r.sendAppLink(pkg ? 'market://launch?id=' + pkg : appLink); // a bare package name opens that app
@@ -384,13 +406,16 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
         await sleep(waitApp);
       }
     }
-    for (const ch of String(number || '').replace(/\D/g, '')) {
-      r.sendKey(K['KEYCODE_' + ch], D.SHORT);
-      await sleep(350);
+    return await typeDigits();
+    async function typeDigits() {
+      for (const ch of String(number || '').replace(/\D/g, '')) {
+        r.sendKey(K['KEYCODE_' + ch], D.SHORT);
+        await sleep(350);
+      }
+      if (number) { await sleep(400); r.sendKey(K.KEYCODE_DPAD_CENTER, D.SHORT); await sleep(800); }
+      return res;
     }
-    if (number) { await sleep(400); r.sendKey(K.KEYCODE_DPAD_CENTER, D.SHORT); await sleep(800); }
-    return res;
-  }, 45000 + (appLink ? waitApp : 0), host);
+  }, 75000 + (appLink ? waitApp : 0), host);
 }
 
 // one remote key (OK on a "next episode" screen, PLAY at the start of a series)
