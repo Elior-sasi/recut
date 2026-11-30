@@ -278,6 +278,19 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
 </header>
 <div id="bar2">
   <button class="btn small" id="pickDir">📁 <span id="dirName">בחר תיקיית שמירה קבועה</span></button>
+  <span style="position:relative;display:inline-block">
+    <button class="btn small" id="dstBtn" aria-expanded="false" aria-controls="dstBox">💾 <span id="dstName">שמירה: מחשב</span></button>
+    <div id="dstBox" hidden role="group" aria-label="לאן לשמור" style="position:absolute;z-index:40;top:calc(100% + 6px);inset-inline-start:0;width:300px;background:#1c1c1f;border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.4)">
+      <label class="tvchk" style="display:flex;min-height:36px;align-items:center"><input type="radio" name="dstMode" value="pc"> במחשב (בתיקייה שבחרת)</label>
+      <label class="tvchk" style="display:flex;min-height:36px;align-items:center"><input type="radio" name="dstMode" value="drive"> ב-Google Drive (הקבצים לא נשארים במחשב)</label>
+      <div id="dstDrive" style="margin-top:8px">
+        <label class="tvnote" for="dstFolder" style="display:block;margin-bottom:4px">תיקייה ב-Drive (אפשר גם "סדרות/ברוטו" - תיווצר לבד)</label>
+        <input type="text" id="dstFolder" dir="auto" style="width:100%" aria-label="תיקייה ב-Google Drive">
+        <div class="tvnote" id="dstStat" role="status" aria-live="polite" style="margin-top:6px"></div>
+        <button class="btn small" id="dstConnect" hidden>התחבר ל-Google Drive</button>
+      </div>
+    </div>
+  </span>
   <div id="serBox" role="group" aria-label="שם הפרק הבא">
     <button class="btn small" id="serPrev" aria-label="פרק קודם">›</button>
     <button id="serCard" aria-expanded="false" aria-controls="serPanel">
@@ -5259,6 +5272,27 @@ if (NATIVE_APP) (() => {
       row.append(t, mid, act); box.appendChild(row);
     }
   }
+  // the top bar: save to the computer, or to Drive (the computer's folder is then only where a file waits for its upload)
+  async function dstRender() {
+    const drive = cfg.saveTo === 'drive';
+    for (const r of document.querySelectorAll('input[name=dstMode]')) r.checked = r.value === (drive ? 'drive' : 'pc');
+    $('dstFolder').value = cfg.driveFolder || 'Recut';
+    $('dstDrive').hidden = !drive;
+    $('dstName').textContent = drive ? 'שמירה: Drive · ' + (cfg.driveFolder || 'Recut') : 'שמירה: מחשב';
+    const st = R.drive ? await R.drive.status() : null;
+    $('dstConnect').hidden = !drive || !!(st && st.connected);
+    $('dstStat').textContent = !drive ? '' : !st || !st.available ? '⚠️ רכיב ההעלאה חסר - עדכן את Recut' : st.connected ? '✓ מחובר. כל קובץ שנשמר עולה ל-Drive ונמחק מהמחשב אחרי שעלה.' : 'צריך להתחבר פעם אחת:';
+  }
+  $('dstBtn').onclick = () => { const open = $('dstBox').hidden; $('dstBox').hidden = !open; $('dstBtn').setAttribute('aria-expanded', String(open)); if (open) dstRender(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('dstBox').hidden) { $('dstBox').hidden = true; $('dstBtn').setAttribute('aria-expanded', 'false'); $('dstBtn').focus(); } });
+  document.addEventListener('click', e => { if (!$('dstBox').hidden && !e.target.closest('#dstBox,#dstBtn')) { $('dstBox').hidden = true; $('dstBtn').setAttribute('aria-expanded', 'false'); } });
+  for (const r of document.querySelectorAll('input[name=dstMode]')) r.onchange = () => {
+    cfg.saveTo = r.value; if (r.value === 'drive') { cfg.drive = true; cfg.driveDel = true; } else cfg.driveDel = false;
+    LS.set('recutBg', cfg); dstRender();
+  };
+  $('dstFolder').onchange = () => { cfg.driveFolder = $('dstFolder').value.trim().replace(/^\/+|\/+$/g, '') || 'Recut'; LS.set('recutBg', cfg); dstRender(); };
+  $('dstConnect').onclick = async () => { $('dstStat').textContent = 'נפתח דפדפן - התחבר לחשבון Google ואשר…'; const r = await R.drive.connect(); if (!r.ok) $('dstStat').textContent = '⚠️ ' + r.err; else dstRender(); };
+  dstRender();
   if (R.drive) {
     R.drive.onUpdate(st => { if (!$('paneSet').hidden) renderDrive(st); });
     R.drive.onDone(async p => {
