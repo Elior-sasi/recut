@@ -13,6 +13,22 @@ header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:linea
 h1{font-size:14px;margin:0;margin-inline-end:auto;font-weight:600;letter-spacing:.3px}
 h1 b{color:var(--acc)}
 h1 small{color:var(--dim);font-weight:400;font-size:11px;margin-inline-start:8px}
+#serBox{display:flex;align-items:center;gap:4px}
+#serCard{display:flex;align-items:center;gap:8px;background:var(--deep);border:1px solid #444;border-radius:8px;padding:3px 10px;color:inherit;cursor:pointer;min-height:40px;text-align:start;max-width:360px}
+#serCard img{width:26px;height:38px;border-radius:3px;object-fit:cover}
+#serCard b{display:block;font-size:13px;color:#eee;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+#serCard small{display:block;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+#serBox .btn.small{min-width:32px;min-height:36px;font-size:16px}
+#serPanel{background:var(--panel);border-bottom:1px solid var(--deep);padding:10px 14px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+#serPanel[hidden]{display:none}
+#serPanel .sprow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#serRes{display:flex;gap:8px;flex-wrap:wrap}
+#serRes button{display:flex;gap:8px;align-items:center;background:var(--deep);border:1px solid #444;border-radius:8px;padding:4px 10px 4px 4px;color:inherit;cursor:pointer;min-height:44px;text-align:start}
+#serRes img{width:32px;height:46px;border-radius:4px;object-fit:cover;background:#333}
+#serRes small{color:var(--dim)}
+#serEps{display:flex;gap:6px;flex-wrap:wrap}
+#serEps button{min-width:40px;min-height:40px;border-radius:8px;background:var(--deep);border:1px solid #444;color:inherit;cursor:pointer;font-variant-numeric:tabular-nums}
+#serEps button[aria-pressed="true"]{background:#2f4f86;border-color:#8fb8ff;color:#fff;font-weight:700}
 #bar2{display:flex;align-items:center;gap:10px;padding:6px 14px;background:var(--panel);border-bottom:1px solid var(--deep);font-size:12px;color:var(--dim);flex-wrap:wrap}
 .btn{background:linear-gradient(180deg,#3c3c41,#333338);border:1px solid #4c4c52;color:var(--txt);border-radius:6px;padding:6px 12px;font-size:12.5px;cursor:pointer;transition:all .13s;box-shadow:0 1px 2px rgba(0,0,0,.35)}
 .btn:hover:not(:disabled){background:linear-gradient(180deg,#45454b,#3a3a40);border-color:var(--acc);box-shadow:0 0 8px rgba(45,140,235,.3)}
@@ -173,12 +189,38 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 </header>
 <div id="bar2">
   <button class="btn small" id="pickDir">📁 <span id="dirName">בחר תיקיית שמירה קבועה</span></button>
-  <label class="mini">🏷️ תבנית שם פרק:
-    <input id="nameTpl" class="fname" style="max-width:210px;flex:none" placeholder="למשל: המלך שאמאן - פרק {n}">
-  </label>
-  <button class="btn small" id="tplReset" title="אפס את מונה הפרקים ל־1">אפס מונה</button>
+  <div id="serBox" role="group" aria-label="שם הפרק הבא">
+    <button class="btn small" id="serPrev" aria-label="פרק קודם">›</button>
+    <button id="serCard" aria-expanded="false" aria-controls="serPanel">
+      <img id="serPoster" alt="" hidden>
+      <span><b id="serTitle">בחר סדרה</b><small id="serSub">שם לפרקים שנשמרים</small></span>
+    </button>
+    <button class="btn small" id="serNext" aria-label="פרק הבא">‹</button>
+  </div>
   <span id="dirHint">טיפ: בחר תיקייה בתוך Google Drive (עם Drive for Desktop מותקן) — וכל שמירה תעלה לענן אוטומטית. התיקייה נשמרת עד שתחליף אותה.</span>
 </div>
+<section id="serPanel" hidden aria-label="בחירת סדרה, עונה ופרק">
+  <div class="sprow">
+    <label>סדרה <input type="search" id="serQ" placeholder="חיפוש בעברית או באנגלית" autocomplete="off" style="width:260px"></label>
+    <span id="serMsg" class="tvnote" role="status" aria-live="polite"></span>
+  </div>
+  <div id="serRes" role="list"></div>
+  <div class="sprow" id="serPick" hidden>
+    <label>עונה <select id="serSeason"></select></label>
+    <span class="tvnote" id="serCount"></span>
+  </div>
+  <div id="serEps" role="group" aria-label="פרק"></div>
+  <div class="sprow">
+    <label>צורת השם <select id="serFmt"><option value="he">הדרך של נועה - עונה 1 פרק 3</option><option value="sxe">הדרך של נועה - S01E03</option></select></label>
+    <label class="tvchk"><input type="checkbox" id="serWithName"> להוסיף את שם הפרק (כשיש)</label>
+  </div>
+  <div class="sprow">
+    <label>או שם חופשי בלי סדרה <input id="nameTpl" class="fname" style="width:240px" placeholder="למשל: המלך שאמאן - פרק {n}"></label>
+    <button class="btn small" id="tplReset" title="אפס את מונה הפרקים ל־1">אפס מונה</button>
+    <button class="btn small" id="serClear">בלי סדרה</button>
+  </div>
+  <div class="tvnote" id="serPreview"></div>
+</section>
 <div id="errbar"></div>
 
 <div id="qpanel">
@@ -2482,15 +2524,38 @@ if (NATIVE_APP) {
   rcSel.addEventListener('change', () => { try { localStorage.setItem('recutRecCodec', rcSel.value); } catch (_) {} });
 }
 
-/* episode-name template with auto numbering — persisted */
+/* episode names: series from TMDB (through Unwatch) + season + episode, or a free template with a counter */
 const tplIn = document.getElementById('nameTpl');
 try { tplIn.value = localStorage.getItem('nameTpl') || ''; } catch (_) {}
-tplIn.addEventListener('change', () => { try { localStorage.setItem('nameTpl', tplIn.value); } catch (_) {} });
+tplIn.addEventListener('change', () => { try { localStorage.setItem('nameTpl', tplIn.value); } catch (_) {} serShow(); });
 document.getElementById('tplReset').onclick = () => {
   try { localStorage.setItem('nameN', '1'); } catch (_) {}
   showErr('ℹ️ מונה הפרקים אופס — הפרק הבא יקבל מספר 1');
 };
+let SER = (() => { try { return JSON.parse(localStorage.getItem('recutSeries')) || {}; } catch (_) { return {}; } })();
+SER = Object.assign({ fmt: 'he', withName: true, season: 1, ep: 1, seasons: [], eps: {} }, SER);
+const serSave = () => { try { localStorage.setItem('recutSeries', JSON.stringify(SER)); } catch (_) {} };
+const p2 = n => String(n).padStart(2, '0');
+const epInfo = (sn, e) => ((SER.eps[sn] || []).find(x => x.e === e)) || null;
+function serName(sn, e) {
+  const base = SER.title + ' - ' + (SER.fmt === 'sxe' ? 'S' + p2(sn) + 'E' + p2(e) : 'עונה ' + sn + ' פרק ' + e);
+  const inf = epInfo(sn, e);
+  return base + (SER.withName && inf && inf.name && !/^(פרק|episode)\s*\d+$/i.test(inf.name) ? ' - ' + inf.name : '');
+}
+async function serLoadSeason(n) {
+  if (!SER.id || !window.recut || !window.recut.meta) return;
+  if (SER.eps[n] && SER.eps[n].length) return;
+  const r = await window.recut.meta.season(SER.id, n);
+  if (r.ok) { SER.eps[n] = r.eps.map(x => ({ e: x.e, name: x.name || '', runtime: x.runtime || 0 })); serSave(); }
+}
+function serAdvance() {
+  const cnt = (SER.seasons.find(x => x.n === SER.season) || {}).count || 0;
+  if (cnt && SER.ep >= cnt && SER.seasons.some(x => x.n === SER.season + 1)) { SER.season++; SER.ep = 1; serLoadSeason(SER.season).then(serShow); }
+  else SER.ep++;
+  serSave(); serShow();
+}
 function nextName() {
+  if (SER.id && SER.title) { const nm = serName(SER.season, SER.ep); serAdvance(); return sanitize(nm); }
   const tpl = (tplIn.value || '').trim();
   if (!tpl) return 'clip-' + stamp();
   let n = 1;
@@ -2499,6 +2564,75 @@ function nextName() {
   try { localStorage.setItem('nameN', String(n + 1)); } catch (_) {}
   return sanitize(name);
 }
+window.__recutSeries = () => SER;
+const $s = id => document.getElementById(id);
+function serShow() {
+  const has = !!(SER.id && SER.title);
+  $s('serPoster').hidden = !(has && SER.poster); if (has && SER.poster) $s('serPoster').src = SER.poster;
+  const inf = has ? epInfo(SER.season, SER.ep) : null;
+  $s('serTitle').textContent = has ? SER.title : (tplIn.value.trim() ? 'שם חופשי' : 'בחר סדרה');
+  $s('serSub').textContent = has ? 'עונה ' + SER.season + ' · פרק ' + SER.ep + (inf && inf.name ? ' · "' + inf.name + '"' : '') : (tplIn.value.trim() || 'שם לפרקים שנשמרים');
+  $s('serCard').setAttribute('aria-label', has ? 'הפרק הבא: ' + SER.title + ' עונה ' + SER.season + ' פרק ' + SER.ep + '. לחץ לשינוי' : 'בחר סדרה לשמות הפרקים');
+  $s('serPrev').hidden = $s('serNext').hidden = !has;
+  $s('serFmt').value = SER.fmt; $s('serWithName').checked = !!SER.withName;
+  $s('serPick').hidden = !has;
+  if (has) {
+    const sel = $s('serSeason');
+    const opts = SER.seasons.length ? SER.seasons : [{ n: SER.season, count: 0 }];
+    if (sel.options.length !== opts.length) { sel.innerHTML = ''; for (const x of opts) { const o = document.createElement('option'); o.value = x.n; o.textContent = x.name || ('עונה ' + x.n); sel.appendChild(o); } }
+    sel.value = SER.season;
+    const cnt = (SER.seasons.find(x => x.n === SER.season) || {}).count || (SER.eps[SER.season] || []).length;
+    $s('serCount').textContent = cnt ? cnt + ' פרקים' : '';
+    const box = $s('serEps'); box.innerHTML = '';
+    for (let e = 1; e <= Math.max(cnt, SER.ep); e++) {
+      const b = document.createElement('button'); b.textContent = e; b.setAttribute('aria-pressed', String(e === SER.ep));
+      const ie = epInfo(SER.season, e); b.setAttribute('aria-label', 'פרק ' + e + (ie && ie.name ? ' - ' + ie.name : '')); if (ie && ie.name) b.title = ie.name;
+      b.onclick = () => { SER.ep = e; serSave(); serShow(); };
+      box.appendChild(b);
+    }
+  } else $s('serEps').innerHTML = '';
+  $s('serPreview').textContent = 'הקובץ הבא ייקרא: ' + (has ? serName(SER.season, SER.ep) : (tplIn.value.trim() ? tplIn.value.trim().split('{n}').join(String(parseInt(localStorage.getItem('nameN'), 10) || 1)) : 'clip-תאריך')) + '.mp4';
+}
+$s('serCard').onclick = () => { const p = $s('serPanel'); p.hidden = !p.hidden; $s('serCard').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) { serShow(); $s('serQ').focus(); } };
+$s('serPrev').onclick = () => { if (SER.ep > 1) SER.ep--; else if (SER.season > 1) { SER.season--; const c = (SER.seasons.find(x => x.n === SER.season) || {}).count || 1; SER.ep = c; } serSave(); serShow(); };
+$s('serNext').onclick = () => serAdvance();
+$s('serFmt').onchange = () => { SER.fmt = $s('serFmt').value; serSave(); serShow(); };
+$s('serWithName').onchange = () => { SER.withName = $s('serWithName').checked; serSave(); serShow(); };
+$s('serSeason').onchange = async () => { SER.season = +$s('serSeason').value; SER.ep = 1; serSave(); serShow(); await serLoadSeason(SER.season); serShow(); };
+$s('serClear').onclick = () => { SER = Object.assign({ fmt: SER.fmt, withName: SER.withName, season: 1, ep: 1, seasons: [], eps: {} }); serSave(); serShow(); };
+async function serPickTitle(hit) {
+  $s('serMsg').textContent = 'טוען עונות…';
+  SER = Object.assign({ fmt: SER.fmt, withName: SER.withName }, { id: hit.tmdb, title: hit.title, orig: hit.orig || '', poster: hit.poster || '', season: 1, ep: 1, seasons: [], eps: {} });
+  const r = await window.recut.meta.title(hit.tmdb);
+  if (r.ok && r.t) { SER.seasons = (r.t.seasons || []).filter(x => x.n > 0).map(x => ({ n: x.n, count: x.count || 0, name: x.name || '' })); if (!SER.seasons.length && (r.t.seasons || []).length) SER.seasons = r.t.seasons.map(x => ({ n: x.n, count: x.count || 0, name: x.name || '' })); if (SER.seasons.length) SER.season = SER.seasons[0].n; }
+  serSave(); await serLoadSeason(SER.season);
+  $s('serRes').innerHTML = ''; $s('serQ').value = ''; $s('serMsg').textContent = r.ok ? '' : '⚠️ לא הצלחתי לטעון את העונות - אפשר לבחור ידנית';
+  serShow();
+}
+let serT = 0;
+$s('serQ').oninput = () => {
+  clearTimeout(serT);
+  const q = $s('serQ').value.trim();
+  if (q.length < 2) { $s('serRes').innerHTML = ''; $s('serMsg').textContent = ''; return; }
+  serT = setTimeout(async () => {
+    if (!window.recut || !window.recut.meta) { $s('serMsg').textContent = 'החיפוש עובד רק בתוך Recut'; return; }
+    $s('serMsg').textContent = 'מחפש…';
+    const r = await window.recut.meta.search(q);
+    if (q !== $s('serQ').value.trim()) return;
+    const box = $s('serRes'); box.innerHTML = '';
+    if (!r.ok) { $s('serMsg').textContent = '⚠️ החיפוש לא זמין כרגע - בדוק חיבור לאינטרנט'; return; }
+    $s('serMsg').textContent = r.list.length ? '' : 'לא נמצאה סדרה בשם הזה';
+    for (const h of r.list.slice(0, 8)) {
+      const b = document.createElement('button'); b.setAttribute('role', 'listitem');
+      b.setAttribute('aria-label', h.title + (h.year ? ', ' + h.year : '') + (h.orig && h.orig !== h.title ? ', ' + h.orig : ''));
+      const im = document.createElement('img'); im.alt = ''; if (h.poster) im.src = h.poster; b.appendChild(im);
+      const t = document.createElement('span'); t.innerHTML = '<b></b><br><small></small>'; t.querySelector('b').textContent = h.title; t.querySelector('small').textContent = [h.year, h.orig !== h.title ? h.orig : ''].filter(Boolean).join(' · '); b.appendChild(t);
+      b.onclick = () => serPickTitle(h);
+      box.appendChild(b);
+    }
+  }, 350);
+};
+serShow();
 
 document.getElementById('addDevice').onclick = async () => {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -3337,7 +3471,10 @@ if (NATIVE_APP) (() => {
         const o = opens.find(x => x.t >= a - 2 && x.t < a + (b - a) * 0.4);
         if (o) segs = [[a, o.t], [o.t + o.len, b]].filter(sg => sg[1] - sg[0] > 1);
       }
-      const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1])) + '.mp4';
+      const SR = window.__recutSeries ? window.__recutSeries() : null;
+      const same = SR && SR.id && SR.title && SR.title.trim() === v.name.trim();
+      const epn = same ? ((SR.eps[nums[i][0]] || []).find(x => x.e === nums[i][1]) || {}).name : '';
+      const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + (same && SR.withName && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
       const multi = segs && segs.length > 1;
       addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: multi ? 'precise' : 'smart', precise: !!multi, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
@@ -3372,6 +3509,13 @@ if (NATIVE_APP) (() => {
     if (name === 'Sched') renderSched();
     if (name === 'Tv') renderTv();
     if (name === 'Vod') {
+      // the series chosen at the top fills the VOD form (name, season, first episode, length)
+      const SR = window.__recutSeries ? window.__recutSeries() : null;
+      if (SR && SR.id && SR.title && !$('vName').value.trim()) {
+        $('vName').value = SR.title; $('vSeason').value = SR.season;
+        if (!$('vEps').value.trim()) $('vEps').value = String(SR.ep);
+        const rt = ((SR.eps[SR.season] || []).find(x => x.e === SR.ep) || {}).runtime; if (rt) $('vLen').value = rt;
+      }
       const cs = cardCfgs(), sel = $('vCard'), cur = sel.value;
       sel.innerHTML = '';
       cs.forEach(c => { const o = document.createElement('option'); o.value = c.devLabel; o.textContent = c.devLabel + (c.tvHost ? ' · 📺 ' + c.tvHost : ''); sel.appendChild(o); });
