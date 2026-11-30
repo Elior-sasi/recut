@@ -42,9 +42,15 @@ for (const spec of inputs) {
     const siteId = xid.replace(/^[a-z]+\./, '');
     const id = src === 'yes' ? siteId : src + ':' + siteId;
     list.sort((x, y) => x[0] - y[0]);
-    fs.writeFileSync(path.join(outDir, 'ch', id.replace(/[^\w:-]/g, '_').replace(':', '-') + '.json'), JSON.stringify(list));
+    // keep the past 8 days from the previous run (sources give only today and on), new data wins where they overlap
+    const file = path.join(outDir, 'ch', id.replace(/[^\w:-]/g, '_').replace(':', '-') + '.json');
+    let old = [];
+    try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) {}
+    const from = list.length ? list[0][0] : Infinity, keepAfter = Date.now() - 8 * 86400e3;
+    const merged = old.filter(p => p[0] < from && p[1] > keepAfter).concat(list);
+    fs.writeFileSync(file, JSON.stringify(merged));
     channels.push({ id, name: names[xid] || siteId, src });
-    total += list.length;
+    total += merged.length;
   }
 }
 fs.writeFileSync(path.join(outDir, 'channels.json'), JSON.stringify({ updated: Date.now(), channels }));

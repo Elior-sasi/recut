@@ -34,6 +34,10 @@ jobs:
           sed -E 's/site_id="([^"]+)"([^>]*)xmltv_id="[^"]*"/site_id="\1"\2xmltv_id="ftv.\1"/' sites/freetv.tv/freetv.tv.channels.xml > ftv.channels.xml
           npm run grab --- --channels=yes.channels.xml --days=7 --maxConnections=4 --output=../guide-yes.xml || true
           npm run grab --- --channels=ftv.channels.xml --days=2 --output=../guide-ftv.xml || true
+      - name: Keep last week's programmes (catch-up needs past days)
+        run: |
+          git clone -q --depth 1 -b epg "https://github.com/${{ github.repository }}" out || mkdir -p out
+          rm -rf out/.git
       - name: Split into small files
         run: node tools/epg-split.mjs out yes:guide-yes.xml ftv:guide-ftv.xml
       - name: Publish to the "epg" branch

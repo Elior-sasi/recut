@@ -275,7 +275,7 @@ async function epgDay(id, ymd) {
   try {
     for (const f of fs.readdirSync(app.getPath('userData'))) {
       if (/^epg-.*\.json$/.test(f) && f !== 'epg-channels-v2.json') {
-        const st = fs.statSync(dataFile(f)); if (Date.now() - st.mtimeMs > 3 * 86400e3) fs.unlinkSync(dataFile(f));
+        const st = fs.statSync(dataFile(f)); if (Date.now() - st.mtimeMs > 9 * 86400e3) fs.unlinkSync(dataFile(f));
       }
     }
   } catch (_) {}
