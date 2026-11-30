@@ -3339,7 +3339,7 @@ if (NATIVE_APP) (() => {
       }
       empty = 0;
       vStat('🤖 צעד ' + step + ': ' + (r.say || '') + ' (' + r.keys.join(' ') + ')');
-      if (it) { it.note = 'ניווט AI: צעד ' + step + ' - ' + (r.say ? r.say + ' ' : '') + '(' + r.keys.join(' ') + ')'; save(); }
+      if (it) { it.note = 'ניווט AI: צעד ' + step + ' - ' + (r.say ? r.say + ' ' : '') + '(' + r.keys.join(' ') + ')' + (r.rl ? ' · Gemini ביקש להאט ' + r.rl + ' פעמים' : ''); save(); }
       const kr = await R.tv.keys(r.keys, host);
       if (kr && kr.ok === false) return { ok: false, err: 'הסטרימר לא קיבל את הלחיצות: ' + (kr.err || '') };
       hist.push(...r.keys);
