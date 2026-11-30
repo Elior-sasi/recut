@@ -3325,7 +3325,8 @@ if (NATIVE_APP) (() => {
       const shot = grab(video, 1280, 0.8);
       const same = lastShot && step > 1 && sameFrame(lastShot, shot);
       lastShot = shot;
-      const g = same ? goal + ' NOTE: the screen did not change after the last keys (' + hist.slice(-4).join(' ') + ') - those keys did nothing here, try a different direction.' : goal;
+      const g0 = empty ? goal + ' NOTE: your last answer had no keys. You must pick at least one key now (for example left, down or ok).' : goal;
+      const g = same ? g0 + ' NOTE: the screen did not change after the last keys (' + hist.slice(-4).join(' ') + ') - those keys did nothing here, try a different direction.' : goal;
       const r = await R.ai.step(shot, g, hist.slice(-24));
       if (r.error) return { ok: false, err: r.error };
       if (r.stop) return { ok: false, err: r.say || 'המסך דורש פעולה ידנית' };

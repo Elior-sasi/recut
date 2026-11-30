@@ -444,10 +444,10 @@ function aiSetKey(provider, key, model) {
 }
 const AI_RULES = `You control an Android TV streamer with a remote. You see one photo of the TV screen.
 Goal: GOAL
-Reply with JSON only: {"keys":[...],"done":false,"say":"short Hebrew note"}.
+Reply with JSON only, for example: {"keys":["left","left","ok"],"done":false,"say":"נכנס ל-CatchUp"}.
 Allowed keys: up, down, left, right, ok, back, home. At most 4 keys per reply.
 Set "done": true only when the focus is on the Play/Watch button (or the episode tile) of exactly the requested episode, so that pressing OK starts it. Do not press ok on that final step.
-If a login, payment, PIN or error screen appears, reply {"keys":[],"done":false,"stop":true,"say":"..."}.
+Only if a login, payment, PIN or error screen appears: set "stop" to true and leave keys empty.
 The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).
 If you see the streamer's home screen, first open the TV provider's app (yes / STING+ / NEXT TV / HOT) with the arrows and ok.
 Always press at least one key unless done or stop is true.`;
