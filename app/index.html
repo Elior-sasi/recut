@@ -1026,7 +1026,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -1666,6 +1666,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
 const RAW_BY_BLOB = new WeakMap(); // recording blob → its raw file name in the save folder
 const rawUsed = blob => { try { if (window.__recutUsed) window.__recutUsed(RAW_BY_BLOB.get(blob)); } catch (_) {} };
 function uniqueName(name) {
+  if (/ - \d{4}-\d\d-\d\d \d{4}$/.test(name || '')) return sanitize(name); // already dated - never twice
   const d = new Date();
   return sanitize(name + ' - ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes()));
 }
@@ -4291,7 +4292,7 @@ if (NATIVE_APP) (() => {
           const p = await nowAiring();
           const until = p ? p.end + cfg.padA * 60e3 : 0;
           const nm = SR && SR.id && SR.title ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
-          await ctl.start(Object.assign({ name: uniqueName(nm) }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
+          await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
           res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
         } else if (c === 'cancel') {
           const it = store.items.find(i => i.id === a.id);

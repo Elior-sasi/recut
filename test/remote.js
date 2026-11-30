@@ -61,6 +61,7 @@ app.whenReady().then(() => setTimeout(async () => {
   await req('GET', '/api/frame', token); await wait(2500);
   const fr = await req('GET', '/api/frame', token);
   out.frame = fr.status === 200 && fr.type === 'image/jpeg' && fr.body.length > 500;
+  out.oneDate = await js(`(() => { const u = window.__recutTest.uniqueName, a = u('בדיקה'); return u(a) === a && (a.match(/\\d{4}-\\d\\d-\\d\\d/g) || []).length === 1; })()`);
   out.quickBad = (await req('GET', '/api/quick/stop?t=nope')).status;
   out.quickStop = await (async () => { const r = await req('GET', '/api/quick/stop?t=' + token); return r.status === 200 && /עצר|לעצור/.test(r.body); })();
   await req('GET', '/api/quick/rec?t=' + token); await wait(800);
@@ -113,7 +114,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.oneDate && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
