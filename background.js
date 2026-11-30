@@ -368,14 +368,18 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
         // another app in front (e.g. NEXT TV's sign-in) can swallow the launch, and then the digits land in its fields: go home first
         if (r._app && r._app !== pkg) { r.sendKey(K.KEYCODE_HOME, D.SHORT); await sleep(1500); }
         // apps whose own web link opens them (read from the app's manifest): sturdier than market://, which the HOT box ignores at times
-        const OWN_LINK = { 'il.co.stingtv.atv': 'https://www.stingtv.co.il/dl/10' };
-        r.sendAppLink(pkg ? (OWN_LINK[pkg] || 'market://launch?id=' + pkg) : appLink); // a bare package name opens that app
+        // (STING+'s own https link only opens a browser chooser on the streamer's build of the app - not used)
+        r.sendAppLink(pkg ? 'market://launch?id=' + pkg : appLink); // a bare package name opens that app
         if (pkg) {
           // some boxes ignore the market:// launch (e.g. when the app already runs in the background): try a plain launcher intent
           // only when the box really reports another app in front (some boxes never report it - then leave it alone)
           for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200);
           if (r._app && r._app !== pkg) { r.sendAppLink('intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;package=' + pkg + ';end'); for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200); }
           if (r._app) { res.appOpen = r._app === pkg; res.app = r._app; }
+          if (r._app && r._app !== pkg) { // still not open (a chooser / the store / home): close what popped up, don't type digits into it
+            r.sendKey(K.KEYCODE_BACK, D.SHORT); await sleep(600);
+            return res;
+          }
         }
         await sleep(waitApp);
       }

@@ -4379,7 +4379,7 @@ if (NATIVE_APP) (() => {
         $('tvStat').textContent = 'מחליף ל-' + num + ' ב-' + t.name + '…';
         const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host: t.host });
         if (r.ok) noteTune(num);
-        $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.' : '⚠️ ' + r.err;
+        $('tvStat').textContent = !r.ok ? '⚠️ ' + r.err : r.appOpen === false ? '⚠️ אפליקציית הטלוויזיה לא נפתחה (פתוחה: ' + (r.app || '?') + ') - הערוץ לא הוקלד' : '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.';
         if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
       };
       const fb = el('button', 'btn'); fb.textContent = 'נתק';
@@ -4435,7 +4435,7 @@ if (NATIVE_APP) (() => {
     $('tvStat').textContent = 'מחליף לערוץ ' + num + '…';
     const r = await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined });
     if (r.ok) noteTune(num);
-    $('tvStat').textContent = r.ok ? '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.' : '⚠️ ' + r.err;
+    $('tvStat').textContent = !r.ok ? '⚠️ ' + r.err : r.appOpen === false ? '⚠️ אפליקציית הטלוויזיה לא נפתחה (פתוחה: ' + (r.app || '?') + ') - הערוץ לא הוקלד' : '✅ נשלח. בדוק בתמונה כאן למטה שהערוץ התחלף.';
         if (r.ok) { peekOn(); clearTimeout(window.__peekT); window.__peekT = setTimeout(peekOff, 30000); }
   };
 
