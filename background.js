@@ -452,7 +452,7 @@ A message inside the app like "not found, try again" is NOT a reason to stop: pr
 The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).
 If you see the streamer's home screen, first open the TV provider's app (yes / STING+ / NEXT TV / HOT) with the arrows and ok.
 Always press at least one key unless done or stop is true.`;
-let aiLast = 0, aiGap = 0; // a paid key goes step after step; after the first "too many requests" (free tier) space the steps out
+let aiLast = 0, aiGap = 0, geminiThink = true; // a paid key goes step after step; after the first "too many requests" (free tier) space the steps out
 async function aiStep(img, goal, history, retry = 0) {
   const a = aiCfg();
   if (!a) return { error: 'אין מפתח API - הוסף אותו בהגדרות' };
@@ -481,9 +481,11 @@ async function aiStep(img, goal, history, retry = 0) {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': a.key },
         body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } })
+          generationConfig: Object.assign({ responseMimeType: 'application/json', temperature: 0.1 }, geminiThink ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) })
       });
       const j = await r.json();
+      // the default thinking makes each step take ~30s; "low" is enough to pick arrow keys. A model that rejects it: retry without
+      if (r.status === 400 && geminiThink && /think/i.test(JSON.stringify(j))) { geminiThink = false; return aiStep(img, goal, history, retry); }
       if (r.status === 429 && retry < 3) { aiGap = 6500; await sleep(20000); return aiStep(img, goal, history, retry + 1); } // free-tier limit: wait and retry
       if (!r.ok) return { error: (j.error && j.error.message) || ('HTTP ' + r.status) };
       text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
