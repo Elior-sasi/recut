@@ -726,8 +726,13 @@ const recSupported = c => c === 'h264' || (REC_MIMES[c] || []).some(m => { try {
 const REC_BITRATE = { h264: 1, hevc: 0.6, av1: 0.5 };
 function recCodecPref() {
   if (!NATIVE_APP) return 'h264';
-  let c = 'h264';
-  try { c = localStorage.getItem('recutRecCodec') || 'h264'; } catch (_) {}
+  // HEVC by default where the machine records it (same picture, ~40% smaller files); once, also over the old H.264 default
+  let c = '';
+  try {
+    c = localStorage.getItem('recutRecCodec') || '';
+    if (!localStorage.getItem('recutRecCodecV2')) { localStorage.setItem('recutRecCodecV2', '1'); if (c === 'h264') c = ''; if (!c) localStorage.removeItem('recutRecCodec'); }
+  } catch (_) {}
+  if (!c) c = recSupported('hevc') ? 'hevc' : 'h264';
   return recSupported(c) ? c : 'h264';
 }
 function pickMime(codec) {
