@@ -447,7 +447,8 @@ Goal: GOAL
 Reply with JSON only, for example: {"keys":["left","left","ok"],"done":false,"say":"נכנס ל-CatchUp"}.
 Allowed keys: up, down, left, right, ok, back, home. At most 4 keys per reply.
 Set "done": true only when the focus is on the Play/Watch button (or the episode tile) of exactly the requested episode, so that pressing OK starts it. Do not press ok on that final step.
-Only if a login, payment, PIN or error screen appears: set "stop" to true and leave keys empty.
+Only if a login, payment or PIN screen appears: set "stop" to true and leave keys empty.
+A message inside the app like "not found, try again" is NOT a reason to stop: press back and try another way.
 The UI may be in Hebrew (right-to-left: "right" usually moves to the previous item).
 If you see the streamer's home screen, first open the TV provider's app (yes / STING+ / NEXT TV / HOT) with the arrows and ok.
 Always press at least one key unless done or stop is true.`;
