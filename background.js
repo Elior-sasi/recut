@@ -152,7 +152,9 @@ function setup(getWin, iconDir) {
   const sendWin = (ch, ...a) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
   const drive = require('./drive').create({ app, dataFile, readJson, writeJson, send: sendWin, notify: (t, b) => sendWin('bg:notifyReq', t, b) });
   ipcMain.handle('drive:status', () => drive.status());
-  ipcMain.handle('drive:connect', () => drive.connect());
+  ipcMain.handle('drive:connect', (_e, full) => drive.connect(!!full));
+  ipcMain.handle('drive:folders', (_e, at) => drive.folders(at));
+  ipcMain.handle('drive:mkdir', (_e, at) => drive.mkdir(at));
   ipcMain.handle('drive:disconnect', () => drive.disconnect());
   ipcMain.handle('drive:enqueue', (_e, file, folder) => drive.enqueue(file, folder));
   ipcMain.handle('drive:retry', (_e, id) => drive.retry(id));

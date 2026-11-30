@@ -22,13 +22,14 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   let running = false, authProc = null, current = null;
 
   const connected = () => !!MOCK || (fs.existsSync(conf) && /token\s*=/.test(fs.readFileSync(conf, 'utf8')));
+  const scope = () => { try { return (/scope\s*=\s*(\S+)/.exec(fs.readFileSync(conf, 'utf8')) || [])[1] || 'drive'; } catch (_) { return MOCK ? 'drive' : ''; } };
   const status = () => ({
-    available: !!MOCK || !!exe(), connected: connected(),
+    available: !!MOCK || !!exe(), connected: connected(), full: scope() === 'drive',
     items: q.items.slice(-40).map(i => ({ id: i.id, name: path.basename(i.path), status: i.status, err: i.err || '', pct: i.id === (current && current.id) ? current.pct : (i.status === 'done' ? 100 : 0), t: i.t }))
   });
   const update = () => send('drive:update', status());
 
-  function connect() {
+  function connect(full) {
     return new Promise(resolve => {
       if (MOCK) { resolve({ ok: true }); return; }
       const bin = exe();
@@ -54,8 +55,32 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
           resolve({ ok: false, err: /access_denied/i.test(out) ? 'ההתחברות בוטלה' : 'ההתחברות לא הושלמה' });
         });
       };
-      run(true);
+      run(!full); // full = Google's whole-Drive scope (needed to list the user's own folders)
     });
+  }
+  // the user's folders at a path (whole-Drive scope only)
+  const rc = (args, ms = 30000) => new Promise(resolve => {
+    const p = spawn(exe(), args.concat(['--config', conf]), { windowsHide: true });
+    let out = '', err = '';
+    p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { err += d; });
+    const t = setTimeout(() => { try { p.kill(); } catch (_) {} }, ms);
+    p.on('error', e => { clearTimeout(t); resolve({ code: 1, out, err: String(e.message || e) }); });
+    p.on('close', code => { clearTimeout(t); resolve({ code, out, err }); });
+  });
+  const clean = f => String(f || '').replace(/[\\:*?"<>|]/g, '_').replace(/^\/+|\/+$/g, '');
+  async function folders(at) {
+    if (MOCK) { const d = path.join(MOCK, clean(at)); try { return { ok: true, list: fs.readdirSync(d, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name).sort() }; } catch (_) { return { ok: true, list: [] }; } }
+    if (!connected()) return { ok: false, err: 'לא מחובר ל-Google Drive' };
+    if (scope() !== 'drive') return { ok: false, needFull: true, err: 'כדי לראות את התיקיות שלך צריך להתחבר עם הרשאה מלאה' };
+    const r = await rc(['lsjson', 'gdrive:' + clean(at), '--dirs-only', '--no-modtime', '--no-mimetype']);
+    if (r.code) return { ok: false, err: /invalid_grant|token/i.test(r.err) ? 'צריך להתחבר שוב ל-Google Drive' : (r.err.split(/\r?\n/).filter(Boolean).pop() || 'לא נטען').slice(0, 200) };
+    let list = []; try { list = JSON.parse(r.out || '[]').map(x => x.Name).sort((a, b) => a.localeCompare(b, 'he')); } catch (_) {}
+    return { ok: true, list };
+  }
+  async function mkdir(at) {
+    if (MOCK) { fs.mkdirSync(path.join(MOCK, clean(at)), { recursive: true }); return { ok: true }; }
+    const r = await rc(['mkdir', 'gdrive:' + clean(at)]);
+    return r.code ? { ok: false, err: (r.err.split(/\r?\n/).filter(Boolean).pop() || '').slice(0, 200) } : { ok: true };
   }
   function disconnect() { try { fs.unlinkSync(conf); } catch (_) {} update(); return true; }
 
@@ -114,7 +139,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   setInterval(pump, 60e3); // retries after a network break
   setTimeout(pump, 5000);
   app.on('before-quit', () => { if (authProc) try { authProc.kill(); } catch (_) {} });
-  return { status, connect, disconnect, enqueue, retry, clearDone, uploaded, state };
+  return { status, connect, disconnect, enqueue, retry, clearDone, uploaded, state, folders, mkdir };
 }
 
 module.exports = { create };

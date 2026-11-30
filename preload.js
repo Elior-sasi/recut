@@ -69,7 +69,9 @@ contextBridge.exposeInMainWorld('recut', {
   },
   drive: {
     status: () => ipcRenderer.invoke('drive:status'),
-    connect: () => ipcRenderer.invoke('drive:connect'),
+    connect: full => ipcRenderer.invoke('drive:connect', full),
+    folders: at => ipcRenderer.invoke('drive:folders', at),
+    mkdir: at => ipcRenderer.invoke('drive:mkdir', at),
     disconnect: () => ipcRenderer.invoke('drive:disconnect'),
     enqueue: (file, folder) => ipcRenderer.invoke('drive:enqueue', file, folder),
     retry: id => ipcRenderer.invoke('drive:retry', id),

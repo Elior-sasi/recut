@@ -285,7 +285,14 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk" style="display:flex;min-height:36px;align-items:center"><input type="radio" name="dstMode" value="drive"> ב-Google Drive (הקבצים לא נשארים במחשב)</label>
       <div id="dstDrive" style="margin-top:8px">
         <label class="tvnote" for="dstFolder" style="display:block;margin-bottom:4px">תיקייה ב-Drive (אפשר גם "סדרות/ברוטו" - תיווצר לבד)</label>
-        <input type="text" id="dstFolder" dir="auto" style="width:100%" aria-label="תיקייה ב-Google Drive">
+        <div style="display:flex;gap:6px"><input type="text" id="dstFolder" dir="auto" style="flex:1;min-width:0" aria-label="תיקייה ב-Google Drive"><button class="btn small" id="dstBrowse" type="button">📂 בחר…</button></div>
+        <div id="dstFb" hidden style="margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px">
+          <div style="display:flex;gap:6px;align-items:center"><button class="btn small" id="dstUp" type="button" aria-label="תיקייה אחת למעלה">⬆</button><span id="dstPath" class="tvnote" dir="auto" style="flex:1"></span></div>
+          <ul id="dstList" aria-label="תיקיות" style="list-style:none;margin:6px 0;padding:0;max-height:220px;overflow:auto"></ul>
+          <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small primary" id="dstHere" type="button">✓ לשמור כאן</button><input type="text" id="dstNew" dir="auto" placeholder="תיקייה חדשה" aria-label="שם לתיקייה חדשה" style="flex:1;min-width:90px"><button class="btn small" id="dstMk" type="button">+ צור</button></div>
+          <div class="tvnote" id="dstFbStat" role="status" aria-live="polite"></div>
+          <button class="btn small" id="dstFull" type="button" hidden>התחבר מחדש עם גישה לכל ה-Drive</button>
+        </div>
         <div class="tvnote" id="dstStat" role="status" aria-live="polite" style="margin-top:6px"></div>
         <button class="btn small" id="dstConnect" hidden>התחבר ל-Google Drive</button>
       </div>
@@ -5291,7 +5298,30 @@ if (NATIVE_APP) (() => {
     LS.set('recutBg', cfg); dstRender();
   };
   $('dstFolder').onchange = () => { cfg.driveFolder = $('dstFolder').value.trim().replace(/^\/+|\/+$/g, '') || 'Recut'; LS.set('recutBg', cfg); dstRender(); };
-  $('dstConnect').onclick = async () => { $('dstStat').textContent = 'נפתח דפדפן - התחבר לחשבון Google ואשר…'; const r = await R.drive.connect(); if (!r.ok) $('dstStat').textContent = '⚠️ ' + r.err; else dstRender(); };
+  // folder browser (needs the whole-Drive permission; typing a path still works without it)
+  let fbAt = '';
+  async function fbShow(at) {
+    fbAt = at; $('dstFb').hidden = false; $('dstPath').textContent = 'Drive' + (at ? ' / ' + at.split('/').join(' / ') : ''); $('dstUp').disabled = !at;
+    $('dstList').innerHTML = ''; $('dstFbStat').textContent = 'טוען…'; $('dstFull').hidden = true;
+    const r = await R.drive.folders(at);
+    if (!r.ok) { $('dstFbStat').textContent = '⚠️ ' + r.err; $('dstFull').hidden = !r.needFull; return; }
+    $('dstFbStat').textContent = r.list.length ? '' : 'אין כאן תיקיות';
+    for (const n of r.list) {
+      const li = el('li'), b = el('button', 'btn small', '📁 ' + n); b.type = 'button'; b.style.cssText = 'width:100%;text-align:start;margin:2px 0';
+      b.onclick = () => fbShow(at ? at + '/' + n : n); li.appendChild(b); $('dstList').appendChild(li);
+    }
+  }
+  $('dstBrowse').onclick = () => { if ($('dstFb').hidden) fbShow(''); else $('dstFb').hidden = true; };
+  $('dstUp').onclick = () => fbShow(fbAt.split('/').slice(0, -1).join('/'));
+  $('dstHere').onclick = () => { cfg.driveFolder = fbAt || 'Recut'; LS.set('recutBg', cfg); $('dstFb').hidden = true; dstRender(); };
+  $('dstMk').onclick = async () => {
+    const n = $('dstNew').value.trim().replace(/[\\/]/g, ''); if (!n) { $('dstFbStat').textContent = 'כתוב שם לתיקייה'; $('dstNew').focus(); return; }
+    const at = fbAt ? fbAt + '/' + n : n; const r = await R.drive.mkdir(at);
+    if (!r.ok) { $('dstFbStat').textContent = '⚠️ ' + r.err; return; }
+    $('dstNew').value = ''; fbShow(at);
+  };
+  $('dstFull').onclick = async () => { $('dstFbStat').textContent = 'נפתח דפדפן - התחבר ואשר גישה ל-Drive…'; const r = await R.drive.connect(true); if (!r.ok) $('dstFbStat').textContent = '⚠️ ' + r.err; else fbShow(''); };
+  $('dstConnect').onclick = async () => { $('dstStat').textContent = 'נפתח דפדפן - התחבר לחשבון Google ואשר…'; const r = await R.drive.connect(true); if (!r.ok) $('dstStat').textContent = '⚠️ ' + r.err; else dstRender(); };
   dstRender();
   if (R.drive) {
     R.drive.onUpdate(st => { if (!$('paneSet').hidden) renderDrive(st); });
