@@ -69,5 +69,18 @@ module.exports.create = ({ dataFile }) => {
     const m = /(?:mResumedActivity|topResumedActivity)[^\n]*?\s([\w.]+)\/[\w.$]+/.exec(r.out);
     return { ok: true, app: m ? m[1] : null };
   }
-  return { connect, launch, front, ensure };
+  // a diagnostic look: a screenshot through ADB (black where video is protected), what the media session reports, which screen is in front
+  async function probe(host) {
+    const c = await connect(host);
+    if (!c.ok) return c;
+    const t = target(host);
+    const png = await new Promise(res => execFile(exe(), ['-s', t, 'exec-out', 'screencap', '-p'], { windowsHide: true, timeout: 15000, encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => res(e ? null : out)));
+    const ms = (await run(['-s', t, 'shell', 'dumpsys', 'media_session'], 10000)).out;
+    const win = (await run(['-s', t, 'shell', 'dumpsys', 'window', 'windows'], 10000)).out;
+    const focus = (/mCurrentFocus=[^\n]*/.exec(win) || [''])[0] + '\n' + (/mFocusedApp=[^\n]*/.exec(win) || [''])[0];
+    // keep the media-session part short: the sessions with their state and metadata
+    const msShort = ms.split('\n').filter(l => /package=|state=|metadata|description=|active=|PlaybackState|position|duration|title/i.test(l)).slice(0, 60).join('\n');
+    return { ok: true, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus };
+  }
+  return { connect, launch, front, ensure, probe };
 };

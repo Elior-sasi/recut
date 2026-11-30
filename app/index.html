@@ -471,6 +471,11 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <div class="tvrow">
         <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
         <span class="tvnote" id="tvAdbStat" role="status" aria-live="polite" style="flex:1"></span>
+        <button class="btn" id="tvAdbProbe">🔍 בדיקת ADB</button>
+      </div>
+      <div id="tvAdbOut" hidden style="margin-top:8px">
+        <img id="tvAdbImg" alt="צילום מסך של הסטרימר דרך ADB" style="max-width:100%;max-height:260px;border:1px solid var(--line,#444);display:block">
+        <pre id="tvAdbTxt" dir="ltr" style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;user-select:text"></pre>
       </div>
       <p class="tvnote">דורש "ניפוי באגים ב-USB" באפשרויות המפתחים של הסטרימר. בחיבור הראשון הטלוויזיה שואלת אם לאפשר - לבחור "תמיד מהמחשב הזה" ואישור.</p>
     </div>
@@ -4451,6 +4456,16 @@ if (NATIVE_APP) (() => {
     $('tvAdb').disabled = false;
     $('tvAdbStat').textContent = r.ok ? '✅ ADB מחובר. מעכשיו האפליקציה תיפתח דרך ADB.' : '⚠️ ' + r.err;
     adbShow();
+  };
+  $('tvAdbProbe').onclick = async () => {
+    if (!R.tv.adbProbe) return;
+    $('tvAdbStat').textContent = '⏳ בודק דרך ADB...';
+    const r = await R.tv.adbProbe();
+    if (!r.ok) { $('tvAdbStat').textContent = '⚠️ ' + r.err; return; }
+    $('tvAdbStat').textContent = '✅ הבדיקה הסתיימה';
+    $('tvAdbOut').hidden = false;
+    if (r.png) $('tvAdbImg').src = 'data:image/png;base64,' + r.png; else $('tvAdbImg').removeAttribute('src');
+    $('tvAdbTxt').textContent = 'FOCUS:\n' + r.focus + '\n\nMEDIA SESSION:\n' + r.media;
   };
   $('tvTest').onclick = async () => {
     const num = $('tvTestNum').value;

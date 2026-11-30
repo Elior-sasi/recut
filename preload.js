@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('recut', {
     status: () => ipcRenderer.invoke('tv:status'),
     currentApp: host => ipcRenderer.invoke('tv:currentApp', host),
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),
+    adbProbe: host => ipcRenderer.invoke('tv:adbProbe', host),
     forget: host => ipcRenderer.invoke('tv:forget', host)
   },
   ocr: png => ipcRenderer.invoke('ocr:read', png),
