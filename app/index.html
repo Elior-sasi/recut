@@ -3512,8 +3512,9 @@ if (NATIVE_APP) (() => {
       const el2 = (now - t0) / 1000;
       // early on: a frozen screen is a pop-up or the player waiting - one OK
       if (still && now - still > 20000 && el2 < minS && !okAt) { okAt = now; R.tv.key('ok', host); }
-      // past the floor: the replay is over once the screen stays still and silent (12s), else only after 90s
-      if (still && now - still > (el2 > minS ? 12000 : 90000)) { clearInterval(iv); ctl.stop(); return; }
+      // past the floor: the replay is over once the screen stays still and silent (6s), else only after 90s
+      // (STING+'s black between the credits and the show's page lasts under a second; the page itself is still + silent)
+      if (still && now - still > (el2 > minS ? 6000 : 90000)) { clearInterval(iv); ctl.stop(); return; }
       // ADB: when the episode ends STING+ goes straight back to the show's page (episode tiles on screen) - stop right then
       if (adbOn && el2 > minS && now - lastUi > 6000 && !uiBusy) {
         lastUi = now; uiBusy = true;
