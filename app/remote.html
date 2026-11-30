@@ -100,6 +100,23 @@ dialog .row button{flex:1}
 video{width:100%;border-radius:var(--r-card);background:#000}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}button:active{transform:none}}
 @media (prefers-contrast:more){:root{--line:rgba(237,237,237,.3);--t2:#d4d4d8;--t3:#c4c4ca}}
+.tv{position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--r-card);overflow:hidden;background:var(--deep);margin:0 0 12px;touch-action:none;user-select:none;-webkit-user-select:none}
+.tv img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
+.tv .empty{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;color:var(--t3);font-size:.875rem;text-align:center;padding:16px}
+.tv .rate{position:absolute;top:8px;inset-inline-start:8px;font-size:.75rem;color:var(--t2);background:rgba(15,15,16,.7);border-radius:6px;padding:2px 8px}
+.tv .fsb{position:absolute;top:6px;inset-inline-end:6px;min-height:44px;min-width:44px;padding:0;background:rgba(15,15,16,.7);border-color:transparent}
+.tv .ping{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:2px solid var(--t1);opacity:0;pointer-events:none}
+.tv .ping.on{animation:ping .35s var(--ease)}
+@keyframes ping{from{opacity:.8;transform:scale(.6)}to{opacity:0;transform:scale(1.2)}}
+.hint{color:var(--t3);font-size:.8125rem;text-align:center;margin:-4px 0 12px}
+body.fs{padding:0;overflow:hidden}
+body.fs main>section:not(#pRemote),body.fs nav,body.fs .top{display:none!important}
+body.fs #pRemote>*:not(.tv):not(.fsbar){display:none!important}
+body.fs .tv{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;aspect-ratio:auto;border-radius:0;margin:0;z-index:50;background:#000}
+.fsbar{display:none}
+body.fs .fsbar{display:flex;position:fixed;z-index:51;bottom:calc(env(safe-area-inset-bottom) + 12px);inset-inline:0;justify-content:center;gap:10px;pointer-events:none}
+body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-width:56px;min-height:56px}
+@media (prefers-reduced-motion:reduce){.tv .ping.on{animation:none}}
 </style>
 </head>
 <body>
@@ -164,6 +181,20 @@ video{width:100%;border-radius:var(--r-card);background:#000}
   <h2 id="hRemote" class="sr">שלט לסטרימר</h2>
   <div class="sel" id="tvSelRow" hidden><label class="sr" for="tvSel">סטרימר</label><select id="tvSel"></select></div>
   <p class="s" id="tvNone" hidden>אין סטרימר מחובר. מחברים אותו ב-Recut במחשב, בלשונית "סטרימר".</p>
+  <div class="tv" id="tvPic" role="application" aria-roledescription="משטח שליטה" aria-label="תמונה חיה מהסטרימר. החלקה שולחת חץ באותו כיוון, הקשה שולחת אישור. המקשים מתחת עושים אותו דבר.">
+    <img id="tvImg" alt="" hidden>
+    <div class="empty" id="tvEmpty"><span id="tvEmptyTxt">טוען תמונה…</span><button id="tvOpenSrc" hidden>פתח את כרטיס הלכידה במחשב</button></div>
+    <span class="rate num" id="tvRate" dir="ltr" aria-hidden="true" hidden></span>
+    <span class="ping" id="tvPing" aria-hidden="true"></span>
+    <button class="fsb" id="tvFs" aria-label="מסך מלא"><svg class="i" data-i="expand"></svg></button>
+  </div>
+  <p class="hint">החלק על התמונה לחצים, הקש לאישור</p>
+  <div class="fsbar" role="group" aria-label="מקשים במסך מלא">
+    <button data-k="back" aria-label="חזור"><svg class="i flip" data-i="back"></svg></button>
+    <button data-k="home" aria-label="מסך הבית"><svg class="i" data-i="home"></svg></button>
+    <button data-k="ok" aria-label="אישור">OK</button>
+    <button id="tvFsExit" aria-label="יציאה ממסך מלא"><svg class="i" data-i="shrink"></svg></button>
+  </div>
   <div class="keys">
     <button data-k="power" aria-label="הפעלה או כיבוי"><svg class="i" data-i="power"></svg></button>
     <button data-k="home" aria-label="מסך הבית"><svg class="i" data-i="home"></svg>בית</button>
@@ -224,6 +255,7 @@ const ICONS = {
   upload: '<path d="M12 13v8M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="m8 17 4-4 4 4"/>',
   repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   replay: '<path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   del: '<path d="M10 5a2 2 0 0 0-1.3.5l-6.4 5.8a1 1 0 0 0 0 1.4l6.4 5.8a2 2 0 0 0 1.3.5H20a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6M18 9l-6 6"/>'
 };
 const icon = (n, cls) => '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
@@ -272,6 +304,7 @@ function show(name) {
   for (const [n, id] of Object.entries(PAGES)) { $(id).hidden = n !== name; const b = $('n' + n); if (n === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (name === 'Guide') { loadGuide(); renderWatch(); }
   if (name === 'Lib') loadLib();
+  if (name === 'Remote') startTvPic(); else if (document.body.classList.contains('fs')) setFs(false);
   if (name !== 'Lib') { const v = $('vid'); if (!v.paused) v.pause(); }
   window.scrollTo(0, 0);
 }
@@ -514,11 +547,64 @@ const setNum = v => { num = v; $('numOut').textContent = num; };
   setNum('');
 }; numPad.appendChild(go); }
 
+/* ---------- live picture on the remote tab: swipe = arrow, tap = OK, full screen ---------- */
+let tvUrl = '', tvBusy = false, tvFrames = 0, tvRateT = Date.now(), tvMiss = 0;
+async function tvFrameLoop() {
+  if (page !== 'Remote' || document.hidden) { tvBusy = false; return; }
+  tvBusy = true;
+  try {
+    const r = await api('frame?fast=1');
+    if (r.status === 200) {
+      const u = URL.createObjectURL(await r.blob()); if (tvUrl) URL.revokeObjectURL(tvUrl); tvUrl = u;
+      $('tvImg').src = u; $('tvImg').hidden = false; $('tvEmpty').hidden = true; $('tvRate').hidden = false; tvFrames++; tvMiss = 0;
+    } else if (++tvMiss > 4) { $('tvImg').hidden = true; $('tvEmpty').hidden = false; $('tvEmptyTxt').textContent = 'אין תמונה. כרטיס הלכידה לא פתוח ב-Recut במחשב.'; $('tvOpenSrc').hidden = false; $('tvRate').hidden = true; }
+  } catch (_) {}
+  const now = Date.now();
+  if (now - tvRateT > 2000) { $('tvRate').textContent = Math.round(tvFrames * 1000 / (now - tvRateT)) + ' fps'; tvFrames = 0; tvRateT = now; }
+  setTimeout(tvFrameLoop, 150);
+}
+const startTvPic = () => { if (!tvBusy) tvFrameLoop(); };
+$('tvOpenSrc').onclick = async () => { $('tvEmptyTxt').textContent = 'פותח…'; $('tvOpenSrc').hidden = true; await cmd('openSource'); tvMiss = 0; };
+const sendKey = async k => { try { const r = await post('key', { keys: [k], host: tvHost() }); if (!r.ok) toast(r.err || 'הסטרימר לא ענה'); } catch (e) { toast(e.message); } };
+{
+  const pic = $('tvPic'); let sx = 0, sy = 0, st = 0, on = false;
+  const ping = (x, y) => { const p = $('tvPing'), b = pic.getBoundingClientRect(); p.style.left = (x - b.left) + 'px'; p.style.top = (y - b.top) + 'px'; p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); };
+  pic.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; on = true; sx = e.clientX; sy = e.clientY; st = Date.now(); try { pic.setPointerCapture(e.pointerId); } catch (_) {} });
+  pic.addEventListener('pointerup', e => {
+    if (!on) return; on = false;
+    const dx = e.clientX - sx, dy = e.clientY - sy, ax = Math.abs(dx), ay = Math.abs(dy), min = 28;
+    if (ax < min && ay < min) { if (Date.now() - st < 600) { ping(e.clientX, e.clientY); sendKey('ok'); } return; }
+    // a long swipe moves a few steps (up to 4)
+    const len = Math.max(ax, ay), n = Math.min(4, 1 + Math.floor((len - min) / (ax > ay ? pic.clientWidth : pic.clientHeight) * 4));
+    const k = ax > ay ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+    ping(e.clientX, e.clientY);
+    post('key', { keys: Array(n).fill(k), host: tvHost() }).then(r => { if (!r.ok) toast(r.err || 'הסטרימר לא ענה'); }).catch(err => toast(err.message));
+  });
+  pic.addEventListener('pointercancel', () => { on = false; });
+  // keyboard / switch control on the picture itself
+  pic.tabIndex = 0;
+  pic.addEventListener('keydown', e => { const m = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Backspace: 'back', Escape: 'back' }[e.key]; if (m && !(e.key === 'Escape' && document.body.classList.contains('fs'))) { e.preventDefault(); sendKey(m); } });
+}
+const setFs = on => {
+  document.body.classList.toggle('fs', on);
+  $('tvFs').setAttribute('aria-label', on ? 'יציאה ממסך מלא' : 'מסך מלא');
+  $('tvFs').innerHTML = icon(on ? 'shrink' : 'expand');
+  const d = document.documentElement;
+  if (on && d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen().catch(() => {}); // Android; on iPhone the home-screen app is already full screen
+  if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  try { if (on && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (_) {}
+  $(on ? 'tvFsExit' : 'tvFs').focus();
+};
+$('tvFs').onclick = () => setFs(!document.body.classList.contains('fs'));
+$('tvFsExit').onclick = () => setFs(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('fs')) setFs(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('fs')) setFs(false); });
+
 /* ---------- polling: only while the app is on screen ---------- */
 const tickAll = async () => { if (document.hidden) return; await refresh(); syncTv(); };
 setInterval(tickAll, 3000);
 setInterval(loadFrame, 2000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickAll(); loadFrame(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tickAll(); loadFrame(); startTvPic(); } });
 if (!token) { $('conn').textContent = 'צריך לסרוק את קוד ה-QR'; $('conn').className = 'conn bad'; toast('ב-Recut במחשב: לוח שידורים, הגדרות, "שלט מהנייד", וסורקים את הקוד.'); }
 else tickAll().then(loadFrame);
 </script>

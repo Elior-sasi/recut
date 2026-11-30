@@ -4265,8 +4265,9 @@ if (NATIVE_APP) (() => {
     R.remote.onWantFrame(on => {
       clearInterval(frameIv); frameIv = null;
       if (!on) return;
-      const shoot = () => { const s0 = previewSrc(); const v = s0 && s0.card.querySelector('video'); if (v && v.videoWidth) { try { R.remote.frame(grab(v, 480, 0.6)); } catch (_) {} } };
-      shoot(); frameIv = setInterval(shoot, 1500);
+      const fast = on === 'fast'; // the phone's remote tab: ~6 a second, a bit sharper so menu text is readable
+      const shoot = () => { const s0 = previewSrc(); const v = s0 && s0.card.querySelector('video'); if (v && v.videoWidth) { try { R.remote.frame(grab(v, fast ? 854 : 480, fast ? 0.55 : 0.6)); } catch (_) {} } };
+      shoot(); frameIv = setInterval(shoot, fast ? 160 : 1500);
     });
     R.remote.onCmd(async (id, c, a) => {
       let res = { ok: true };
@@ -4509,6 +4510,12 @@ if (NATIVE_APP) (() => {
   /* ---------- the phone: library + watch commands ---------- */
   const VIDEO = /\.(mp4|mkv|webm|mov|m4v|ts)$/i;
   const EXTRA_CMD = {
+    // the phone's remote tab: open the capture card if no picture is up yet
+    async openSource() {
+      if (previewSrc()) return { ok: true, msg: 'התמונה כבר פתוחה' };
+      const ctl = await freeCard();
+      return { ok: true, msg: 'פתחתי את ' + (ctl.deviceLabel || 'כרטיס הלכידה') };
+    },
     async library() {
       if (!outDir && window.__recutTest && window.__recutTest.fakeLib) return { ok: true, files: window.__recutTest.fakeLib, dir: 'בדיקה', driveOn: false };
       if (!outDir) return { ok: false, err: 'לא נבחרה תיקיית שמירה ב-Recut (📁 למעלה)' };

@@ -96,14 +96,19 @@ app.whenReady().then(() => setTimeout(async () => {
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-lib.png'), (await w2.webContents.capturePage()).toPNG());
-  await w2.webContents.executeJavaScript(`document.getElementById('nRemote').click()`); await wait(500);
+  await w2.webContents.executeJavaScript(`document.getElementById('nRemote').click()`); await wait(2500);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-pad.png'), (await w2.webContents.capturePage()).toPNG());
+  // the live picture on the remote tab: either frames arrive or it says why not, and full screen toggles
+  out.tvPic = await w2.webContents.executeJavaScript(`(!document.getElementById('tvImg').hidden) || /כרטיס|טוען/.test(document.getElementById('tvEmptyTxt').textContent)`);
+  out.fastFrame = [200, 204].includes((await req('GET', '/api/frame?fast=1', token)).status);
+  out.fs = await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click(); const a = document.body.classList.contains('fs') && getComputedStyle(document.getElementById('tvPic')).position === 'fixed'; document.getElementById('tvFsExit').click(); a && !document.body.classList.contains('fs')`);
+  if (process.env.SHOT) { await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click()`); await wait(300); fs.writeFileSync(path.join(__dirname, 'remote-fs.png'), (await w2.webContents.capturePage()).toPNG()); await w2.webContents.executeJavaScript(`document.getElementById('tvFsExit').click()`); }
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
   const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

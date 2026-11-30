@@ -11,7 +11,7 @@ const https = require('https');
 function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, epg, ipcMain, drive }) {
   let server = null, cfg = Object.assign({ port: 18090, token: '' }, readJson('remote.json', {}));
   if (!cfg.token) { cfg.token = crypto.randomBytes(18).toString('base64url'); writeJson('remote.json', cfg); }
-  let state = { ok: false }, frame = null, frameAt = 0, wantUntil = 0, diskPath = '';
+  let state = { ok: false }, frame = null, frameAt = 0, wantUntil = 0, diskPath = '', fastUntil = 0, fastOn = false;
   const waiting = new Map();
   let seq = 0;
 
@@ -106,12 +106,16 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
     if (!tokenOk(req, p === '/api/video' ? u.searchParams.get('t') : '')) { json(res, 401, { ok: false, err: 'קוד השלט לא תקף - סרוק שוב את הקוד מ-Recut' }); return; }
     try {
       if (p === '/api/state') {
-        wantUntil = Date.now() + 8000; send('remote:wantFrame', true);
+        wantUntil = Date.now() + 8000; if (!fastOn) send('remote:wantFrame', true);
         const t = tv.status();
         json(res, 200, Object.assign({}, state, { disk: disk(), tvList: t ? t.list : [], frameAt })); return;
       }
       if (p === '/api/frame') {
-        wantUntil = Date.now() + 8000; send('remote:wantFrame', true);
+        // the remote tab asks for ~6 pictures a second; the home tab for one every 1.5s
+        const fast = u.searchParams.get('fast') === '1';
+        if (fast) { fastUntil = Date.now() + 4000; if (!fastOn) { fastOn = true; send('remote:wantFrame', 'fast'); } }
+        else if (!fastOn) send('remote:wantFrame', true);
+        wantUntil = Date.now() + 8000;
         if (!frame) { res.writeHead(204); res.end(); return; }
         const b64 = frame.slice(frame.indexOf(',') + 1);
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }); res.end(Buffer.from(b64, 'base64')); return;
@@ -122,7 +126,7 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
         const b = await body(req);
         const host = b.host || undefined;
         if (b.number != null) { const n = String(b.number).replace(/\D/g, '').slice(0, 5); const r = await tv.tune({ number: n, host, appLink: state.appLink || undefined }); if (r && r.ok !== false) send('remote:tuned', n); json(res, 200, r && r.ok === false ? r : { ok: true }); return; }
-        await tv.keys((b.keys || []).slice(0, 4), host); json(res, 200, { ok: true }); return;
+        const kr = await (tv.keysLive || tv.keys)((b.keys || []).slice(0, 4), host); json(res, 200, kr && kr.ok === false ? kr : { ok: true }); return;
       }
       if (p === '/api/library') {
         const r = await ask('library', {});
@@ -156,7 +160,10 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
   }
 
   // stop asking the page for preview frames once no phone is looking
-  setInterval(() => { if (wantUntil && Date.now() > wantUntil) { wantUntil = 0; send('remote:wantFrame', false); } }, 3000);
+  setInterval(() => {
+    if (fastOn && Date.now() > fastUntil) { fastOn = false; if (wantUntil) send('remote:wantFrame', true); }
+    if (wantUntil && Date.now() > wantUntil) { wantUntil = 0; send('remote:wantFrame', false); }
+  }, 1000);
 
   function configure(on) {
     return new Promise(resolve => {

@@ -142,7 +142,7 @@ function setup(getWin, iconDir) {
   require('./remote').create({
     getWin, appDir: path.join(__dirname, 'app'), iconFile: path.join(iconDir, 'normal.png'),
     dataFile, readJson, writeJson, ipcMain,
-    tv: { status: tvStat, tune: tvTune, keys: tvKeys }, epg: { channels: epgChannels, day: epgDay }, drive
+    tv: { status: tvStat, tune: tvTune, keys: tvKeys, keysLive: tvKeysLive }, epg: { channels: epgChannels, day: epgDay }, drive
   });
 
   return { hookWindow, show, startHidden: process.argv.includes('--hidden') || process.argv.includes('--wake') };
@@ -388,6 +388,37 @@ function tvCurrentApp(host) {
     r.start().catch(err => finish({ ok: false, err: String(err && err.message || err) })); noErr(r);
     setTimeout(() => finish({ ok: false, err: 'הסטרימר לא אמר איזו אפליקציה פתוחה' }), 10000);
   });
+}
+// the phone remote presses keys one at a time: keep one connection open (closed after 45s of quiet), so a press lands at once
+let liveR = null;
+function liveRemote(host) {
+  const list = tvList();
+  const t = (host && list.find(x => x.host === host)) || list[0];
+  if (!t) return Promise.reject(new Error('הסטרימר עוד לא מחובר'));
+  if (liveR && liveR.host === t.host && liveR.ready) { clearTimeout(liveR.idle); liveR.idle = setTimeout(dropLive, 45000); return liveR.ready; }
+  dropLive();
+  const { AndroidRemote } = atv();
+  const r = new AndroidRemote(t.host, { service_name: 'Recut', cert: t.cert });
+  const L = liveR = { host: t.host, r };
+  L.ready = new Promise((resolve, reject) => {
+    const to = setTimeout(() => { dropLive(); reject(new Error('הסטרימר לא ענה')); }, 12000);
+    r.on('ready', () => { clearTimeout(to); resolve(r); });
+    r.on('unpaired', () => { clearTimeout(to); dropLive(); reject(new Error('הסטרימר ביטל את החיבור - צריך לחבר מחדש')); });
+    r.start().catch(e => { clearTimeout(to); dropLive(); reject(e); }); noErr(r);
+    try { r.remoteManager && r.remoteManager.client && r.remoteManager.client.on('close', () => { if (liveR === L) liveR = null; }); } catch (_) {}
+  });
+  L.ready.catch(() => {});
+  L.idle = setTimeout(dropLive, 45000);
+  return L.ready;
+}
+function dropLive() { if (!liveR) return; clearTimeout(liveR.idle); try { quiet(liveR.r); } catch (_) {} liveR = null; }
+async function tvKeysLive(names, host) {
+  try {
+    const r = await liveRemote(host);
+    const { RemoteKeyCode: K, RemoteDirection: D } = atv();
+    for (const name of (names || []).slice(0, 8)) { const k = K[KEYS[String(name).toLowerCase()] || '']; if (k != null) { r.sendKey(k, D.SHORT); await sleep(120); } }
+    return { ok: true };
+  } catch (e) { dropLive(); return tvKeys(names, host); } // fall back to a fresh connection
 }
 function tvKey(name, host) { return tvKeys([name], host); }
 function tvKeys(names, host) {
