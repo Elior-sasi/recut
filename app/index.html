@@ -3625,7 +3625,12 @@ if (NATIVE_APP) (() => {
       if (!(st0 && st0.paired)) { fail('ניווט AI צריך סטרימר מחובר (לשונית "סטרימר")'); return; }
       if (!(await R.ai.status())) { fail('ניווט AI לא מוגדר - התקן את ה-AI המובנה בלשונית "הגדרות"'); return; }
       $('vStart').disabled = true;
-      const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button.`);
+      // start inside the TV app (STING+), like catch-up: otherwise the AI may wander into another app on the home screen
+      const appLink = LS.get('recutTvApp', '');
+      if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
+      const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button. ` +
+        (appLink ? `The TV app is already open - stay in it and do not go to the streamer's home screen or another app. ` : '') +
+        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: type the name letter by letter and as soon as it shows in the list under the keyboard, move DOWN to it and press OK.`);
       $('vStart').disabled = false;
       if (!nav.ok) {
         fail('ניווט AI נעצר: ' + nav.err + (item ? '' : '. פתח ידנית את פרק ' + E0 + ', עצור אותו בהתחלה ולחץ "המשך לקטע הבא".'));
@@ -3935,7 +3940,9 @@ if (NATIVE_APP) (() => {
       const cs = cardCfgs(), sel = $('vCard'), cur = sel.value;
       sel.innerHTML = '';
       cs.forEach(c => { const o = document.createElement('option'); o.value = c.devLabel; o.textContent = c.devLabel + (c.tvHost ? ' · 📺 ' + c.tvHost : ''); sel.appendChild(o); });
+      // default: the card wired to the streamer, never a laptop camera
       if (cur) sel.value = cur;
+      else { const best = cs.find(c => c.tvHost && !isCam(c.devLabel)) || cs.find(c => !isCam(c.devLabel)); if (best) sel.value = best.devLabel; }
       $('vCardRow').hidden = cs.length < 2;
     }
     if (name === 'Set') { renderAiStat(); renderLocalAi(); }
