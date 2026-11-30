@@ -370,10 +370,10 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
         r.sendAppLink(pkg ? 'market://launch?id=' + pkg : appLink); // a bare package name opens that app
         if (pkg) {
           // some boxes ignore the market:// launch (e.g. when the app already runs in the background): try a plain launcher intent
+          // only when the box really reports another app in front (some boxes never report it - then leave it alone)
           for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200);
-          if (r._app !== pkg) { r.sendAppLink('intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;package=' + pkg + ';end'); for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200); }
-          if (r._app !== pkg) { r.sendAppLink('https://play.google.com/store/apps/details?id=' + pkg + '&launch=true'); for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200); }
-          res.appOpen = r._app === pkg; res.app = r._app || '';
+          if (r._app && r._app !== pkg) { r.sendAppLink('intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;package=' + pkg + ';end'); for (let i = 0; i < 25 && r._app !== pkg; i++) await sleep(200); }
+          if (r._app) { res.appOpen = r._app === pkg; res.app = r._app; }
         }
         await sleep(waitApp);
       }
