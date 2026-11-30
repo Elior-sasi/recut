@@ -3477,7 +3477,14 @@ if (NATIVE_APP) (() => {
         }
       }
     });
-    setTimeout(() => R.tv.key('ok', host), 1200); // play the airing the AI found
+    setTimeout(async () => {
+      await R.tv.key('ok', host); // play the airing that was found
+      // STING+: OK on an episode tile opens the episode's page first - press its "לצפייה" (watch) button too
+      if (uiMin != null || (st.list && st.list.some(t => t.adb))) {
+        await new Promise(r => setTimeout(r, 2500));
+        await uiPressWatch(host);
+      }
+    }, 1200);
     catchWatch(ctl, minS, host);
   }
   // stops when the programme is over: after most of its length, a frozen + silent screen (the app's menu)
@@ -3506,8 +3513,19 @@ if (NATIVE_APP) (() => {
       // early on: a frozen screen is a pop-up or the player waiting - one OK
       if (still && now - still > 20000 && el2 < minS && !okAt) { okAt = now; R.tv.key('ok', host); }
       // past the floor: the replay is over once the screen stays still and silent (12s), else only after 90s
-      if (still && now - still > (el2 > minS ? 12000 : 90000)) { clearInterval(iv); ctl.stop(); }
+      if (still && now - still > (el2 > minS ? 12000 : 90000)) { clearInterval(iv); ctl.stop(); return; }
+      // ADB: when the episode ends STING+ goes straight back to the show's page (episode tiles on screen) - stop right then
+      if (adbOn && el2 > minS && now - lastUi > 6000 && !uiBusy) {
+        lastUi = now; uiBusy = true;
+        uiRead(host).then(u => {
+          uiBusy = false;
+          if (!u || !ctl.recording()) return;
+          if (u.nodes.some(n => /widget_horizontal_container_item_title|widget_actionmenu_content_info_title/.test(n.id))) { clearInterval(iv); ctl.stop(); }
+        }).catch(() => { uiBusy = false; });
+      }
     }, 1000);
+    let lastUi = 0, uiBusy = false, adbOn = false;
+    R.tv.status().then(st => { adbOn = !!(st && st.list && st.list.some(t => t.adb)); }).catch(() => {});
   }
 
   /* ---------- AI navigation: open the series + episode inside the TV app ---------- */
@@ -3666,7 +3684,17 @@ if (NATIVE_APP) (() => {
     if (!t) return { ok: false, err: 'לא מצאתי את הפרק בדף של התוכנית' };
     return { ok: true, ep: t.ep, min: t.min, tileTitle: t.title };
   }
-  window.__recutUi = { read: h => uiRead(h), find: (h, t, w, note) => uiFindByName(h, t, w, note || (() => {})), type: (h, t) => uiType(h, t), openSearch: h => uiOpenSearch(h), pickEp: (h, s, e) => uiPickEpisode(h, s, e), focusedTile };
+  // an episode's page ("לצפייה" / "המשך צפייה" / "מההתחלה"): move to the watch button and press OK
+  async function uiPressWatch(host) {
+    const u = await uiRead(host);
+    if (!u) return false;
+    const btn = uu => uu.nodes.find(n => /^(לצפייה|צפייה|מההתחלה|צפה מההתחלה|נגן)$/.test((n.text || '').trim()));
+    if (!btn(u)) return false;
+    if (!(await uiMoveTo(host, btn, 10))) return false;
+    await uiKeys(['ok'], host);
+    return true;
+  }
+  window.__recutUi = { pressWatch: h => uiPressWatch(h), read: h => uiRead(h), find: (h, t, w, note) => uiFindByName(h, t, w, note || (() => {})), type: (h, t) => uiType(h, t), openSearch: h => uiOpenSearch(h), pickEp: (h, s, e) => uiPickEpisode(h, s, e), focusedTile };
 
   async function aiNavigate0(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');
