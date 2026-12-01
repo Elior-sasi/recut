@@ -4224,12 +4224,15 @@ if (NATIVE_APP) (() => {
     const wl = U.loose(title);
     // VOD (a season / a film) shows up under "<text> (טקסט חופשי)"; a guide airing under the plain suggestion (CatchUp row)
     const wantFree = !opt.air;
-    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.loose(n.text) === wl);
+    // the show itself, or one of its episodes ("דרגון בול GT - פרק 58", seen live): either way STING+ knows the title - stop typing
+    // (also spares typing Latin letters like "GT", which STING+'s Hebrew keyboard doesn't have)
+    const showOf = t => String(t || '').replace(/\s+-\s+פרק\s*\d+.*$/, '').trim();
+    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.loose(showOf(n.text)) === wl);
     const typed = await uiType(host, title, sugg);
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
     if (typed.hit && wantFree) {
       // STING+'s own spelling (ברוטו, not בורוטו): finish typing it, then take its free-text search (which has the VOD row)
-      const sp = typed.hit.text.trim();
+      const sp = showOf(typed.hit.text);
       const uu = await uiRead(host);
       const cur = ((uu && uu.nodes.find(n => n.id === 'widget_search_text')) || {}).text || '';
       const done = cur.replace(/_+$/, '');
@@ -4657,11 +4660,12 @@ if (NATIVE_APP) (() => {
   async function haveEp(show, S, E) { await seedHave(); return !!have[hk(show, S, E)]; }
   window.__recutHaveEp = haveEp;
 
+  let vodNav = null; // the search for the first episode, while it runs (before the recording)
   async function startVod(P, item) {
     if (vod) { if (item) { item.status = 'failed'; item.note = 'כבר רצה הקלטת סדרה'; save(); } return; }
     if (catchRun) { if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין לסיום ההקלטה מקאצ\'אפ'; save(); } else vStat('⚠️ כרגע רצה הקלטה מקאצ\'אפ - נסה כשהיא תסתיים'); return; }
     $('vNext').hidden = true;
-    const fail = msg => { vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg); } };
+    const fail = msg => { vodNav = null; if (!vod) $('vStop').disabled = true; vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg); } };
     if (!P.eps && P.E0) P.eps = Array.from({ length: P.N || 1 }, (_, i) => P.E0 + i); // older scheduled items
     if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     if (!P.eps || !P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
@@ -4696,14 +4700,20 @@ if (NATIVE_APP) (() => {
       await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000));
     }
     let v_navigated = false, adbNav = false;
+    // the way to the episode can take minutes (search, AI steps): "עצור" stops it too
+    const navCtl = vodNav = { abort: false };
+    $('vStop').disabled = false;
+    const navNote = m => { if (navCtl.abort) throw new Error('בוטל'); vStat('📺 ' + m); };
+    const navDone = () => { if (vodNav === navCtl) vodNav = null; if (!vod) $('vStop').disabled = true; };
     // ADB connected: open the series + episode by STING+'s own screen texts (no AI needed); the episode's length comes with it
     const adbOn = !!(st0 && st0.list && st0.list.some(t => t.adb));
     if (P.ai && adbOn) {
       $('vStart').disabled = true;
       const appLink = LS.get('recutTvApp', '');
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
-      const r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, m => vStat('📺 ' + m));
+      const r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote).catch(e => ({ ok: false, err: e.message }));
       $('vStart').disabled = false;
+      if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
       if (r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא: ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
       else vStat('ℹ️ ' + r.err + ' - עובר לניווט AI');
     }
@@ -4716,8 +4726,9 @@ if (NATIVE_APP) (() => {
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
       const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button. ` +
         (appLink ? `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` : '') +
-        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: once the search screen is open, give the name in "text" (it is typed at once), then move DOWN to it in the results and press OK. Only if the box stays empty after that, type with the keyboard letter by letter. STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.`);
+        `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: once the search screen is open, give the name in "text" (it is typed at once), then move DOWN to it in the results and press OK. Only if the box stays empty after that, type with the keyboard letter by letter. STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.`, navCtl);
       $('vStart').disabled = false;
+      if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
       if (!nav.ok) {
         fail('ניווט AI נעצר: ' + nav.err + (item ? '' : '. פתח ידנית את פרק ' + E0 + ', עצור אותו בהתחלה ולחץ "המשך לקטע הבא".'));
         if (!item) { P.ai = false; pendingNext = { P, item, at: Date.now() }; $('vNext').hidden = false; $('vCancelNext').hidden = false; }
@@ -4772,7 +4783,7 @@ if (NATIVE_APP) (() => {
   $('vNext').onclick = () => { const n = pendingNext; pendingNext = null; $('vNext').hidden = true; $('vCancelNext').hidden = true; if (n) startVod(n.P, n.item); };
   $('vLogBox').ontoggle = () => { if ($('vLogBox').open) $('vLog').textContent = (LS.get('recutVodLog', []) || []).slice().reverse().join('\n') || 'ריק'; };
   $('vCancelNext').onclick = () => { pendingNext = null; $('vNext').hidden = true; $('vCancelNext').hidden = true; vStat('בוטל - הסדרה לא תמשיך.'); };
-  $('vStop').onclick = () => { if (vod) { vod.stopped = true; vod.userStop = true; vod.ctl.stop(); } };
+  $('vStop').onclick = () => { if (!vod && vodNav) { vodNav.abort = true; vStat('■ עוצר את החיפוש…'); return; } if (vod) { vod.stopped = true; vod.userStop = true; vod.ctl.stop(); } };
   // pause a series: finished episodes are split and saved, the rest is remembered for "המשך סדרה"
   const vodPaused = () => { try { return JSON.parse(localStorage.getItem('recutVodPaused') || 'null'); } catch (_) { return null; } };
   window.__recutVodPaused = vodPaused;
