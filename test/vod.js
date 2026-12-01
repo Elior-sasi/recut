@@ -109,6 +109,8 @@ app.whenReady().then(() => setTimeout(async () => {
         if (screen === 'series' || screen === 'series0') {
           nodes.push({ text: 'ברוטו', id: 'widget_actionmenu_content_info_title', bounds: B(100, 80, 1770, 149) });
           nodes.push({ text: '', id: 'play', bounds: B(1626, 456, 1770, 671), focused: !inEps });
+          nodes.push({ text: '⊞', id: 'widget_actionmenu_action_icon', bounds: B(1626, 460, 1770, 540) });
+          nodes.push({ text: 'הוספה לרשימה', id: 'widget_actionmenu_action_text', bounds: B(1626, 560, 1770, 640) });
           nodes.push({ text: 'עונה 1', id: 'widget_horizontal_container_title', bounds: B(200, 560, 1860, 600) });
           for (let e = 1; e <= EPS; e++) {
             const x = 1544 - (e - 1 - Math.max(0, epI - 2)) * 485;

@@ -3893,7 +3893,18 @@ if (NATIVE_APP) (() => {
     };
     for (const ch of [...String(text)]) {
       if (!keyFor(u, ch)) continue; // not on this keyboard (punctuation): skip
-      const got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
+      // the keyboard is a fixed grid: send the whole path at once, check with one read (each read takes ~2s)
+      let got = null;
+      const fk = u && u.focus && u.nodes.find(n => n.focused && isKey(n)), tk = keyFor(u, ch);
+      if (fk && tk) {
+        const rows = Math.round((tk.b.cy - fk.b.cy) / 102), cols = Math.round((tk.b.cx - fk.b.cx) / 100);
+        const path = [...Array(Math.abs(rows)).fill(rows > 0 ? 'down' : 'up'), ...Array(Math.abs(cols)).fill(cols > 0 ? 'right' : 'left')];
+        if (path.length) { await uiKeys(path, host); await U.sleep(300); }
+        const nu = await uiRead(host);
+        const nk = nu && nu.focus && nu.nodes.find(n => n.focused && isKey(n));
+        if (nk && nk.text === tk.text) got = nu; else u = nu || u;
+      }
+      if (!got) got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
       if (!got) { uiType.failed = ch; return false; }
       await uiKeys(['ok'], host); await U.sleep(600);
       // STING+ suggests titles while typing (and may jump the focus onto the first one): stop as soon as the wanted one shows
@@ -3911,7 +3922,8 @@ if (NATIVE_APP) (() => {
     const title = u.nodes.find(n => n.id === 'widget_horizontal_container_item_title' && inF(n));
     const dur = u.nodes.find(n => n.id === 'widget_horizontal_container_item_duration' && inF(n));
     // other tile kinds (a VOD result "ברוטו / עונה 1"): any texts inside the focused box
-    const inside = !title && !dur ? u.nodes.filter(n => n.text && !n.focused && n.b.cx >= f.x1 && n.b.cx <= f.x2 && n.b.cy >= f.y1 && n.b.cy <= f.y2 + 40).sort((a, b) => a.b.y1 - b.b.y1) : [];
+    // (not a page button: "הוספה לרשימה" has an icon glyph inside its focus - seen live)
+    const inside = !title && !dur ? u.nodes.filter(n => n.text && !n.focused && !/^widget_actionmenu/.test(n.id) && /[א-תA-Za-z0-9]/.test(n.text) && n.b.cx >= f.x1 && n.b.cx <= f.x2 && n.b.cy >= f.y1 && n.b.cy <= f.y2 + 40).sort((a, b) => a.b.y1 - b.b.y1) : [];
     if (!title && !dur && !inside.length) return null;
     if (!title && !dur) return { title: inside[0].text, info: inside.slice(1).map(n => n.text).join(' | '), ep: null, min: null, loose: true };
     const mins = dur && /(\d+)\s*דק/.exec(dur.text);
@@ -3947,8 +3959,10 @@ if (NATIVE_APP) (() => {
       }
       if (E && stuck >= 2) return null;
       // RTL row: later episodes to the LEFT
-      await uiKeys([!E || (t.ep || 0) < E ? 'left' : 'right'], host);
-      await U.sleep(450); u = await uiRead(host); if (!u) return null;
+      // one tile per key: jump straight to the wanted number (a read takes ~2s), then fine-tune
+      const n = E && t.ep ? Math.max(1, Math.min(16, Math.abs(E - t.ep))) : 1;
+      await uiKeys(Array(n).fill(!E || (t.ep || 0) < E ? 'left' : 'right'), host);
+      await U.sleep(450 + n * 60); u = await uiRead(host); if (!u) return null;
     }
     return null;
   }
