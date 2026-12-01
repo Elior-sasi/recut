@@ -3514,8 +3514,8 @@ if (NATIVE_APP) (() => {
     const recNow = sources.some(x => x.recording && x.recording());
     if (recNow) { if (!z.sawRec) { z.sawRec = true; localStorage.setItem('recutVodPaused', JSON.stringify(z)); } z.idleFrom = 0; return; }
     if (!z.sawRec) return; // paused by hand with nothing recorded since: wait for "המשך סדרה"
-    if (!z.idleFrom) { z.idleFrom = now; localStorage.setItem('recutVodPaused', JSON.stringify(z)); return; }
-    if (now - z.idleFrom < 60e3) return;
+    // back as soon as the in-between recording's file is written (Elior: no need to wait a whole minute)
+    if (window.__recutFinalizing() || store.items.some(i => ['recording', 'starting'].includes(i.status))) return;
     const soon = store.items.some(i => i.status === 'pending' && i.type !== 'catchup' && i.start - cfg.padB * 60e3 - now < 30 * 60e3);
     if (soon) return;
     if (ready.tv && (ready.ai || window.__recutAdbOn)) { // ADB alone is enough to open the next episode
