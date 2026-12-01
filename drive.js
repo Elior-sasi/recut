@@ -101,7 +101,10 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     current = null;
     if (r.ok) { it.status = 'done'; it.err = ''; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
     else if (r.gone) { it.status = 'failed'; it.err = 'הקובץ כבר לא קיים במחשב'; }
-    else if (++it.tries < 6) { it.status = 'queued'; it.err = r.err; it.after = Date.now() + Math.min(60, 2 ** it.tries) * 60e3; }
+    else if (++it.tries < 6) {
+      it.status = 'queued'; it.err = r.err; it.after = Date.now() + Math.min(60, 2 ** it.tries) * 60e3;
+      if (it.tries === 1) notify('Recut - ההעלאה ל-Drive נתקעה, אנסה שוב', path.basename(it.path) + ': ' + r.err);
+    }
     else { it.status = 'failed'; it.err = r.err; notify('Recut - ההעלאה ל-Drive נכשלה', path.basename(it.path) + ': ' + r.err); }
     saveQ(); update(); running = false;
     setTimeout(pump, 500);

@@ -6277,9 +6277,13 @@ if (NATIVE_APP) (() => {
     try { const r = await R.meta.search(show); const h = r && r.ok && r.list[0]; posterFor[show] = h && h.poster ? h.poster : ''; } catch (_) { posterFor[show] = ''; }
     return posterFor[show];
   }
-  window.__recutAfterSave = async (fh, name, sub, dir, onPath) => {
+  window.__recutAfterSave = async (...a) => {
+    // never fail silently (1.12: two saved episodes never reached Drive and nothing said why)
+    try { await afterSave(...a); } catch (e) { notify('Recut - השליחה ל-Drive נכשלה', (a[1] || '') + ': ' + (e && e.message || e)); }
+  };
+  const afterSave = async (fh, name, sub, dir, onPath) => {
     let p = ''; try { p = R.pathOf(await fh.getFile()); } catch (_) {}
-    if (!p) return;
+    if (!p) { if (R.drive && cfg.drive) throw new Error('לא מצאתי את מיקום הקובץ במחשב'); return; }
     try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
     if (!window.__recutDiskPath) window.__recutDiskPath = p;
     // the episode's details + poster inside the MP4 (before it goes up to Drive)
@@ -6294,7 +6298,8 @@ if (NATIVE_APP) (() => {
     if (!R.drive || !cfg.drive) return;
     fileNames.set(p, name); if (dir) fileDirs.set(p, dir);
     const st = await R.drive.status();
-    if (st.connected) R.drive.enqueue(p, cfg.driveFolder + (sub ? '/' + sub : ''));
+    if (!st.connected) throw new Error('Recut לא מחובר ל-Google Drive (הגדרות ← העלאה ל-Google Drive ← התחבר)');
+    if (!(await R.drive.enqueue(p, (cfg.driveFolder || 'Recut') + (sub ? '/' + sub : '')))) throw new Error('הקובץ לא נמצא במחשב: ' + p);
   };
   if (R.onNotifyReq) R.onNotifyReq((t, b) => notify(t, b));
   const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל' };
