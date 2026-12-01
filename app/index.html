@@ -3929,6 +3929,30 @@ if (NATIVE_APP) (() => {
     const mins = dur && /(\d+)\s*דק/.exec(dur.text);
     return { title: title ? title.text : '', info: dur ? dur.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
   }
+  // a long season row ends in a "הצג הכל / 54 נוספים" tile: OK opens a grid of all episodes (seen live: 4 a row, RTL, episode 1 top right)
+  const isMore = t => !!t && /נוספים|הצג הכל/.test((t.title || '') + ' ' + (t.info || ''));
+  const gridCols = u => { const ts = u.nodes.filter(n => n.id === 'widget_horizontal_container_item_title' && epNum(n.text)); const y = Math.min(...ts.map(n => n.b.y1)); return Math.max(1, ts.filter(n => Math.abs(n.b.y1 - y) < 20).length); };
+  async function uiGridPick(host, E, fromLast = 0) {
+    await uiKeys(['ok'], host); await U.sleep(2500);
+    let u = await uiRead(host); if (!u) return null;
+    const cols = gridCols(u);
+    if (!E) { // the last one: down to the bottom, then left to the end of that row
+      let last = '';
+      for (let i = 0; i < 30; i++) { await uiKeys(Array(8).fill('down'), host); await U.sleep(900); u = await uiRead(host); if (!u) return null; const t = focusedTile(u); const sig = u.focus && u.focus.bounds + (t ? t.title : ''); if (sig === last) break; last = sig; }
+      await uiKeys(Array(cols).fill('left'), host); await U.sleep(600); u = await uiRead(host);
+      const t = focusedTile(u); if (!t || !t.ep) return t;
+      if (!fromLast) return t;
+      E = Math.max(1, t.ep - fromLast);
+    }
+    for (let i = 0; i < 25; i++) {
+      const t = focusedTile(u); if (!t || !t.ep) return null;
+      if (t.ep === +E) return t;
+      const dr = Math.floor((E - 1) / cols) - Math.floor((t.ep - 1) / cols), dc = (E - 1) % cols - (t.ep - 1) % cols;
+      const ks = [...Array(Math.min(16, Math.abs(dr))).fill(dr > 0 ? 'down' : 'up'), ...Array(Math.abs(dc)).fill(dc > 0 ? 'left' : 'right')].slice(0, 16);
+      await uiKeys(ks, host); await U.sleep(500 + ks.length * 80); u = await uiRead(host); if (!u) return null;
+    }
+    return null;
+  }
   // in a series page: go down to the episodes row (of season S, if given) and to episode E (or the last one)
   async function uiPickEpisode(host, S, E, fromLast = 0) {
     let u = await uiRead(host);
@@ -3950,6 +3974,7 @@ if (NATIVE_APP) (() => {
     for (let i = 0; i < 80; i++) {
       const t = focusedTile(u); if (!t) return null;
       if (E && t.ep === E) return t;
+      if (isMore(t)) return uiGridPick(host, E, fromLast);
       const sig = u.focus.bounds + t.title;
       stuck = sig === lastSig ? stuck + 1 : 0; lastSig = sig;
       if (!E && stuck >= 2) { // the end of the row = the last episode; an older airing = some episodes back (RIGHT)
@@ -4019,6 +4044,17 @@ if (NATIVE_APP) (() => {
     let last = '', stuck = 0;
     for (let i = 0; i < 120 && stuck < 2; i++) {
       add(u);
+      if (isMore(focusedTile(u))) { // the rest in the grid: every tile in view, page by page
+        await uiKeys(['ok'], host); await U.sleep(2500); u = await uiRead(host);
+        let gl = '';
+        for (let j = 0; j < 60 && u; j++) {
+          for (const t of u.nodes.filter(n => n.id === 'widget_horizontal_container_item_title')) { const ep = epNum(t.text); if (!ep) continue; const d = u.nodes.find(n => n.id === 'widget_horizontal_container_item_duration' && Math.abs(n.b.x1 - t.b.x1) < 30 && Math.abs(n.b.y1 - t.b.y1) < 80); const mm = d && /(\d+)\s*דק/.exec(d.text); got.set(ep, { ep, min: mm ? +mm[1] : null, title: t.text }); }
+          const sig = u.focus ? u.focus.bounds + ((focusedTile(u) || {}).title || '') : '';
+          if (sig === gl) break; gl = sig;
+          await uiKeys(['down', 'down'], host); await U.sleep(900); u = await uiRead(host);
+        }
+        break;
+      }
       const sig = u.focus.bounds + ((focusedTile(u) || {}).title || '');
       stuck = sig === last ? stuck + 1 : 0; last = sig;
       await uiKeys(['left', 'left', 'left'], host); await U.sleep(500); u = await uiRead(host); if (!u) break;

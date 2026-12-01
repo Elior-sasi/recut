@@ -80,7 +80,7 @@ app.whenReady().then(() => setTimeout(async () => {
     const SYN = { 1: 'ברוטו מגיע לאקדמיה הראשונה', 2: 'מפגש עם הנינג׳ות הזקנים בכפר', 3: 'שיעור ראשון בזריקת כוכבים', 4: 'שרדה מגלה סוד על אביו של ברוטו בלילה', 5: 'מבחן הסיום מתקרב והלחץ עולה', 6: 'קרב גדול בשער הכפר בבוקר' };
     const menu = ['ראשי', 'ערוצים', 'ישראלי', 'סרטים', 'סדרות', 'דוקו', 'ילדים', 'CatchUp', '⌕', '⚙'];
     const menuX = i => 1600 - i * 150;
-    const EPS = 6;
+    let EPS = 6, gi = 0;
     const sim = {
       ui() {
         const nodes = [];
@@ -101,6 +101,16 @@ app.whenReady().then(() => setTimeout(async () => {
           nodes.push({ text: 'עונה 1', id: 'widget_horizontal_container_item_duration', bounds: B(1730, 471, 1809, 499) });
           nodes.push({ text: 'VOD', id: 'widget_horizontal_container_title', bounds: B(200, 176, 1920, 226) });
         }
+        if (screen === 'grid') { // 4 a row, RTL, the focused row scrolled into the top two
+          const top = Math.max(0, Math.floor(gi / 4) - 1);
+          for (let e = 1; e <= EPS; e++) {
+            const r = Math.floor((e - 1) / 4) - top, c = (e - 1) % 4; if (r < 0 || r > 2) continue;
+            const x = 1600 - c * 440, y = 150 + r * 300;
+            nodes.push({ text: '', id: 'tile', bounds: B(x - 300, y, x + 200, y + 250), focused: gi === e - 1 });
+            nodes.push({ text: 'ברוטו - פרק ' + e, id: 'widget_horizontal_container_item_title', bounds: B(x, y + 250, x + 184, y + 280) });
+            nodes.push({ text: 'פרק ' + e + ' | 23 דקות', id: 'widget_horizontal_container_item_duration', bounds: B(x + 5, y + 287, x + 183, y + 310) });
+          }
+        }
         if (screen === 'eppage') {
           nodes.push({ text: 'ברוטו - פרק ' + epPage, id: 'widget_actionmenu_content_info_title', bounds: B(100, 80, 1770, 149) });
           nodes.push({ text: SYN[epPage], id: 'widget_actionmenu_content_info_synopsis', bounds: B(1020, 232, 1770, 411) });
@@ -112,9 +122,11 @@ app.whenReady().then(() => setTimeout(async () => {
           nodes.push({ text: '⊞', id: 'widget_actionmenu_action_icon', bounds: B(1626, 460, 1770, 540) });
           nodes.push({ text: 'הוספה לרשימה', id: 'widget_actionmenu_action_text', bounds: B(1626, 560, 1770, 640) });
           nodes.push({ text: 'עונה 1', id: 'widget_horizontal_container_title', bounds: B(200, 560, 1860, 600) });
-          for (let e = 1; e <= EPS; e++) {
+          const inRow = EPS > 12 ? 12 : EPS;
+          for (let e = 1; e <= inRow + (EPS > 12 ? 1 : 0); e++) {
             const x = 1544 - (e - 1 - Math.max(0, epI - 2)) * 485;
             nodes.push({ text: '', id: 'tile', bounds: B(x - 297, 612, x + 245, 827), focused: inEps && epI === e - 1 });
+            if (e > inRow) { nodes.push({ text: (EPS - 12) + ' נוספים', id: 'widget_horizontal_container_item_title', bounds: B(x, 827, x + 144, 833) }); nodes.push({ text: 'הצג הכל', id: 'widget_horizontal_container_item_label', bounds: B(x - 190, 736, x + 13, 815) }); continue; }
             nodes.push({ text: 'ברוטו - פרק ' + e, id: 'widget_horizontal_container_item_title', bounds: B(x, 827, x + 206, 833) });
             nodes.push({ text: 'פרק ' + e + ' | 23 דקות', id: 'widget_horizontal_container_item_duration', bounds: B(x + 5, 827, x + 205, 874) });
           }
@@ -137,8 +149,10 @@ app.whenReady().then(() => setTimeout(async () => {
           }
           if (screen === 'vodres') { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'back') screen = 'search'; continue; }
           if (screen === 'eppage') { if (k === 'back') screen = 'series'; continue; }
+          if (screen === 'grid') { const c = gi % 4; if (k === 'left' && c < 3 && gi + 1 < EPS) gi++; if (k === 'right' && c > 0) gi--; if (k === 'down' && gi + 4 < EPS) gi += 4; if (k === 'up' && gi >= 4) gi -= 4; if (k === 'ok') { screen = 'eppage'; epPage = gi + 1; } if (k === 'back') screen = 'series'; continue; }
+          if (screen === 'series' && inEps && k === 'ok' && EPS > 12 && epI === 12) { screen = 'grid'; gi = 0; continue; }
           if (screen === 'series' && inEps && k === 'ok') { screen = 'eppage'; epPage = epI + 1; continue; }
-          if (screen === 'series') { if (k === 'down') inEps = true; if (inEps && k === 'left') epI = Math.min(EPS - 1, epI + 1); if (inEps && k === 'right') epI = Math.max(0, epI - 1); }
+          if (screen === 'series') { if (k === 'down') inEps = true; if (inEps && k === 'left') epI = Math.min(EPS > 12 ? 12 : EPS - 1, epI + 1); if (inEps && k === 'right') epI = Math.max(0, epI - 1); }
         }
         return { ok: true };
       }
@@ -163,6 +177,16 @@ app.whenReady().then(() => setTimeout(async () => {
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
       const r4 = await window.__recutUi.find('h', 'ברוטו', 'עונה 1', () => {}, { list: true });
       out.list = r4.ok ? r4.list.map(x => x.ep + ':' + x.min).join(',') : r4.err;
+      // a long season (seen live: 12 in the row, then "הצג הכל / 54 נוספים" → a grid)
+      EPS = 30;
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const g1 = await window.__recutUi.find('h', 'ברוטו', 'פרק 27');
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const g2 = await window.__recutUi.find('h', 'ברוטו', 'האחרון');
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const g3 = await window.__recutUi.find('h', 'ברוטו', 'עונה 1', () => {}, { list: true });
+      out.grid = [g1.ok && g1.ep, g2.ok && g2.ep, g3.ok && g3.list.length].join(',') + (g1.err || '') + (g2.err || '');
+      EPS = 6;
       out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
     } catch (e) { out.err = String(e.stack || e); }
@@ -179,7 +203,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.ui.leftover === 'ok' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
