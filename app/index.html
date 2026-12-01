@@ -5268,12 +5268,14 @@ if (NATIVE_APP) (() => {
         }).finally(() => { v.ocrBusy = false; });
       }
       // ADB: when the episode is over STING+ goes back to the show's page - a still, silent screen past 90% → check the screen texts
-      if (v.adb && v.staticFrom && now - v.staticFrom > 6000 && now - lastEnd > v.L * 900 && !v.uiBusy && now - (v.uiAt || 0) > 6000) {
+      // (1.12: the show's page plays its own trailer sound and moves, so a still + silent screen never came - past 90% of the
+      // episode the UI is read every 6s whatever the picture does)
+      if (v.adb && !v.waitPlay && now - lastEnd > v.L * 900 && !v.uiBusy && now - (v.uiAt || 0) > 6000) {
         v.uiBusy = true; v.uiAt = now;
         uiRead(v.host).then(u => {
           const back = u && u.nodes.some(n => /widget_horizontal_container_item_title|widget_actionmenu_content_info_title|widget_main_hub_menu_item_text/.test(n.id));
           if (!back || !v.ctl.recording() || v.stopped) return;
-          lastEnd = v.staticFrom || now; v.live.push((lastEnd - v.t0) / 1000); smapMark(v);
+          lastEnd = v.staticFrom || (now - 3000); v.live.push((lastEnd - v.t0) / 1000); smapMark(v);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים (STING+ חזר לדף התוכנית)');
           if (v.live.length >= v.N || v.pauseAtEnd) { if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; } clearInterval(iv); v.stopWhy = 'page back, ' + v.live.length + '/' + v.N; v.stopped = true; v.ctl.stop(); }
           else { // more episodes: STING+ doesn't play on by itself - open the next one the same way (search → episode → לצפייה)
