@@ -1042,8 +1042,12 @@ const sendKey = async k => { try { const r = await post('key', { keys: [k], host
   const pic = $('tvPic'); let sx = 0, sy = 0, st = 0, on = false;
   const ping = (x, y) => { const p = $('tvPing'), b = pic.getBoundingClientRect(); p.style.left = (x - b.left) + 'px'; p.style.top = (y - b.top) + 'px'; p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); };
   pic.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; on = true; sx = e.clientX; sy = e.clientY; st = Date.now(); try { pic.setPointerCapture(e.pointerId); } catch (_) {} });
+  // Elior 1.12: a tap during a recording showed STING+'s player bar - and HDMI records whatever the TV shows. While
+  // recording, gestures on the picture are off; the buttons below still send keys on purpose.
+  const recLock = () => { if (!(S && S.rec && S.rec.length)) return false; toast('מקליט עכשיו - נגיעה בתמונה כבויה כדי שלא יופיע פס הנגן בהקלטה. אפשר להשתמש בכפתורים.'); return true; };
   pic.addEventListener('pointerup', e => {
     if (!on) return; on = false;
+    if (recLock()) return;
     const dx = e.clientX - sx, dy = e.clientY - sy, ax = Math.abs(dx), ay = Math.abs(dy), min = 28;
     if (ax < min && ay < min) { if (Date.now() - st < 600) { ping(e.clientX, e.clientY); sendKey('ok'); } return; }
     // a long swipe moves a few steps (up to 4)
@@ -1055,7 +1059,7 @@ const sendKey = async k => { try { const r = await post('key', { keys: [k], host
   pic.addEventListener('pointercancel', () => { on = false; });
   // keyboard / switch control on the picture itself
   pic.tabIndex = 0;
-  pic.addEventListener('keydown', e => { const m = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Backspace: 'back', Escape: 'back' }[e.key]; if (m && !(e.key === 'Escape' && document.body.classList.contains('fs'))) { e.preventDefault(); sendKey(m); } });
+  pic.addEventListener('keydown', e => { const m = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Backspace: 'back', Escape: 'back' }[e.key]; if (m && !(e.key === 'Escape' && document.body.classList.contains('fs'))) { e.preventDefault(); if (!recLock()) sendKey(m); } });
 }
 const setFs = on => {
   document.body.classList.toggle('fs', on);
