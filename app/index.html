@@ -3675,6 +3675,7 @@ if (NATIVE_APP) (() => {
     if (adbFind) {
       const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
       if (it.movie) opt = { movie: true };
+      else if (!it.byName) opt = Object.assign({}, opt, { air: it.air });
       const r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); }, opt);
       if (r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא: ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
       else { it.note = r.err + ' - עובר לניווט AI'; save(); }
@@ -3829,7 +3830,7 @@ if (NATIVE_APP) (() => {
     return !!(u && u.nodes.some(isKey));
   }
   // type on STING+'s own keyboard: find each key, move there, OK
-  async function uiType(host, text) {
+  async function uiType(host, text, early) {
     let u = await uiRead(host);
     if (!u || !u.nodes.some(isKey)) return false;
     if (!u.focus || !isKey(u.nodes.find(n => n.focused && isKey(n)) || {}) ) {
@@ -3845,7 +3846,9 @@ if (NATIVE_APP) (() => {
       if (!keyFor(u, ch)) continue; // not on this keyboard (punctuation): skip
       const got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
       if (!got) return false;
-      await uiKeys(['ok'], host); await U.sleep(300);
+      await uiKeys(['ok'], host); await U.sleep(600);
+      // STING+ suggests titles while typing (and may jump the focus onto the first one): stop as soon as the wanted one shows
+      if (early) { const nu = await uiRead(host); if (nu) { const hit = early(nu); if (hit) return { hit }; u = nu; continue; } }
       u = got;
     }
     return true;
@@ -3860,7 +3863,7 @@ if (NATIVE_APP) (() => {
     const dur = u.nodes.find(n => n.id === 'widget_horizontal_container_item_duration' && inF(n));
     if (!title && !dur) return null;
     const mins = dur && /(\d+)\s*דק/.exec(dur.text);
-    return { title: title ? title.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
+    return { title: title ? title.text : '', info: dur ? dur.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
   }
   // in a series page: go down to the episodes row (of season S, if given) and to episode E (or the last one)
   async function uiPickEpisode(host, S, E, fromLast = 0) {
@@ -3894,6 +3897,31 @@ if (NATIVE_APP) (() => {
       // RTL row: later episodes to the LEFT
       await uiKeys([!E || (t.ep || 0) < E ? 'left' : 'right'], host);
       await U.sleep(450); u = await uiRead(host); if (!u) return null;
+    }
+    return null;
+  }
+  // a search-results page has rows ("CatchUp", "ישודר בקרוב", …): go to the row whose title matches, then along it to the tile that matches
+  async function uiRowWalk(host, rowRe, match) {
+    let u = await uiRead(host); if (!u) return null;
+    const rowOf = uu => { const titles = uu.nodes.filter(n => n.id === 'widget_horizontal_container_title').sort((a, b) => a.b.y1 - b.b.y1); return uu.focus ? titles.filter(t => t.b.y2 <= uu.focus.b.y1 + 5).pop() : null; };
+    if (!u.nodes.some(n => n.id === 'widget_horizontal_container_title' && rowRe.test(n.text))) return null;
+    for (let i = 0; i < 10; i++) {
+      const r = rowOf(u);
+      if (r && rowRe.test(r.text) && focusedTile(u)) break;
+      const target = u.nodes.find(n => n.id === 'widget_horizontal_container_title' && rowRe.test(n.text));
+      await uiKeys([!u.focus || (target && target.b.y1 > u.focus.b.y1) ? 'down' : 'up'], host); await U.sleep(600);
+      u = await uiRead(host); if (!u) return null;
+      if (i === 9) return null;
+    }
+    // walk the row both ways
+    for (const dir of ['left', 'right']) {
+      let last = '', stuck = 0;
+      for (let i = 0; i < 40 && stuck < 2; i++) {
+        const t = focusedTile(u); if (t && match(t)) return t;
+        const sig = u.focus.bounds + (t ? t.title + t.info : '');
+        stuck = sig === last ? stuck + 1 : 0; last = sig;
+        await uiKeys([dir], host); await U.sleep(450); u = await uiRead(host); if (!u) return null;
+      }
     }
     return null;
   }
@@ -3937,10 +3965,12 @@ if (NATIVE_APP) (() => {
     note('פותח את החיפוש של STING+…');
     if (!(await uiOpenSearch(host))) return { ok: false, err: 'לא הגעתי למסך החיפוש' };
     note('מקליד "' + title + '"…');
-    if (!(await uiType(host, title))) return { ok: false, err: 'ההקלדה נעצרה' };
-    await U.sleep(2000);
-    // a result whose text matches the title (not a keyboard key, not the menu)
     const want = U.norm(title);
+    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && (U.norm(n.text) === want || U.norm(n.text).startsWith(want + ' ')));
+    const typed = await uiType(host, title, sugg);
+    if (!typed) return { ok: false, err: 'ההקלדה נעצרה' };
+    if (!typed.hit) await U.sleep(1500);
+    // a result whose text matches the title (not a keyboard key, not the menu)
     const pickRes = uu => uu.nodes.filter(n => !isKey(n) && n.id !== 'widget_main_hub_menu_item_text' && n.text && n.b.y1 > 330 && (U.norm(n.text) === want || U.norm(n.text).startsWith(want) || (want.length > 3 && U.norm(n.text).includes(want)))).sort((a, b) => (U.norm(a.text) === want ? 0 : 1) - (U.norm(b.text) === want ? 0 : 1) || a.b.y1 - b.b.y1 || b.b.cx - a.b.cx)[0];
     let u = await uiRead(host);
     for (let i = 0; i < 4 && u && !pickRes(u); i++) { await U.sleep(1500); u = await uiRead(host); }
@@ -3954,6 +3984,20 @@ if (NATIVE_APP) (() => {
       const m = /(\d+)\s*דק/.exec(info), h = /(\d+)\s*(?:שעות|שעה|ש')\s*(?:ו?-?\s*(\d+)\s*דק)?/.exec(info);
       const min = h ? (+h[1]) * 60 + (+h[2] || 0) : m ? +m[1] : null;
       return { ok: true, ep: null, min, tileTitle: ((u && u.nodes.find(n => /info_title/.test(n.id))) || {}).text || title, onPage: true };
+    }
+    // a search-results page with a "CatchUp" row: the exact airing by its date and time (guide catch-up), or the episode number
+    { const u0 = await uiRead(host);
+      if (u0 && u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /catch\s*up/i.test(n.text)) && !u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /עונה\s*\d/.test(n.text))) {
+        const d = opt.air ? new Date(opt.air) : null;
+        const dm = d ? d.getDate() + '.' + (d.getMonth() + 1) + '.' : '', hm = d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+        const byAir = t => d && t.info.replace(/\b0(\d)\./g, '$1.').includes(dm) && t.info.includes(hm);
+        if (d || E) {
+          note('מחפש את השידור בשורת CatchUp…');
+          const t = await uiRowWalk(host, /catch\s*up/i, t => (d && byAir(t)) || (!d && E && t.ep === +E));
+          if (t) return { ok: true, ep: t.ep, min: t.min, tileTitle: t.title + ' · ' + t.info };
+          if (!opt.list) return { ok: false, err: 'השידור לא נמצא בשורת CatchUp' };
+        }
+      }
     }
     if (opt.list) return { ok: true, list: await uiListEpisodes(host, S ? +S : null) };
     note('בוחר פרק…');
