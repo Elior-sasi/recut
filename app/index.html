@@ -4972,7 +4972,12 @@ if (NATIVE_APP) (() => {
       if (G) for (const ep of eps) {
         const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5)); if (!sp) continue;
         const ex = card.grayWindow ? await logoExact(card, sp) : sp; // no margin: no tails (Elior)
-        ep[0] = Math.max(0, ex[0]); ep[1] = Math.min(dur, ex[1]); hits++;
+        // the logo only fine-tunes the borders found without it: a logo that shows up long after the player started
+        // (after the opening song, on some channels) or goes long before the end (credits without it) is not a border
+        let used = false;
+        if (Math.abs(ex[0] - ep[0]) <= 10) { ep[0] = Math.max(0, ex[0]); used = true; }
+        if (Math.abs(ep[1] - ex[1]) <= 30) { ep[1] = Math.min(dur, ex[1]); used = true; }
+        if (used) hits++;
       }
       if (hits) vStat('🏷 גבולות לפי הלוגו של הערוץ (' + hits + '/' + eps.length + ')');
     }
