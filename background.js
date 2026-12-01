@@ -91,7 +91,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:code', (_e, code) => tvCode(code));
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
-  ipcMain.handle('tv:keys', (_e, keys, host) => tvKeys(keys, host));
+  ipcMain.handle('tv:keys', (_e, keys, host) => tvKeysLive(keys, host));
   ipcMain.handle('tv:text', (_e, text, host) => tvText(text, host));
   ipcMain.handle('tv:keysLive', (_e, keys, host) => tvKeysLive(keys, host));
   // the streamer's on-screen UI through ADB (texts, ids, bounds, which element has focus)
@@ -375,6 +375,7 @@ function tvPair(sender, host, name) {
 function tvCode(code) { if (pairing) { pairing.sendCode(String(code).trim().toUpperCase()); return true; } return false; }
 
 function withRemote(fn, timeoutMs = 20000, host) {
+  dropLive(); // one remote connection at a time: a second one waits behind the kept-open one (an OK took ~40s, or never landed - seen live)
   const list = tvList();
   const t = (host && list.find(x => x.host === host)) || list[0];
   if (!t) return Promise.resolve({ ok: false, err: 'הסטרימר עוד לא מחובר' });
@@ -541,7 +542,7 @@ async function tvText(text, host) {
     return { ok: true, field: Date.now() - imeState.at < 20000 };
   } catch (e) { dropLive(); return { ok: false, err: String(e && e.message || e) }; }
 }
-function tvKey(name, host) { return tvKeys([name], host); }
+function tvKey(name, host) { return tvKeysLive([name], host); }
 function tvKeys(names, host) {
   return withRemote(async r => {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
