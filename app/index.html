@@ -5562,7 +5562,8 @@ if (NATIVE_APP) (() => {
     const nums = []; let lastE = v.E0 - 1, lastS = v.S;
     for (let i = 0; i < eps.length; i++) {
       const seen = v.seen && v.seen[i];
-      if (seen && seen.E) { lastE = seen.E; if (seen.S) lastS = seen.S; } else lastE++;
+      // the screen's number wins only when it is close to the count (1.12: OCR read "21" on episode 27 and the files were named 21 / 22)
+      if (seen && seen.E && Math.abs(seen.E - (lastE + 1)) <= 1) { lastE = seen.E; if (seen.S) lastS = seen.S; } else lastE++;
       nums.push([lastS, lastE]);
     }
     const codec = recCodecPref();
