@@ -3786,7 +3786,9 @@ if (NATIVE_APP) (() => {
   const U = {
     box: b => { const m = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(b || ''); return m ? { x1: +m[1], y1: +m[2], x2: +m[3], y2: +m[4], cx: (+m[1] + +m[3]) / 2, cy: (+m[2] + +m[4]) / 2, w: +m[3] - +m[1], h: +m[4] - +m[2] } : null; },
     sleep: ms => new Promise(r => setTimeout(r, window.__recutUiSim ? 1 : ms)),
-    norm: t => String(t || '').replace(/[֑-ׇ"'״׳`.,:!?\-–]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+    norm: t => String(t || '').replace(/[֑-ׇ"'״׳`.,:!?\-–]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase(),
+    // spelling-tolerant: without ו / י (ברוטו = בורוטו), without a trailing "(…)" / ": subtitle"
+    loose: t => U.norm(String(t || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*:\s.*$/, '')).replace(/[וי]/g, '').replace(/\s+/g, ' ').trim()
   };
   async function uiRead(host) {
     const r = window.__recutUiSim ? window.__recutUiSim.ui() : R.tv.ui ? await R.tv.ui(host) : null;
@@ -3871,7 +3873,10 @@ if (NATIVE_APP) (() => {
     const inF = n => n.b.cx >= f.x1 && n.b.cx <= f.x2 && n.b.y1 >= f.y1 - 10 && n.b.y1 <= f.y2 + 80;
     const title = u.nodes.find(n => n.id === 'widget_horizontal_container_item_title' && inF(n));
     const dur = u.nodes.find(n => n.id === 'widget_horizontal_container_item_duration' && inF(n));
-    if (!title && !dur) return null;
+    // other tile kinds (a VOD result "ברוטו / עונה 1"): any texts inside the focused box
+    const inside = !title && !dur ? u.nodes.filter(n => n.text && !n.focused && n.b.cx >= f.x1 && n.b.cx <= f.x2 && n.b.cy >= f.y1 && n.b.cy <= f.y2 + 40).sort((a, b) => a.b.y1 - b.b.y1) : [];
+    if (!title && !dur && !inside.length) return null;
+    if (!title && !dur) return { title: inside[0].text, info: inside.slice(1).map(n => n.text).join(' | '), ep: null, min: null, loose: true };
     const mins = dur && /(\d+)\s*דק/.exec(dur.text);
     return { title: title ? title.text : '', info: dur ? dur.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
   }
@@ -3976,17 +3981,38 @@ if (NATIVE_APP) (() => {
     if (!(await uiOpenSearch(host))) return { ok: false, err: 'לא הגעתי למסך החיפוש' };
     note('מקליד "' + title + '"…');
     const want = U.norm(title);
-    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && (U.norm(n.text) === want || U.norm(n.text).startsWith(want + ' ')));
+    const wl = U.loose(title);
+    // VOD (a season / a film) shows up under "<text> (טקסט חופשי)"; a guide airing under the plain suggestion (CatchUp row)
+    const wantFree = !opt.air;
+    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.loose(n.text) === wl);
     const typed = await uiType(host, title, sugg);
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' };
+    if (typed.hit && wantFree) {
+      // STING+'s own spelling (ברוטו, not בורוטו): finish typing it, then take its free-text search (which has the VOD row)
+      const sp = typed.hit.text.trim();
+      const uu = await uiRead(host);
+      const cur = ((uu && uu.nodes.find(n => n.id === 'widget_search_text')) || {}).text || '';
+      const done = cur.replace(/_+$/, '');
+      if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); await uiType(host, sp.slice(done.length)); }
+      title = sp;
+    }
     if (!typed.hit) await U.sleep(1500);
     // a result whose text matches the title (not a keyboard key, not the menu)
-    const pickRes = uu => uu.nodes.filter(n => !isKey(n) && n.id !== 'widget_main_hub_menu_item_text' && n.text && n.b.y1 > 330 && (U.norm(n.text) === want || U.norm(n.text).startsWith(want) || (want.length > 3 && U.norm(n.text).includes(want)))).sort((a, b) => (U.norm(a.text) === want ? 0 : 1) - (U.norm(b.text) === want ? 0 : 1) || a.b.y1 - b.b.y1 || b.b.cx - a.b.cx)[0];
+    const wl2 = U.loose(title);
+    const okText = n => { const l = U.loose(n.text); return l === wl2 || l.startsWith(wl2) || (wl2.length > 3 && l.includes(wl2)); };
+    const pickRes = uu => uu.nodes.filter(n => !isKey(n) && n.id !== 'widget_main_hub_menu_item_text' && n.text && n.b.y1 > 330 && okText(n) && (!wantFree || n.id !== 'widget_suggestion_text' || /טקסט חופשי/.test(n.text)))
+      .sort((a, b) => (U.loose(a.text) === wl2 ? 0 : 1) - (U.loose(b.text) === wl2 ? 0 : 1) || a.b.y1 - b.b.y1 || b.b.cx - a.b.cx)[0];
     let u = await uiRead(host);
     for (let i = 0; i < 4 && u && !pickRes(u); i++) { await U.sleep(1500); u = await uiRead(host); }
-    if (!u || !pickRes(u)) return { ok: false, err: 'לא מצאתי את "' + title + '" בתוצאות החיפוש' };
-    note('בוחר את "' + title + '" בתוצאות…');
-    if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
+    const searchBtn = uu => uu.nodes.find(n => n.id === 'widget_notification_action_text' && /^חיפוש$/.test((n.text || '').trim()));
+    if (u && !pickRes(u) && wantFree && searchBtn(u)) { // no free-text suggestion: the "חיפוש" button does the same
+      note('מחפש "' + title + '"…');
+      if (!(await uiMoveTo(host, searchBtn, 20))) return { ok: false, err: 'לא הגעתי לכפתור החיפוש' };
+    } else {
+      if (!u || !pickRes(u)) return { ok: false, err: 'לא מצאתי את "' + title + '" בתוצאות החיפוש' };
+      note('בוחר את "' + title + '" בתוצאות…');
+      if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
+    }
     await uiKeys(['ok'], host); await U.sleep(2500);
     if (opt.movie) { // a film: its page is the target (the watch button has the focus); its length from the info line
       const u = await uiRead(host);
@@ -3994,6 +4020,17 @@ if (NATIVE_APP) (() => {
       const m = /(\d+)\s*דק/.exec(info), h = /(\d+)\s*(?:שעות|שעה|ש')\s*(?:ו?-?\s*(\d+)\s*דק)?/.exec(info);
       const min = h ? (+h[1]) * 60 + (+h[2] || 0) : m ? +m[1] : null;
       return { ok: true, ep: null, min, tileTitle: ((u && u.nodes.find(n => /info_title/.test(n.id))) || {}).text || title, onPage: true };
+    }
+    // a free-text results page with a "VOD" row: the tile of this show (and season S) → its page
+    { const u0 = await uiRead(host);
+      if (u0 && u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) {
+        note('בוחר את ' + (S ? 'עונה ' + S : 'התוצאה') + ' בשורת VOD…');
+        const sRe = S ? new RegExp('עונה\\s*' + S + '(\\D|$)') : null;
+        const t = await uiRowWalk(host, /^\s*VOD\s*$/i, t => (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) && (!sRe || sRe.test(t.title + ' ' + t.info)));
+        if (!t) return { ok: false, err: 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' };
+        await uiKeys(['ok'], host); await U.sleep(2500);
+        if (opt.movie) { const u = await uiRead(host); const info = u ? u.nodes.map(n => n.text || '').join(' | ') : ''; const m = /(\d+)\s*דק/.exec(info); return { ok: true, ep: null, min: m ? +m[1] : null, tileTitle: t.title, onPage: true }; }
+      }
     }
     // a search-results page with a "CatchUp" row: the exact airing by its date and time (guide catch-up), or the episode number
     { const u0 = await uiRead(host);
