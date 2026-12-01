@@ -167,7 +167,9 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
           res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${a}-${b}/${size}`, 'Content-Length': b - a + 1, 'Cache-Control': 'no-store' });
           fs.createReadStream(file, { start: a, end: b }).pipe(res);
         } else {
-          res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size, 'Cache-Control': 'no-store' });
+          // ?dl=1: a download (the phone saves it to Files / Downloads)
+          const dl = u.searchParams.get('dl') === '1' ? { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(path.basename(file)) } : {};
+          res.writeHead(200, Object.assign({ 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size, 'Cache-Control': 'no-store' }, dl));
           fs.createReadStream(file).pipe(res);
         }
         return;

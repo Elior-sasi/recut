@@ -453,10 +453,17 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
               <button class="btn" id="vpSchedBtn">⏰ תזמן…</button>
               <button class="btn" id="vpSting">🔄 בדוק ב-STING+</button>
               <button class="btn" id="vpAll" type="button">סמן הכל</button>
+              <button class="btn" id="vpFollow" type="button">⭐ עקוב - להקליט כל פרק חדש</button>
             </div>
           </div>
         </div>
       </div>
+    </div>
+    <div class="tvbox">
+      <h4>⭐ סדרות במעקב</h4>
+      <p class="tvnote">כל לילה (בין 3 ל-5, כשאין הקלטות קרובות) Recut בודק ב-STING+ אם עלו פרקים חדשים שעוד לא שמורים אצלך, ומקליט אותם. בסוף עונה הוא עובר לבד לעונה הבאה. צריך חיבור ADB.</p>
+      <ul id="vfList" style="list-style:none;margin:0;padding:0"></ul>
+      <div class="tvrow"><button class="btn" id="vfRun">🔄 בדוק עכשיו</button><span class="tvnote" id="vfStat" role="status" aria-live="polite"></span></div>
     </div>
     <div class="tvbox">
       <h4>הקלטת סדרה מ-VOD - פרק אחרי פרק</h4>
@@ -647,6 +654,10 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="sTune"> להחליף ערוץ בסטרימר לפני הקלטה מתוזמנת</label>
       <label class="tvchk"><input type="checkbox" id="sCatch"> אם הקלטה מתוזמנת פוספסה או נכשלה: לנסות להקליט אותה אחר כך מהקאצ'אפ (צריך סטרימר וניווט AI)</label>
       <label class="tvchk"><input type="checkbox" id="sAds"> אחרי הקלטה מתוזמנת: לחפש פרסומות ולסמן את קטעי התוכן לשמירה</label>
+      <label class="tvchk"><input type="checkbox" id="sHealth"> 10 דקות לפני הקלטה: לבדוק שהכל מוכן (סטרימר, כרטיס לכידה, מקום) ולהתריע אם לא</label>
+      <label class="tvchk"><input type="checkbox" id="sMorning"> סיכום בוקר: מה הוקלט בלילה ומה נכשל (התראה אחת ב-8:00)</label>
+      <label class="tvchk"><input type="checkbox" id="sLibDirs"> לסדר פרקים בתיקיות: "סדרה/עונה 1/" (גם ב-Drive)</label>
+      <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
       <p class="tvnote">השכמה משינה דורשת שב-Windows תהיה מופעלת האפשרות "אפשר טיימרים להשכמה" (בהגדרות צריכת החשמל). המחשב לא יתעורר אם הוא כבוי לגמרי.</p>
     </div>
   </div>
@@ -927,12 +938,13 @@ async function saveBlobDialog(blob, name) {
 }
 // returns: 'folder' | 'dialog' | 'cancel'
 // never overwrite: "שם.mp4" → "שם (2).mp4" when the folder already has it
-async function freeName(name) {
-  if (!outDir) return name;
+async function freeName(name, dir) {
+  dir = dir || outDir;
+  if (!dir) return name;
   const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
   for (let i = 1; i < 500; i++) {
     const n = i === 1 ? name : `${stem} (${i})${ext}`;
-    try { await outDir.getFileHandle(n); } catch (_) { return n; }
+    try { await dir.getFileHandle(n); } catch (_) { return n; }
   }
   return `${stem} (${Date.now()})${ext}`;
 }
@@ -950,19 +962,39 @@ function askOverwrite(name, alt) {
   });
 }
 let lastSavedName = '';
+// "<show> - עונה S פרק E[ - name].ext" / "<show> - S01E03[ - name].ext" → {show, S, E, epName}
+function parseEpName(name) {
+  const base = String(name || '').replace(/\.[^.]+$/, '');
+  let m = /^(.+?) - עונה (\d+) פרק (\d+)(?: - (.+))?$/.exec(base) || /^(.+?) - S(\d+)E(\d+)(?: - (.+))?$/i.exec(base);
+  if (!m) return null;
+  return { show: m[1].trim(), S: +m[2], E: +m[3], epName: (m[4] || '').trim() };
+}
+window.__recutParseEpName = parseEpName;
+const libOn = () => { try { const c = JSON.parse(localStorage.getItem('recutBg') || '{}'); return c.libDirs !== false; } catch (_) { return true; } };
+// a series episode goes to "<show>/עונה S/" (library order: here and on Drive)
+async function libDir(name) {
+  const ep = libOn() ? parseEpName(name) : null;
+  if (!ep || !outDir) return { dir: outDir, sub: '' };
+  const clean = t => String(t).replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 120) || '_';
+  const a = await outDir.getDirectoryHandle(clean(ep.show), { create: true });
+  const b = await a.getDirectoryHandle('עונה ' + ep.S, { create: true });
+  return { dir: b, sub: clean(ep.show) + '/עונה ' + ep.S };
+}
 async function saveOut(blob, name, dirOk, ask) {
   if (outDir && dirOk) {
-    const alt = await freeName(name);
+    const { dir, sub } = await libDir(name);
+    const alt = await freeName(name, dir);
     if (alt !== name && ask) {
       const v = await askOverwrite(name, alt);
       if (v === 'cancel') return 'cancel';
       if (v === 'keep') name = alt;
     } else name = alt;
     lastSavedName = name;
-    const fh = await outDir.getFileHandle(name, { create: true });
+    const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
     await w.write(blob); await w.close();
-    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, name); } catch (_) {}
+    try { const ep = parseEpName(name); if (ep) window.__recutHaveAdd && window.__recutHaveAdd(ep); } catch (_) {}
+    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, name, sub, dir); } catch (_) {}
     return 'folder';
   }
   return (await saveBlobDialog(blob, name)) ? 'dialog' : 'cancel';
@@ -3181,7 +3213,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, rawAuto: false, rawDays: 3, lowGb: 20 };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, rawAuto: false, rawDays: 3, lowGb: 20 };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -3326,16 +3358,121 @@ if (NATIVE_APP) (() => {
       notify('Recut - אפשר לחזור לסדרה', 'פתח בסטרימר את פרק ' + z.P.eps[0] + ' של ' + z.P.name + ', עצור אותו בהתחלה ולחץ "המשך סדרה".');
     }
   }
+  /* ---------- 10 minutes before a recording: is everything ready? (a warning while there's time to fix it) ---------- */
+  async function healthCheck(it) {
+    const probs = [];
+    try {
+      const st = await R.tv.status();
+      if (!(st && st.paired)) probs.push('הסטרימר לא מחובר ל-Recut');
+      else {
+        const host = tvHostFor(it.cardLabel || '');
+        const a = await R.tv.currentApp(host).catch(() => null);
+        if (!a || !a.ok) probs.push('הסטרימר לא עונה (כבוי? לא ברשת?)');
+        if (st.list && st.list.length && !st.list.some(t => t.adb) && (it.type === 'catchup' || it.type === 'vod') && !(await R.ai.status())) probs.push('אין ADB ואין ניווט AI - לא אוכל לפתוח את התוכנית');
+      }
+    } catch (_) {}
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const cams = devs.filter(d => d.kind === 'videoinput' && !isCam(d.label));
+      if (!cams.length) probs.push('כרטיס הלכידה לא מחובר למחשב');
+      else if (it.cardLabel && !cams.some(d => d.label === it.cardLabel)) probs.push('כרטיס הלכידה "' + it.cardLabel + '" לא נמצא');
+    } catch (_) {}
+    try {
+      if (!outDir) probs.push('לא נבחרה תיקיית שמירה');
+      const p = window.__recutDiskPath; const free = p ? await R.bg.diskFree(p) : null;
+      const needGb = Math.max(2, ((it.end - it.start) / 3600e3) * 4);
+      if (free != null && free < needGb * 1e9) probs.push('מעט מקום בדיסק (' + (free / 1e9).toFixed(1) + 'GB פנויים)');
+    } catch (_) {}
+    if (probs.length) {
+      it.note = '⚠️ ' + probs.join(' · '); save();
+      notify('Recut - בעיה לפני הקלטה ב-' + hhmm(it.start), it.title + ': ' + probs.join('; '));
+    }
+  }
+  /* ---------- morning summary: what was recorded overnight, what failed ---------- */
+  function morningSummary(now) {
+    const d = new Date(now); if (d.getHours() < 8) return;
+    const day = d.toDateString(); if (LS.get('recutMorning', '') === day) return;
+    LS.set('recutMorning', day);
+    const since = now - 16 * 3600e3;
+    const ran = store.items.filter(i => (i.end || i.start) > since && (i.end || i.start) <= now && ['done', 'failed', 'missed'].includes(i.status));
+    if (!ran.length) return;
+    const ok = ran.filter(i => i.status === 'done'), bad = ran.filter(i => i.status !== 'done');
+    notify('Recut - סיכום הלילה', (ok.length ? '✅ הוקלטו ' + ok.length + ': ' + ok.map(i => i.title).slice(0, 6).join(', ') + (ok.length > 6 ? '…' : '') : '') +
+      (bad.length ? (ok.length ? '\n' : '') + '⚠️ לא הצליחו ' + bad.length + ': ' + bad.map(i => i.title + (i.note ? ' (' + i.note.replace(/^⚠️\s*/, '').slice(0, 60) + ')' : '')).slice(0, 4).join('; ') : ''));
+  }
+  /* ---------- followed series: every night, look in STING+ for new episodes and record them ---------- */
+  store.follow = store.follow || [];
+  let followBusy = false;
+  async function runFollow(force) {
+    if (followBusy || !store.follow.length) return { ok: false, err: 'אין סדרות במעקב' };
+    const st = await R.tv.status();
+    if (!(st && st.list && st.list.some(t => t.adb))) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
+    if (!force && (vod || catchRun || sources.some(x => x.recording && x.recording()))) return { ok: false, err: 'Recut עסוק' };
+    followBusy = true; LS.set('recutFollowDay', new Date().toDateString());
+    let at = Date.now() + 2 * 60e3, found = 0;
+    try {
+      const appLink = LS.get('recutTvApp', '');
+      if (appLink) { await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); }
+      for (const f of store.follow) {
+        let r = await uiFindByName(undefined, f.title, 'עונה ' + f.S, () => {}, { list: true });
+        let S = f.S;
+        let fresh = [];
+        if (r.ok) for (const x of r.list) if (!(await haveEp(f.title, S, x.ep)) && x.ep >= (f.fromEp || 1)) fresh.push(x);
+        if (r.ok && !fresh.length && f.tmdb) { // the season is complete here: a next season?
+          const d = await R.meta.titleKey('tv:' + f.tmdb).catch(() => null);
+          if (d && d.ok && (d.t.seasons || []).some(x => x.n === S + 1)) {
+            const r2 = await uiFindByName(undefined, f.title, 'עונה ' + (S + 1), () => {}, { list: true });
+            if (r2.ok && r2.list.length) { S = S + 1; f.S = S; f.fromEp = 1; for (const x of r2.list) if (!(await haveEp(f.title, S, x.ep))) fresh.push(x); }
+          }
+        }
+        f.lastCheck = Date.now();
+        f.note = !r.ok ? r.err : fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים';
+        if (fresh.length) {
+          const eps = fresh.map(x => x.ep).sort((a, b) => a - b), L = (fresh[0].min || 45) * 60;
+          const P = { name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true };
+          const sr = await schedVod(P, at);
+          if (sr.ok) { found += eps.length; at += eps.length * L * 1300 + 5 * 60e3; notify('Recut - פרקים חדשים', f.title + ': עונה ' + S + ' פרקים ' + epsLabel(eps) + ' - יוקלטו ב-' + hhmm(sr.at || at)); }
+        }
+        save();
+      }
+    } finally { followBusy = false; renderFollow(); }
+    return { ok: true, msg: found ? 'נמצאו ' + found + ' פרקים חדשים - נכנסו לתור' : 'אין פרקים חדשים' };
+  }
+  window.__recutFollow = {
+    add: f => { if (!f || !f.title) return { ok: false, err: 'חסר שם' }; if (!store.follow.some(x => norm2(x.title) === norm2(f.title))) store.follow.push({ id: uid(), title: f.title, tmdb: f.tmdb || null, S: +f.S || 1, poster: f.poster || '', fromEp: +f.fromEp || 1, added: Date.now() }); save(); renderFollow(); return { ok: true, msg: 'במעקב: ' + f.title + ' - Recut יבדוק כל לילה אם עלו פרקים חדשים' }; },
+    del: id => { store.follow = store.follow.filter(x => x.id !== id); save(); renderFollow(); return { ok: true }; },
+    run: () => runFollow(true), list: () => store.follow
+  };
+  const norm2 = t => String(t || '').replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  function renderFollow() {
+    const ul = document.getElementById('vfList'); if (!ul) return;
+    ul.innerHTML = '';
+    if (!store.follow.length) { ul.appendChild(el('li', 'tvnote', 'אין סדרות במעקב. בחר סדרה למעלה ולחץ "⭐ עקוב".')); return; }
+    for (const f of store.follow) {
+      const li = el('li'); li.style.cssText = 'display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)';
+      const t = el('div'); t.style.flex = '1'; t.appendChild(el('div', '', f.title + ' · עונה ' + f.S));
+      t.appendChild(el('div', 'tvnote', f.lastCheck ? 'נבדק ' + dayLabel(f.lastCheck) + ' ' + hhmm(f.lastCheck) + (f.note ? ' - ' + f.note : '') : 'עוד לא נבדק'));
+      const b = el('button', 'btn', 'הסר'); b.setAttribute('aria-label', 'הסר מהמעקב את ' + f.title); b.onclick = () => window.__recutFollow.del(f.id);
+      li.append(t, b); ul.appendChild(li);
+    }
+  }
+  setTimeout(renderFollow, 500);
+
   function tick() {
     const now = Date.now();
     if (now - ready.at > 60e3) checkReady();
     try { seriesAroundBroadcasts(now); } catch (e) { console.warn('series/broadcast', e); }
+    try { if (cfg.morning !== false) morningSummary(now); } catch (_) {}
+    for (const it of store.items) if (it.status === 'pending' && !it.hc && cfg.health !== false && it.start - now < 11 * 60e3 && it.start - now > 5 * 60e3) { it.hc = true; healthCheck(it); }
+    // followed series: once a night (03:00-05:00), when nothing is due for 3 hours
+    { const h = new Date(now).getHours();
+      if (store.follow.length && h >= 3 && h < 5 && LS.get('recutFollowDay', '') !== new Date(now).toDateString() && !store.items.some(i => i.status === 'pending' && i.start - now < 3 * 3600e3)) runFollow(false).catch(() => {}); }
     let changed = false;
     for (const it of store.items) {
       if (it.status !== 'pending') continue;
       if (it.type === 'catchup') {
         if (now < it.start || catchRun || vod) continue;
-        if (!(ready.ai && ready.tv)) { const w = 'ממתין לסטרימר מחובר ולניווט AI'; if (it.note !== w) { it.note = w; changed = true; } continue; }
+        if (!(ready.tv && (ready.ai || window.__recutAdbOn))) { const w = 'ממתין לסטרימר מחובר (ו-ADB או ניווט AI)'; if (it.note !== w) { it.note = w; changed = true; } continue; }
         if (!catchBlocked(it, now)) startCatchup(it);
         continue;
       }
@@ -3492,6 +3629,8 @@ if (NATIVE_APP) (() => {
     catch (e) { catchRun = null; it.status = 'failed'; it.note = e.message || String(e); save(); }
   }
   async function startCatchup0(it) {
+    { const E = (/פרק\s*(\d+)/.exec(it.which || '') || [])[1], S = (/עונה\s*(\d+)/.exec(it.which || '') || [])[1] || 1;
+      if (it.byName && E && await haveEp(it.title, S, E)) { it.status = 'done'; it.note = 'הפרק כבר שמור - לא הוקלט שוב'; save(); return; } }
     catchRun = it; it.abort = false; if (isCam(it.cardLabel)) it.cardLabel = ''; it.status = 'starting'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את הצפייה החוזרת…'; save();
     const when = it.byName ? 'לפי שם' : dayLabel(it.air) + ' ' + hhmm(it.air);
     const fail = msg => {
@@ -4128,6 +4267,13 @@ if (NATIVE_APP) (() => {
     }
     if (vpFill()) startVod(vodParams(), null);
   };
+  $('vpFollow').onclick = () => {
+    if (!VP.hit || VP.hit.media === 'movie') { $('vpCheck').textContent = 'מעקב עובד על סדרות'; return; }
+    const chosen = vpChosen();
+    const r = window.__recutFollow.add({ title: VP.hit.title, tmdb: VP.hit.tmdb, S: VP.S, poster: VP.hit.poster, fromEp: chosen.length ? chosen[0] : 1 });
+    $('vpCheck').textContent = r.ok ? '⭐ ' + r.msg : '⚠️ ' + r.err;
+  };
+  $('vfRun').onclick = async () => { $('vfRun').disabled = true; $('vfStat').textContent = '⏳ בודק ב-STING+ (הטלוויזיה תזוז)…'; const r = await window.__recutFollow.run(); $('vfRun').disabled = false; $('vfStat').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err; };
   $('vpSchedBtn').onclick = () => {
     if (!VP.hit) return;
     if (VP.hit.media === 'movie') { $('vpCheck').textContent = 'סרט נכנס לתור ההקלטות מיד - לחץ "הקלט את הסרט".'; return; }
@@ -4151,9 +4297,21 @@ if (NATIVE_APP) (() => {
     P.ai = true; P.remote = true;
     store.items.push({ id: uid(), type: 'vod', title: P.name + ' - עונה ' + P.S + ' פרקים ' + epsLabel(P.eps), ch: 'VOD', chId: 'vod', start: t, end: t + P.eps.length * P.L * 1300 + runsOf(P.eps).length * 120e3, status: 'pending', vod: P, cardLabel: P.card || undefined });
     save();
-    return { ok: true, msg: 'תוזמן ל-' + dayLabel(t) + ' ' + hhmm(t) };
+    return { ok: true, at: t, msg: 'תוזמן ל-' + dayLabel(t) + ' ' + hhmm(t) };
   }
   window.__recutSchedVod = (P, t) => schedVod(P, t);
+  /* ---------- episodes already saved (here or on Drive): never record them twice ---------- */
+  const hk = (show, S, E) => String(show || '').replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase() + '|' + (+S) + '|' + (+E);
+  let have = LS.get('recutHave', {}), haveSeeded = false;
+  window.__recutHaveAdd = ep => { have[hk(ep.show, ep.S, ep.E)] = Date.now(); LS.set('recutHave', have); };
+  async function seedHave() { // what the save folder already holds (its root + library folders)
+    if (haveSeeded || !outDir) return; haveSeeded = true;
+    const walk = async (dir, depth) => { for await (const [n, h] of dir.entries()) { if (h.kind === 'directory') { if (depth < 2) await walk(h, depth + 1); continue; } const ep = parseEpName(n); if (ep) have[hk(ep.show, ep.S, ep.E)] = have[hk(ep.show, ep.S, ep.E)] || 1; } };
+    try { await walk(outDir, 0); LS.set('recutHave', have); } catch (_) {}
+  }
+  async function haveEp(show, S, E) { await seedHave(); return !!have[hk(show, S, E)]; }
+  window.__recutHaveEp = haveEp;
+
   async function startVod(P, item) {
     if (vod) { if (item) { item.status = 'failed'; item.note = 'כבר רצה הקלטת סדרה'; save(); } return; }
     if (catchRun) { if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין לסיום ההקלטה מקאצ\'אפ'; save(); } else vStat('⚠️ כרגע רצה הקלטה מקאצ\'אפ - נסה כשהיא תסתיים'); return; }
@@ -4162,6 +4320,15 @@ if (NATIVE_APP) (() => {
     if (!P.eps && P.E0) P.eps = Array.from({ length: P.N || 1 }, (_, i) => P.E0 + i); // older scheduled items
     if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     if (!P.eps || !P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
+    if (!P.runIx && !P.allowDup) { // episodes already saved are skipped (once, at the start)
+      const had = []; for (const e of P.eps) if (await haveEp(P.name, P.S, e)) had.push(e);
+      if (had.length) {
+        P.eps = P.eps.filter(e => !had.includes(e));
+        const m = 'כבר שמורים: פרקים ' + epsLabel(had) + (P.eps.length ? ' - מדלג עליהם' : ' - אין מה להקליט');
+        vStat('ℹ️ ' + m); notify('Recut - ' + P.name, m);
+        if (!P.eps.length) { if (item) { item.status = 'done'; item.note = m; save(); } return; }
+      }
+    }
     const runs = runsOf(P.eps);
     P.runIx = P.runIx || 0;
     const run = runs[P.runIx];
@@ -5068,7 +5235,7 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -5188,6 +5355,12 @@ if (NATIVE_APP) (() => {
   window.__recutRawDone = (name, size) => { raws = raws.filter(r => r.name !== name); raws.push({ name, size, t: Date.now(), used: false }); saveRaws(); };
   window.__recutUsed = name => { const r = name && raws.find(x => x.name === name); if (r && !r.used) { r.used = true; r.usedAt = Date.now(); saveRaws(); } };
   const inQueue = name => queue.some(q => (q.status === 'pending' || q.status === 'encoding' || q.status === 'error') && q.job && RAW_BY_BLOB.get(q.job.blob) === name);
+  // "show/עונה 1/file.mp4" (relative to the save folder) → its folder handle + file name
+  async function relFile(rel) {
+    const parts = String(rel).split('/').filter(Boolean), base = parts.pop();
+    let dir = outDir; for (const d of parts) dir = await dir.getDirectoryHandle(d);
+    return { dir, base, sub: parts.join('/') };
+  }
   async function delFromFolder(name) {
     if (!outDir) throw new Error('לא נבחרה תיקיית שמירה');
     await outDir.removeEntry(name);
@@ -5252,14 +5425,32 @@ if (NATIVE_APP) (() => {
 
   /* ---------- Google Drive ---------- */
   const fileNames = new Map(); // path → name in the save folder (to delete after upload)
-  window.__recutAfterSave = async (fh, name) => {
-    if (!R.drive || !cfg.drive) return;
+  const fileDirs = new Map();
+  const posterFor = {}; // show → TMDB poster (series card first, else a TMDB search)
+  async function showPoster(show) {
+    if (show in posterFor) return posterFor[show];
+    const SR = window.__recutSeries ? window.__recutSeries() : null;
+    if (SR && SR.poster && norm(SR.title) === norm(show)) return (posterFor[show] = SR.poster);
+    try { const r = await R.meta.search(show); const h = r && r.ok && r.list[0]; posterFor[show] = h && h.poster ? h.poster : ''; } catch (_) { posterFor[show] = ''; }
+    return posterFor[show];
+  }
+  window.__recutAfterSave = async (fh, name, sub, dir) => {
     let p = ''; try { p = R.pathOf(await fh.getFile()); } catch (_) {}
     if (!p) return;
     if (!window.__recutDiskPath) window.__recutDiskPath = p;
-    fileNames.set(p, name);
+    // the episode's details + poster inside the MP4 (before it goes up to Drive)
+    const ep = parseEpName(name);
+    if (cfg.tagFiles !== false && R.tag && /\.(mp4|m4v)$/i.test(name)) {
+      const mv = !ep && /^(.+?) \((\d{4})\)\.\w+$/.exec(name);
+      const tags = ep ? { title: ep.epName || ('פרק ' + ep.E), show: ep.show, season_number: ep.S, episode_sort: ep.E, episode_id: 'S' + String(ep.S).padStart(2, '0') + 'E' + String(ep.E).padStart(2, '0'), media_type: 10, album: ep.show + ' - עונה ' + ep.S, track: ep.E }
+        : mv ? { title: mv[1], date: mv[2], media_type: 9 } : { title: name.replace(/\.\w+$/, '') };
+      const poster = ep ? await showPoster(ep.show) : mv ? await showPoster(mv[1]) : '';
+      try { await R.tag(p, tags, poster); } catch (_) {}
+    }
+    if (!R.drive || !cfg.drive) return;
+    fileNames.set(p, name); if (dir) fileDirs.set(p, dir);
     const st = await R.drive.status();
-    if (st.connected) R.drive.enqueue(p, cfg.driveFolder);
+    if (st.connected) R.drive.enqueue(p, cfg.driveFolder + (sub ? '/' + sub : ''));
   };
   if (R.onNotifyReq) R.onNotifyReq((t, b) => notify(t, b));
   const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל' };
@@ -5328,7 +5519,7 @@ if (NATIVE_APP) (() => {
     R.drive.onDone(async p => {
       if (!cfg.driveDel || !outDir) return;
       const name = fileNames.get(p) || p.split(/[\\/]/).pop();
-      try { await outDir.removeEntry(name); } catch (_) {}
+      try { await (fileDirs.get(p) || outDir).removeEntry(name); } catch (_) {}
     });
     $('drConnect').onclick = async () => {
       $('drStat').textContent = 'נפתח דפדפן - התחבר שם לחשבון Google ואשר את הגישה…';
@@ -5460,6 +5651,7 @@ if (NATIVE_APP) (() => {
       const r = await window.__recutUi.find(undefined, String(a.title || ''), a.movie ? '' : 'עונה ' + (+a.S || 1), () => {}, a.movie ? { movie: true } : { list: true });
       return r.ok ? { ok: true, list: r.list || null, min: r.min || null } : { ok: false, err: r.err };
     },
+    async vpFollow(a) { return window.__recutFollow ? window.__recutFollow.add({ title: String(a.title || '').slice(0, 80), tmdb: +a.tmdb || null, S: +a.S || 1, poster: String(a.poster || ''), fromEp: +a.fromEp || 1 }) : { ok: false, err: 'לא זמין' }; },
     async vodSched(a) {
       const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '')) : [];
       if (name.length < 2 || !eps.length) return { ok: false, err: 'חסרים שם ופרקים' };
@@ -5514,26 +5706,34 @@ if (NATIVE_APP) (() => {
       if (!outDir && window.__recutTest && window.__recutTest.fakeLib) return { ok: true, files: window.__recutTest.fakeLib, dir: 'בדיקה', driveOn: false };
       if (!outDir) return { ok: false, err: 'לא נבחרה תיקיית שמירה ב-Recut (📁 למעלה)' };
       const files = [];
-      for await (const [name, h] of outDir.entries()) {
-        if (h.kind !== 'file' || !VIDEO.test(name) || /\.part$/i.test(name)) continue;
-        try { const f = await h.getFile(); const p = R.pathOf(f); if (p) files.push({ name, path: p, size: f.size, mtime: f.lastModified, raw: raws.some(r => r.name === name) }); } catch (_) {}
-        if (files.length > 400) break;
-      }
+      // the save folder and its library folders ("<show>/עונה S/"), names relative to the save folder
+      const walk = async (dir, pre, depth) => {
+        for await (const [name, h] of dir.entries()) {
+          if (files.length > 400) return;
+          if (h.kind === 'directory') { if (depth < 2) await walk(h, pre + name + '/', depth + 1); continue; }
+          if (!VIDEO.test(name) || /\.part$/i.test(name) || /\.tagging\./.test(name)) continue;
+          try { const f = await h.getFile(); const p = R.pathOf(f); if (p) files.push({ name: pre + name, path: p, size: f.size, mtime: f.lastModified, raw: !pre && raws.some(r => r.name === name) }); } catch (_) {}
+        }
+      };
+      await walk(outDir, '', 0);
       files.sort((a, b) => b.mtime - a.mtime);
       return { ok: true, files: files.slice(0, 200), dir: outDir.name, driveOn: !!(R.drive && cfg.drive && (await R.drive.status()).connected) };
     },
     async libDelete(a) {
       if (!outDir) return { ok: false, err: 'לא נבחרה תיקיית שמירה' };
       const name = String(a.name || '');
-      if (!VIDEO.test(name) || /[\\/]/.test(name)) return { ok: false, err: 'שם לא תקין' };
+      if (!VIDEO.test(name) || /\\|(^|\/)\.\.(\/|$)/.test(name)) return { ok: false, err: 'שם לא תקין' };
       if (inQueue(name)) return { ok: false, err: 'יש פרקים בתור שעוד צריכים את הקובץ הזה' };
-      try { await delFromFolder(name); return { ok: true, msg: '🗑 נמחק' }; } catch (e) { return { ok: false, err: e.message || String(e) }; }
+      try {
+        if (name.includes('/')) { const { dir, base } = await relFile(name); await dir.removeEntry(base); return { ok: true, msg: '🗑 נמחק' }; }
+        await delFromFolder(name); return { ok: true, msg: '🗑 נמחק' };
+      } catch (e) { return { ok: false, err: e.message || String(e) }; }
     },
     async libUpload(a) {
       if (!outDir || !R.drive) return { ok: false, err: 'אין תיקיית שמירה' };
       const st = await R.drive.status(); if (!st.connected) return { ok: false, err: 'Recut לא מחובר ל-Google Drive (📺 ← הגדרות)' };
-      const name = String(a.name || ''); if (/[\\/]/.test(name)) return { ok: false, err: 'שם לא תקין' };
-      try { const h = await outDir.getFileHandle(name); const p = R.pathOf(await h.getFile()); fileNames.set(p, name); await R.drive.enqueue(p, cfg.driveFolder); return { ok: true, msg: '☁️ בתור להעלאה' }; }
+      const name = String(a.name || ''); if (/\\|(^|\/)\.\.(\/|$)/.test(name)) return { ok: false, err: 'שם לא תקין' };
+      try { const { dir, base, sub } = await relFile(name); const h = await dir.getFileHandle(base); const p = R.pathOf(await h.getFile()); fileNames.set(p, base); fileDirs.set(p, dir); await R.drive.enqueue(p, cfg.driveFolder + (sub ? '/' + sub : '')); return { ok: true, msg: '☁️ בתור להעלאה' }; }
       catch (e) { return { ok: false, err: e.message || String(e) }; }
     },
     async watchAdd(a) { return addWatch(a.q, a.act); },

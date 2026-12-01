@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('recut', {
   read: (name, off, len) => ipcRenderer.invoke('ff:read', name, off, len),
   del: name => ipcRenderer.invoke('ff:del', name),
   exec: args => ipcRenderer.invoke('ff:exec', args),
+  tag: (file, tags, poster) => ipcRenderer.invoke('ff:tag', file, tags, poster),
   onLog: cb => { logCb = cb; },
   onProgress: cb => { progCb = cb; },
   version: () => ipcRenderer.invoke('app:version'),

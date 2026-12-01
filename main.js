@@ -101,6 +101,30 @@ function setupIpc() {
     } finally { fs.closeSync(fd); }
   });
   ipcMain.handle('ff:del', (_e, name) => { try { fs.unlinkSync(safe(name)); } catch (_) {} return true; });
+  // series/episode/title + poster written into a saved MP4 (players like Infuse / Plex / VLC show them); in place, stream copy
+  ipcMain.handle('ff:tag', async (_e, file, tags, posterUrl) => {
+    try {
+      if (!/\.(mp4|m4v|mov)$/i.test(file) || !fs.existsSync(file)) return { ok: false, err: 'לא MP4' };
+      let cover = '';
+      if (posterUrl && /^https:\/\/image\.tmdb\.org\//.test(posterUrl)) {
+        cover = path.join(WORK, 'cover-' + Date.now() + '.jpg');
+        const buf = await new Promise((res, rej) => require('https').get(posterUrl, r => { if (r.statusCode !== 200) { r.resume(); return rej(new Error('poster ' + r.statusCode)); } const ch = []; r.on('data', c => ch.push(c)); r.on('end', () => res(Buffer.concat(ch))); }).on('error', rej)).catch(() => null);
+        if (buf && buf.length > 1000) fs.writeFileSync(cover, buf); else cover = '';
+      }
+      const tmp = file.replace(/(\.[^.]+)$/, '.tagging$1');
+      const args = ['-hide_banner', '-nostdin', '-y', '-i', file];
+      if (cover) args.push('-i', cover, '-map', '0', '-map', '1', '-disposition:v:1', 'attached_pic');
+      else args.push('-map', '0');
+      args.push('-c', 'copy', '-map_metadata', '0');
+      for (const [k, v] of Object.entries(tags || {})) if (v != null && v !== '') args.push('-metadata', k + '=' + String(v).slice(0, 300));
+      args.push('-movflags', '+faststart', tmp);
+      const code = await new Promise(res => { const p = spawn(FF, args, { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      if (cover) try { fs.unlinkSync(cover); } catch (_) {}
+      if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * 0.9) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
+      fs.renameSync(tmp, file);
+      return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('ff:cancel', (_e, id) => { const p = procs.get(id); if (p) p.kill(); return true; });
 
   ipcMain.handle('ff:exec', (e, args) => new Promise(resolve => {
