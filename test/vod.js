@@ -89,6 +89,9 @@ app.whenReady().then(() => setTimeout(async () => {
         if (screen === 'search') {
           hub();
           rows.forEach((r, ri) => [...r].forEach((ch, ci) => nodes.push({ text: ch === '␣' ? '⊟' : ch === '⌫' ? '⊠' : ch, id: 'widget_search_CTextView', bounds: B(1683 - ci * 100, 224 + ri * 102, 1767 - ci * 100, 308 + ri * 102), focused: fr === ri && fc === ci })));
+          nodes.push({ text: typed + '_', id: 'widget_search_text', bounds: B(955, 553, 1775, 639) });
+          nodes.push({ text: 'חיפוש', id: 'widget_notification_action_text', bounds: B(740, 574, 875, 614), focused: fr === 2.5 && fc === 0 });
+          nodes.push({ text: 'נקה', id: 'widget_notification_action_text', bounds: B(587, 574, 722, 614), focused: fr === 2.5 && fc === 1 });
           if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
           if (fr === 3) nodes.find(n => n.id === 'res_title').focused = true;
         }
@@ -116,11 +119,12 @@ app.whenReady().then(() => setTimeout(async () => {
           if (screen === 'hub') { if (k === 'left') menuI = Math.min(menu.length - 1, menuI + 1); if (k === 'right') menuI = Math.max(0, menuI - 1); if (k === 'ok' && menu[menuI] === '⌕') { screen = 'search'; fr = -1; } continue; }
           if (screen === 'search') {
             if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } continue; }
-            if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2; continue; }
+            if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
+            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; continue; }
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = Math.max(0, fr - 1);
-            if (k === 'down') fr = fr === 2 ? (typed.includes('ברוטו') ? 3 : 2) : fr + 1;
-            if (k === 'ok') { const ch = rows[fr][fc]; typed += ch === '␣' ? ' ' : ch; }
+            if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }
+            if (k === 'ok') { const ch = rows[fr][fc]; if (ch === '⌫') typed = typed.slice(0, -1); else typed += ch === '␣' ? ' ' : ch; }
             continue;
           }
           if (screen === 'eppage') { if (k === 'back') screen = 'series'; continue; }
@@ -143,6 +147,11 @@ app.whenReady().then(() => setTimeout(async () => {
       const r3 = await window.__recutUi.find('h', 'ברוטו', 'האחרון', () => {}, { fromLast: 1, desc: 'בפרק הזה שרדה מגלה סוד על אביו של ברוטו בלילה שקט' });
       out.byDesc = r3.ok && r3.ep === 4 && screen === 'eppage';
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      // the search screen still open with the last text, the focus on backspace (seen live)
+      screen = 'search'; typed = 'ברוטו'; fr = 2; fc = 0; inEps = false; epI = 0;
+      const r5 = await window.__recutUi.find('h', 'ברוטו', 'פרק 2');
+      out.leftover = r5.ok && r5.ep === 2 ? 'ok' : (r5.err || 'ep ' + r5.ep);
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
       const r4 = await window.__recutUi.find('h', 'ברוטו', 'עונה 1', () => {}, { list: true });
       out.list = r4.ok ? r4.list.map(x => x.ep + ':' + x.min).join(',') : r4.err;
       out.err = (out.err || '') + (r3.err || '');
@@ -161,7 +170,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.ui.leftover === 'ok' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

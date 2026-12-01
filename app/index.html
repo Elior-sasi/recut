@@ -3824,9 +3824,10 @@ if (NATIVE_APP) (() => {
   const uiKeys = (keys, host) => !keys.length ? Promise.resolve({ ok: true }) : window.__recutUiSim ? Promise.resolve(window.__recutUiSim.keys(keys)) : (R.tv.keysLive || R.tv.keys)(keys, host);
   // move the focus onto a node: arrows toward it, checking the focus after each step
   async function uiMoveTo(host, pick, maxSteps = 30) {
-    let same = 0, lastKey = '', prev = '', single = false;
+    let same = 0, lastKey = '', prev = '', single = false, lost = 0;
     for (let i = 0; i < maxSteps; i++) {
-      const u = await uiRead(host); if (!u || !u.focus) return null;
+      const u = await uiRead(host); if (!u) return null;
+      if (!u.focus) { if (++lost > 2) return null; await uiKeys([lost === 1 ? 'down' : 'up'], host); await U.sleep(500); continue; }
       const t = pick(u); if (!t) return null;
       const f = u.focus.b, tb = t.b;
       if (tb.cx >= f.x1 && tb.cx <= f.x2 && tb.cy >= f.y1 - 8 && tb.cy <= f.y2 + 60) return u;
@@ -3866,14 +3867,25 @@ if (NATIVE_APP) (() => {
     u = await uiRead(host);
     return !!(u && u.nodes.some(isKey));
   }
+  // STING+ keeps the last search text: "נקה" (or backspace) before typing a new one
+  const searchText = u => { const st = u && u.nodes.find(n => n.id === 'widget_search_text'); return st ? (st.text || '').replace(/_+$/, '').trim() : ''; };
+  async function uiClearSearch(host) {
+    let u = await uiRead(host);
+    if (!searchText(u)) return true;
+    const clr = uu => uu.nodes.find(n => n.id === 'widget_notification_action_text' && /^נקה$/.test((n.text || '').trim()));
+    if (clr(u) && await uiMoveTo(host, clr, 25)) { await uiKeys(['ok'], host); await U.sleep(900); u = await uiRead(host); if (!searchText(u)) return true; }
+    // backspace: the last key of the digits row (on the right)
+    const bs = uu => { const ks = uu.nodes.filter(isKey); const row = ks.filter(k => /\d/.test(k.text)).map(k => k.b.cy)[0]; return row == null ? null : ks.filter(k => Math.abs(k.b.cy - row) < 20).sort((a, b) => b.b.cx - a.b.cx)[0]; };
+    if (!u || !bs(u) || !(await uiMoveTo(host, bs, 25))) return false;
+    for (let i = 0; i < 4 && searchText(u); i++) { await uiKeys(Array(searchText(u).length + 1).fill('ok'), host); await U.sleep(900); u = await uiRead(host); }
+    return !searchText(u);
+  }
   // type on STING+'s own keyboard: find each key, move there, OK
   async function uiType(host, text, early) {
     let u = await uiRead(host);
     if (!u || !u.nodes.some(isKey)) return false;
-    if (!u.focus || !isKey(u.nodes.find(n => n.focused && isKey(n)) || {}) ) {
-      // enter the keyboard from the magnifier
-      if (!(u.focus && u.nodes.filter(isKey).some(k => k.b.cx >= u.focus.b.x1 && k.b.cx <= u.focus.b.x2 && k.b.cy >= u.focus.b.y1 && k.b.cy <= u.focus.b.y2))) { await uiKeys(['down'], host); await U.sleep(500); }
-    }
+    // enter the keyboard from the magnifier (the menu row); anywhere else uiMoveTo finds its way
+    if (!u.focus || u.focus.b.y2 < 200) { await uiKeys(['down'], host); await U.sleep(500); u = (await uiRead(host)) || u; }
     const keyFor = (uu, ch) => {
       const keys = uu.nodes.filter(isKey);
       if (ch === ' ') { const row3 = keys.filter(k => /\d/.test(k.text)).map(k => k.b.cy)[0]; const r = keys.filter(k => Math.abs(k.b.cy - row3) < 20).sort((a, b) => b.b.cx - a.b.cx); return r[1] || null; }
@@ -3882,7 +3894,7 @@ if (NATIVE_APP) (() => {
     for (const ch of [...String(text)]) {
       if (!keyFor(u, ch)) continue; // not on this keyboard (punctuation): skip
       const got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
-      if (!got) return false;
+      if (!got) { uiType.failed = ch; return false; }
       await uiKeys(['ok'], host); await U.sleep(600);
       // STING+ suggests titles while typing (and may jump the focus onto the first one): stop as soon as the wanted one shows
       if (early) { const nu = await uiRead(host); if (nu) { const hit = early(nu); if (hit) return { hit }; u = nu; continue; } }
@@ -4004,6 +4016,7 @@ if (NATIVE_APP) (() => {
     const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
     note('פותח את החיפוש של STING+…');
     if (!(await uiOpenSearch(host))) return { ok: false, err: 'לא הגעתי למסך החיפוש' };
+    if (!(await uiClearSearch(host))) return { ok: false, err: 'לא הצלחתי לנקות את החיפוש הקודם' };
     note('מקליד "' + title + '"…');
     const want = U.norm(title);
     const wl = U.loose(title);
@@ -4011,7 +4024,7 @@ if (NATIVE_APP) (() => {
     const wantFree = !opt.air;
     const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.loose(n.text) === wl);
     const typed = await uiType(host, title, sugg);
-    if (!typed) return { ok: false, err: 'ההקלדה נעצרה' };
+    if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
     if (typed.hit && wantFree) {
       // STING+'s own spelling (ברוטו, not בורוטו): finish typing it, then take its free-text search (which has the VOD row)
       const sp = typed.hit.text.trim();
