@@ -2644,6 +2644,21 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       return { data: new Uint8Array(await b.arrayBuffer()), w: 160, h: 90, fps: 2 };
     } catch (_) { return null; }
   };
+  // the same small gray frames for a short window at 30 a second (to put a logo border on the exact frame)
+  card.grayWindow = async (t0, len) => {
+    let tmpIn = null;
+    try {
+      const ff = await getFFmpeg(status);
+      let input = NATIVE ? window.recut.pathOf(blob) : '';
+      if (!input) { tmpIn = 'lw.' + inExt; await ffPut(ff, tmpIn, blob); input = tmpIn; }
+      const code = await ff.exec(['-ss', String(Math.max(0, t0)), '-i', input, '-t', String(len), '-an', '-vf', 'fps=30,scale=160:90,format=gray', '-f', 'rawvideo', 'lw.raw']);
+      if (tmpIn) { try { await ff.deleteFile(tmpIn); } catch (_) {} }
+      if (code !== 0) return null;
+      const b = ff.readBlob ? await ff.readBlob('lw.raw', 'application/octet-stream') : new Blob([(await ff.readFile('lw.raw')).buffer]);
+      try { await ff.deleteFile('lw.raw'); } catch (_) {}
+      return { data: new Uint8Array(await b.arrayBuffer()), w: 160, h: 90, fps: 30, t0: Math.max(0, t0) };
+    } catch (_) { return null; }
+  };
   // show the episode parts on the timeline (blue ticks)
   card.markParts = eps => {
     tl.querySelectorAll('.admk').forEach(m => m.remove());
@@ -4855,9 +4870,22 @@ if (NATIVE_APP) (() => {
     let st = null, en = null;
     for (let f = fr(a); f < fr(Math.min(b, a + 240)); f++) { let ok = true; for (let k = 0; k < run; k++) if (!on(f + k)) { ok = false; break; } if (ok) { st = f / fps; break; } }
     for (let f = fr(b); f > fr(Math.max(a, b - 300)); f--) { let ok = true; for (let k = 0; k < run; k++) if (!on(f - k)) { ok = false; break; } if (ok) { en = (f + 1) / fps; break; } }
-    return st != null && en != null && en - st > L * 0.5 ? [st, en] : null;
+    if (!(st != null && en != null && en - st > L * 0.5)) return null;
+    const span = [st, en];
+    span.on = (W, f) => best.mask.filter(([off, m]) => Math.abs(W.data[f * fs + off] - m) < 26).length / best.mask.length >= 0.6;
+    return span;
   }
-  window.__recutLogoSpan = logoSpan; // tests
+  // the exact frame: the first frame the logo is on (and stays) / the last frame it's still on
+  async function logoExact(card, sp) {
+    const out = [sp[0], sp[1]];
+    const fs = 160 * 90, hold = 8;
+    const A = await card.grayWindow(sp[0] - 1.5, 3);
+    if (A) { const n = Math.floor(A.data.length / fs); for (let f = 0; f + hold < n; f++) { let ok = true; for (let k = 0; k < hold; k++) if (!sp.on(A, f + k)) { ok = false; break; } if (ok) { out[0] = A.t0 + f / A.fps; break; } } }
+    const B = await card.grayWindow(sp[1] - 1.5, 3);
+    if (B) { const n = Math.floor(B.data.length / fs); for (let f = n - 1; f - hold >= 0; f--) { let ok = true; for (let k = 0; k < hold; k++) if (!sp.on(B, f - k)) { ok = false; break; } if (ok) { out[1] = B.t0 + (f + 1) / B.fps; break; } } }
+    return out;
+  }
+  window.__recutLogoSpan = logoSpan; window.__recutLogoExact = (c, sp) => logoExact(c, sp); // tests
   // after recording: find the exact break near each expected episode end and queue one file per episode
   async function vodSplit(card) {
     const v = vod; vod = null;
@@ -4941,7 +4969,11 @@ if (NATIVE_APP) (() => {
     // the channel logo marks the episode exactly (VOD copies of broadcasts carry it): start when it appears, end when it goes
     { const G = await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
       let hits = 0;
-      if (G) for (const ep of eps) { const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5)); if (sp) { ep[0] = Math.max(0, sp[0] - 0.3); ep[1] = Math.min(dur, sp[1] + 0.3); hits++; } }
+      if (G) for (const ep of eps) {
+        const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5)); if (!sp) continue;
+        const ex = card.grayWindow ? await logoExact(card, sp) : sp; // no margin: no tails (Elior)
+        ep[0] = Math.max(0, ex[0]); ep[1] = Math.min(dur, ex[1]); hits++;
+      }
       if (hits) vStat('🏷 גבולות לפי הלוגו של הערוץ (' + hits + '/' + eps.length + ')');
     }
     // episode numbers read from the screen win over plain counting
