@@ -4729,10 +4729,10 @@ if (NATIVE_APP) (() => {
       const silent = !an || rms < 0.004;
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
       if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
-      // ADB: STING+'s pages are silent - the episode starts when the sound does (seen live: ~50s of pages before the picture)
+      // ADB: STING+'s pages are silent and never black - the episode starts with the player's black/loading screen or its sound
       if (v.adb && v.waitPlay) {
         if (!silent && luma >= 12) v.loud = (v.loud || 0) + 1; else v.loud = 0;
-        if (v.loud >= 2) { v.waitPlay = false; const ps = now - 2000; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; }
+        if (v.loud >= 2 || luma < 20) { v.waitPlay = false; const ps = luma < 20 ? now : now - 2000; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; }
         else {
           darkFrom = 0; v.staticFrom = 0;
           // still on STING+'s pages after 20s (a key that didn't land): the episode's tile → OK, its page → "לצפייה"
