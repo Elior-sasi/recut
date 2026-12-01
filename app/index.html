@@ -4509,6 +4509,8 @@ if (NATIVE_APP) (() => {
     if (!P.eps || !P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
     if (!P.runIx && !P.allowDup) { // episodes already saved are skipped (once, at the start)
       const had = []; for (const e of P.eps) if (await haveEp(P.name, P.S, e)) had.push(e);
+      // started by hand: ask (the list may be wrong, e.g. a file deleted or misnamed); scheduled / phone: skip
+      if (had.length && !item && !P.fromPhone && !window.__recutUiSim && confirm('פרקים ' + epsLabel(had) + ' של ' + P.name + ' כבר נשמרו בעבר. להקליט אותם שוב?')) had.length = 0;
       if (had.length) {
         P.eps = P.eps.filter(e => !had.includes(e));
         const m = 'כבר שמורים: פרקים ' + epsLabel(had) + (P.eps.length ? ' - מדלג עליהם' : ' - אין מה להקליט');
@@ -4535,7 +4537,7 @@ if (NATIVE_APP) (() => {
     if (item && useRemote && !later) { // scheduled: wake the streamer and give the picture time to come up
       await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000));
     }
-    let v_navigated = false;
+    let v_navigated = false, adbNav = false;
     // ADB connected: open the series + episode by STING+'s own screen texts (no AI needed); the episode's length comes with it
     const adbOn = !!(st0 && st0.list && st0.list.some(t => t.adb));
     if (P.ai && adbOn) {
@@ -4544,7 +4546,7 @@ if (NATIVE_APP) (() => {
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
       const r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, m => vStat('📺 ' + m));
       $('vStart').disabled = false;
-      if (r.ok) { v_navigated = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא: ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
+      if (r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא: ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
       else vStat('ℹ️ ' + r.err + ' - עובר לניווט AI');
     }
     if (P.ai && !v_navigated) {
@@ -4566,7 +4568,9 @@ if (NATIVE_APP) (() => {
       v_navigated = true;
     }
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
-      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false };
+      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: adbNav };
+    // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
+    if (adbNav) vod.seen[0] = { S, E: E0 };
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
@@ -4689,7 +4693,8 @@ if (NATIVE_APP) (() => {
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
       if (luma < 20 && silent) { if (!darkFrom) darkFrom = now; }
       else {
-        if (darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * 600) {
+        // (the length from STING+'s tile is exact: 90% - a black + silent scene change at 16 of 23 minutes ended a recording, seen live)
+        if (darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * (v.adb ? 900 : 600)) {
           lastEnd = now; v.live.push((now - v.t0) / 1000);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים · מקליט את ' + fmtEp(v.S, v.E0 + v.live.length));
           if (v.live.length >= v.N) { setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
@@ -4716,6 +4721,18 @@ if (NATIVE_APP) (() => {
             v.okAt = Date.now(); R.tv.key('ok', v.host); vStat('⏭ זוהה "' + (CONT.find(w => hasAny(t, [w])) || 'המשך') + '" - לחצתי OK');
           }
         }).finally(() => { v.ocrBusy = false; });
+      }
+      // ADB: when the episode is over STING+ goes back to the show's page - a still, silent screen past 90% → check the screen texts
+      if (v.adb && v.staticFrom && now - v.staticFrom > 6000 && now - lastEnd > v.L * 900 && !v.uiBusy && now - (v.uiAt || 0) > 6000) {
+        v.uiBusy = true; v.uiAt = now;
+        uiRead(v.host).then(u => {
+          const back = u && u.nodes.some(n => /widget_horizontal_container_item_title|widget_actionmenu_content_info_title|widget_main_hub_menu_item_text/.test(n.id));
+          if (!back || !v.ctl.recording() || v.stopped) return;
+          lastEnd = v.staticFrom || now; v.live.push((lastEnd - v.t0) / 1000);
+          vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים (STING+ חזר לדף התוכנית)');
+          if (v.live.length >= v.N || v.pauseAtEnd) { if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; } clearInterval(iv); v.stopped = true; v.ctl.stop(); }
+          // more episodes: the "next episode" handling below (OK on a frozen screen) carries on
+        }).finally(() => { v.uiBusy = false; });
       }
       if (v.pauseAtEnd && v.staticFrom && now - v.staticFrom > 8000 && now - lastEnd > v.L * 600) {
         v.live.push((v.staticFrom - v.t0) / 1000); v.pause = true; v.userStop = true; clearInterval(iv);
@@ -5813,7 +5830,7 @@ if (NATIVE_APP) (() => {
       if (name.length < 2) return { ok: false, err: 'חסר שם סדרה' };
       if (!eps.length) return { ok: false, err: 'חסרים פרקים, למשל 1-5' };
       if (!window.__recutVodStart) return { ok: false, err: 'לא זמין' };
-      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true });
+      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true });
       return { ok: true, msg: 'מתחיל: ' + name + ' עונה ' + (+a.S || 1) };
     },
     // the VOD picker on the phone: TMDB search / title / season, and what STING+ really has (ADB)
