@@ -122,5 +122,14 @@ module.exports.create = ({ dataFile }) => {
     }
     return { ok: true, files, version: ver };
   }
-  return { connect, launch, front, ensure, probe, uiTree, pullApk };
+  // the streamer's HDMI sound: with surround on "auto" it may send Dolby (AC3/E-AC3) as-is, which a capture card records as
+  // silence (seen: VOD episodes saved silent). "Never" (1) makes it send plain stereo PCM.
+  async function audioOut(host, set) {
+    const c = await connect(host); if (!c.ok) return c;
+    const t = target(host);
+    if (set != null) await run(['-s', t, 'shell', 'settings', 'put', 'global', 'encoded_surround_output', String(set)], 10000);
+    const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', 'encoded_surround_output'], 10000)).out.trim();
+    return { ok: true, value: v };
+  }
+  return { connect, launch, front, ensure, probe, uiTree, pullApk, audioOut };
 };

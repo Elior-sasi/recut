@@ -113,6 +113,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('meta:season', async (_e, id, n) => { try { return { ok: true, eps: (await meta('season?id=' + (+id) + '&n=' + (+n))).episodes || [] }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:currentApp', (_e, host) => tvCurrentApp(host));
   // ADB: connect once (the TV asks to allow it), then tune opens the app by package through ADB
+  ipcMain.handle('tv:audioOut', async (_e, set) => { const t = tvList()[0]; if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' }; try { return await adb().audioOut(t.host, set); } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:pullApk', async (_e, pkg) => { const t = tvList()[0]; if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' }; try { return await adb().pullApk(t.host, String(pkg || 'il.co.stingtv.atv'), app.getPath('downloads')); } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:adbProbe', async (_e, host) => { const t = (host && tvList().find(x => x.host === host)) || tvList()[0]; return t ? adb().probe(t.host) : { ok: false, err: 'הסטרימר עוד לא מחובר' }; });
   ipcMain.handle('tv:adb', async (_e, host, on) => {

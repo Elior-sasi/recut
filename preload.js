@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('recut', {
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),
     adbProbe: host => ipcRenderer.invoke('tv:adbProbe', host),
     pullApk: pkg => ipcRenderer.invoke('tv:pullApk', pkg),
+    audioOut: set => ipcRenderer.invoke('tv:audioOut', set),
     forget: host => ipcRenderer.invoke('tv:forget', host)
   },
   ocr: png => ipcRenderer.invoke('ocr:read', png),
