@@ -407,6 +407,21 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
     if (appLink) {
       const pkg = /^[a-z][\w]*(\.[\w]+)+$/i.test(appLink) ? appLink : '';
       for (let i = 0; i < 10 && r._app === undefined; i++) await sleep(100);
+      // the app is already open, but maybe on a page (a series, the search - left there by an ADB search): digits do nothing there
+      // (seen live 1.12: the 19:00 recording stayed on Dragon Ball's page). With ADB: on a page → restart the app → its live TV
+      if (pkg && r._app === pkg && number) {
+        const tItem = tvList().find(x => x.host === host) || tvList()[0];
+        if (tItem && tItem.adb) {
+          const u = await adb().uiTree(tItem.host).catch(() => null);
+          const onPage = u && u.ok && u.nodes.some(n => /widget_(main_hub_menu_item_text|horizontal_container|search|actionmenu|suggestion)/.test(n.id));
+          res.onPage = !!onPage;
+          if (onPage) {
+            const a = await adb().restart(tItem.host, pkg);
+            res.restart = a.ok ? 'ok' : a.err;
+            if (a.ok) { await sleep(Math.max(waitApp, 9000)); return await typeDigits(); }
+          }
+        }
+      }
       if (!(pkg && r._app === pkg)) {
         // another app in front (e.g. NEXT TV's sign-in) can swallow the launch, and then the digits land in its fields: go home first
         if (r._app && r._app !== pkg) { r.sendKey(K.KEYCODE_HOME, D.SHORT); await sleep(1500); }

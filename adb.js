@@ -61,6 +61,14 @@ module.exports.create = ({ dataFile }) => {
     const r2 = await run(['-s', target(host), 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], 15000);
     return /Events injected: 1/.test(r2.out) ? { ok: true } : { ok: false, err: 'ADB לא הצליח לפתוח את ' + pkg + ': ' + (r.out + r2.out).trim().slice(0, 160) };
   }
+  // close the app and open it again (a cold start lands on its live TV, not on a page left open by a search)
+  async function restart(host, pkg) {
+    const c = await connect(host);
+    if (!c.ok) return c;
+    await run(['-s', target(host), 'shell', 'am', 'force-stop', pkg], 10000);
+    await new Promise(r => setTimeout(r, 800));
+    return launch(host, pkg);
+  }
   // the package of the app in front (for checks)
   async function front(host) {
     const c = await connect(host);
@@ -131,5 +139,5 @@ module.exports.create = ({ dataFile }) => {
     const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', 'encoded_surround_output'], 10000)).out.trim();
     return { ok: true, value: v };
   }
-  return { connect, launch, front, ensure, probe, uiTree, pullApk, audioOut };
+  return { connect, launch, restart, front, ensure, probe, uiTree, pullApk, audioOut };
 };

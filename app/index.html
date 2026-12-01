@@ -3452,6 +3452,17 @@ if (NATIVE_APP) (() => {
     if (r.ok) noteTune(num, it.chId);
     if (r.ok && r.appOpen === false) { it.note = 'אפליקציית הטלוויזיה לא נפתחה בסטרימר - בדוק מה מוקלט'; save(); notify('Recut - בדוק את הסטרימר', it.title + ': אפליקציית הטלוויזיה לא נפתחה, ייתכן שמוקלט מסך אחר. פתח אותה בשלט על ערוץ ' + num + '.'); }
     if (!r.ok) { it.note = 'החלפת הערוץ נכשלה: ' + r.err; notify('Recut - החלפת ערוץ נכשלה', it.title + ': ' + r.err); save(); }
+    // ADB: did it really get to live TV? (1.12 19:00: STING+ stayed on a series page and the wrong thing was recorded)
+    if (window.__recutAdbOn) {
+      const onPage = async () => { await U.sleep(5000); const u = await uiRead(host); return !!(u && u.nodes.some(n => /widget_(main_hub_menu_item_text|horizontal_container|search|actionmenu|suggestion)/.test(n.id))); };
+      if (await onPage()) {
+        await R.tv.tune({ number: num, appLink: LS.get('recutTvApp', '') || undefined, host });
+        if (await onPage()) {
+          it.badTune = true; it.note = 'הטלוויזיה לא עברה לערוץ ' + num + ' - אקליט אחר כך מהקאצ\'אפ'; save();
+          notify('Recut - הטלוויזיה לא עברה לערוץ', it.title + ': העבר בשלט לערוץ ' + num + '. בכל מקרה Recut יקליט את השידור שוב מהקאצ\'אפ אחרי שייגמר.');
+        }
+      }
+    }
   }
   const waitSignal = (ctl, ms) => new Promise(res => {
     const t0 = Date.now();
@@ -3480,6 +3491,7 @@ if (NATIVE_APP) (() => {
       onDone: async (card, recSec) => {
         it.status = recSec > 30 ? 'done' : 'failed';
         if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
+        else if (it.badTune) retryCatchup(it, true); // recorded, but maybe not the channel: the whole airing again from catch-up
         save();
         notify('Recut - ההקלטה הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
         if (card && cfg.ads && card.scanAds) {
@@ -3757,10 +3769,10 @@ if (NATIVE_APP) (() => {
     return { ok: true, msg: 'בתור: "' + title + '" ' + (o.movie ? 'מ-VOD' : 'מהצפייה החוזרת') + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ולניווט החכם)') };
   }
   // a scheduled broadcast that didn't make it: try the replay later
-  function retryCatchup(it) {
-    if (!cfg.catchup || it.type || it.retried || !it.chId || it.chId === 'manual' || it.chId === 'vod') return;
+  function retryCatchup(it, force) {
+    if ((!cfg.catchup && !force) || it.type || it.retried || !it.chId || it.chId === 'manual' || it.chId === 'vod') return;
     if (Date.now() - it.end > 6 * 86400e3) return;
-    if (!(ready.ai && ready.tv)) return;
+    if (!(ready.tv && (ready.ai || window.__recutAdbOn))) return;
     it.retried = true;
     const start = Math.max(Date.now(), it.end) + 15 * 60e3; // the replay shows up in the app a little after the broadcast
     const ci = catchItem({ name: it.ch, id: it.chId, num: it.num }, { title: it.title, start: it.start, end: it.end }, start);
