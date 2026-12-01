@@ -539,6 +539,16 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <button class="btn" id="tvFind">🔎 חפש ובחר פרק (ADB)</button>
         <label>פרק <input type="text" id="tvFindEp" dir="auto" placeholder="3 / האחרון" aria-label="איזה פרק לבחור" style="width:90px"></label>
       </div>
+      <div class="tvrow" role="group" aria-label="שלט לסטרימר">
+        <span class="tvnote">שלט:</span>
+        <button class="btn" data-rk="back" aria-label="חזור">↩ חזור</button>
+        <button class="btn" data-rk="home" aria-label="בית">⌂ בית</button>
+        <button class="btn" data-rk="left" aria-label="שמאלה">◀</button>
+        <button class="btn" data-rk="up" aria-label="למעלה">▲</button>
+        <button class="btn" data-rk="ok" aria-label="אישור">OK</button>
+        <button class="btn" data-rk="down" aria-label="למטה">▼</button>
+        <button class="btn" data-rk="right" aria-label="ימינה">▶</button>
+      </div>
       <div class="tvrow">
         <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
         <span class="tvnote" id="tvAdbStat" role="status" aria-live="polite" style="flex:1"></span>
@@ -5199,6 +5209,7 @@ if (NATIVE_APP) (() => {
     $('tvAdbStat').textContent = r.ok ? '✅ ADB מחובר. מעכשיו האפליקציה תיפתח דרך ADB.' : '⚠️ ' + r.err;
     adbShow();
   };
+  for (const b of document.querySelectorAll('[data-rk]')) b.onclick = () => (R.tv.keysLive || R.tv.keys)([b.dataset.rk]);
   $('tvType').onclick = async () => {
     const t = $('tvTypeTxt').value.trim();
     if (!t) { $('tvStat').textContent = '⚠️ כתוב טקסט להקלדה'; return; }
