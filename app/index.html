@@ -4691,6 +4691,7 @@ if (NATIVE_APP) (() => {
       if (an) { an.getFloatTimeDomainData(buf); for (const x of buf) rms += x * x; rms = Math.sqrt(rms / buf.length); }
       const silent = !an || rms < 0.004;
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
+      if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
       if (luma < 20 && silent) { if (!darkFrom) darkFrom = now; }
       else {
         // (the length from STING+'s tile is exact: 90% - a black + silent scene change at 16 of 23 minutes ended a recording, seen live)
@@ -4731,7 +4732,18 @@ if (NATIVE_APP) (() => {
           lastEnd = v.staticFrom || now; v.live.push((lastEnd - v.t0) / 1000);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים (STING+ חזר לדף התוכנית)');
           if (v.live.length >= v.N || v.pauseAtEnd) { if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; } clearInterval(iv); v.stopped = true; v.ctl.stop(); }
-          // more episodes: the "next episode" handling below (OK on a frozen screen) carries on
+          else { // more episodes: STING+ doesn't play on by itself - open the next one the same way (search → episode → לצפייה)
+            const E = v.E0 + v.live.length; v.navBusy = true; v.staticFrom = 0;
+            vStat('📺 פותח את ' + fmtEp(v.S, E) + '…');
+            uiFindByName(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => vStat('📺 ' + fmtEp(v.S, E) + ': ' + m)).then(async r => {
+              if (v.stopped || !v.ctl.recording()) return;
+              if (!r.ok) { v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ': ' + r.err + '. מה שהוקלט נשמר.'); return; }
+              await R.tv.key('ok', v.host); await U.sleep(2500); await uiPressWatch(v.host);
+              v.playAts = v.playAts || {}; v.playAts[v.live.length] = (Date.now() - v.t0) / 1000;
+              v.seen[v.live.length] = { S: v.S, E };
+              lastEnd = Date.now(); v.staticFrom = 0;
+            }).finally(() => { v.navBusy = false; });
+          }
         }).finally(() => { v.uiBusy = false; });
       }
       if (v.pauseAtEnd && v.staticFrom && now - v.staticFrom > 8000 && now - lastEnd > v.L * 600) {
@@ -4796,6 +4808,7 @@ if (NATIVE_APP) (() => {
     if (!eps.length) { vStat('⚠️ לא זוהו פרקים - ההקלטה המלאה נשארה בעורך'); if (v) nextRun(v); return; }
     // the recording starts a few seconds before "לצפייה" (STING+'s pages on screen): the first episode starts after the
     // short black + loading circle that follows the press (seen live), not at 0
+    for (const [i, at] of Object.entries(v.playAts || {})) { const ep = eps[+i]; if (!ep) continue; let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (c.t > at - 1 && c.t < at + 12 && (st == null || e > st)) st = e; } ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : at)); }
     if (v.playAt != null && eps[0]) {
       let st = null;
       for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (c.t > v.playAt - 1 && c.t < v.playAt + 12 && (st == null || e > st)) st = e; }
