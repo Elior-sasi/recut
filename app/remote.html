@@ -26,6 +26,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+html,body,.chips,*{scrollbar-width:none}::-webkit-scrollbar{display:none;width:0;height:0}
 html{font:-apple-system-body;font-family:Heebo,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;-webkit-text-size-adjust:100%;background:var(--bg)}
 body{margin:0;background:var(--bg);color:var(--t1);line-height:1.6;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 96px)}
 h1{font-size:1.125rem;font-weight:500;margin:0;letter-spacing:0}
@@ -94,6 +95,19 @@ nav button[aria-current="page"]{color:var(--t1)}
 nav .nd{position:relative;display:inline-flex}
 nav .nd .dot{position:absolute;top:-2px;inset-inline-end:-6px;width:7px;height:7px}
 .sel{display:flex;gap:8px;margin-bottom:12px}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.chips button{flex:none;min-height:44px;padding:0 14px;border-radius:22px;background:none;border:1px solid var(--line2);color:inherit;font:inherit;font-size:.875rem}
+.chips button[aria-pressed=true]{background:var(--t1);color:var(--bg);border-color:var(--t1)}
+.gc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.gc .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--t3);font-size:.8125rem}
+.gc .hd button{min-width:44px;min-height:44px;background:none;border:none;color:var(--t3);font-size:1.125rem}
+.gc .hd button[aria-pressed=true]{color:#f5c518}
+.gc .row{display:flex;align-items:center;gap:10px;padding:6px 0}
+.gc .row .tt{flex:1;min-width:0}.gc .row .tt b{display:block;font-weight:600;overflow-wrap:anywhere}.gc .row .tt span{color:var(--t3);font-size:.8125rem}
+.gc .rec{width:48px;height:48px;flex:none;border-radius:12px;background:var(--raised);border:1px solid var(--line2);display:inline-flex;align-items:center;justify-content:center;color:inherit;font:inherit;font-size:.75rem}
+.gc .rec[aria-pressed=true]{border-color:var(--tally);color:var(--tally)}
+.gc .bar{height:4px;background:var(--line2);border-radius:2px;margin:4px 0 6px}.gc .bar>i{display:block;height:4px;background:var(--t1);border-radius:2px}
+.gc .nx{color:var(--t3);font-size:.8125rem}
 .sel select,.field{flex:1;min-height:48px;border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--line);padding:0 12px;width:100%}
 .prog{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;row-gap:10px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
 .prog.past .tm,.prog.past .t{color:var(--t3)}
@@ -175,7 +189,13 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 
 <section id="pGuide" aria-labelledby="hGuide" hidden>
   <h2 id="hGuide" class="sr">לוח שידורים</h2>
-  <div class="sel">
+  <label class="sr" for="gQ">חיפוש תוכנית</label>
+  <input id="gQ" class="field" type="search" enterkeyhint="search" placeholder="חיפוש תוכנית" style="margin-bottom:10px">
+  <div class="chips" role="group" aria-label="מה להציג">
+    <button data-gm="now" aria-pressed="true">עכשיו</button><button data-gm="eve" aria-pressed="false">הערב</button><button data-gm="tmr" aria-pressed="false">מחר</button><button id="gFav" aria-pressed="false">⭐ מועדפים</button><button data-gm="ch" aria-pressed="false">ערוץ אחד</button>
+  </div>
+  <div id="gCards" aria-live="off"></div>
+  <div class="sel" id="gSel" hidden>
     <label class="sr" for="gCh">ערוץ</label><select id="gCh"></select>
     <label class="sr" for="gDay">יום</label><select id="gDay" style="flex:0 0 7.5em"></select>
   </div>
@@ -228,7 +248,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
       <div style="display:flex;gap:8px"><input id="vdWhen" class="field" type="datetime-local"><button id="vdSched">תזמן</button></div>
     </div>
   </details>
-  <div id="gList"></div>
+  <div id="gList" hidden></div>
 </section>
 
 <section id="pLib" aria-labelledby="hLib" hidden>
@@ -650,7 +670,93 @@ async function loadFrame() {
 let channels = null;
 for (let k = -7; k < 7; k++) { const d = new Date(); d.setDate(d.getDate() + k); const o = el('option', '', dayLabel(d.getTime())); o.value = String(k); $('gDay').appendChild(o); }
 $('gDay').value = '0';
+/* ---------- guide: cards per channel (Elior's design א) ---------- */
+let gMode = 'now', gGrid = {}, gGridKey = '';
+const gFavs = () => { try { return JSON.parse(localStorage.getItem('recutRemoteFav') || '[]'); } catch (_) { return []; } };
+let gFavOnly = (() => { try { return localStorage.getItem('recutRemoteFavOnly') === '1'; } catch (_) { return false; } })();
+for (const b of document.querySelectorAll('.chips [data-gm]')) b.onclick = () => { gMode = b.dataset.gm; for (const x of document.querySelectorAll('.chips [data-gm]')) x.setAttribute('aria-pressed', String(x === b)); loadGuide(); };
+$('gFav').onclick = () => { gFavOnly = !gFavOnly; $('gFav').setAttribute('aria-pressed', String(gFavOnly)); try { localStorage.setItem('recutRemoteFavOnly', gFavOnly ? '1' : ''); } catch (_) {} renderCards(); };
+$('gFav').setAttribute('aria-pressed', String(gFavOnly));
+let gqT = 0; $('gQ').oninput = () => { clearTimeout(gqT); gqT = setTimeout(() => gMode === 'ch' ? renderGuide() : renderCards(), 250); };
+async function loadCards() {
+  const box = $('gCards');
+  const d = new Date(); if (gMode === 'tmr') d.setDate(d.getDate() + 1);
+  const list = (channels || []).filter(c => c.num).slice(0, 80), key = ymd(d) + '|' + list.length;
+  if (key !== gGridKey) {
+    box.textContent = 'טוען את הלוח…';
+    try { gGrid = (await (await api('grid?ymd=' + ymd(d) + '&ids=' + encodeURIComponent(list.map(c => c.id).join(',')))).json()).days || {}; gGridKey = key; }
+    catch (e) { box.textContent = e.message; return; }
+  }
+  renderCards();
+}
+function recBtn(c, p) {
+  const items = (S && S.items) || [], now = Date.now();
+  const sch = items.find(i => i.type !== 'catchup' && i.chId === c.id && Math.abs(i.start - p.start) < 60e3);
+  const b = el('button', 'rec'); const when = hhmm(p.start);
+  const ch = { id: c.id, name: c.name, num: c.num }, P = { title: p.title, start: p.start, end: p.end };
+  const again = () => setTimeout(renderCards, 600);
+  if (p.end <= now) { b.textContent = '↺'; b.setAttribute('aria-label', 'הקלט מהצפייה החוזרת את ' + p.title + ' משעה ' + when); b.onclick = () => cmd('catch', { ch, p: P }).then(again); return b; }
+  if (sch) {
+    b.setAttribute('aria-pressed', 'true'); b.innerHTML = '<span class="dot"></span>';
+    b.setAttribute('aria-label', (sch.status === 'recording' ? 'מקליט עכשיו: ' : 'מתוזמן: ') + p.title + ' - לחץ כדי לבטל');
+    b.onclick = () => { if (sch.status === 'pending') cmd('cancel', { id: sch.id }).then(again); };
+    return b;
+  }
+  b.innerHTML = '<span class="dot"></span>'; b.setAttribute('aria-pressed', 'false');
+  b.setAttribute('aria-label', 'הקלט את ' + p.title + ' בשעה ' + when);
+  b.onclick = () => cmd('record', { ch, p: P }).then(again);
+  return b;
+}
+function renderCards() {
+  const box = $('gCards'); if (gMode === 'ch') return;
+  box.innerHTML = '';
+  const favs = gFavs(), q = $('gQ').value.trim(), now = Date.now();
+  const norm = t => String(t || '').replace(/[\u0591-\u05C7"'׳״]/g, '').toLowerCase();
+  let list = (channels || []).filter(c => c.num && gGrid[c.id]);
+  if (gFavOnly) list = list.filter(c => favs.includes(c.id));
+  list.sort((a, b) => (favs.includes(b.id) - favs.includes(a.id)) || (+a.num - +b.num));
+  let shown = 0;
+  for (const c of list) {
+    const day = gGrid[c.id] || [];
+    let progs;
+    if (gMode === 'now') { const i = day.findIndex(p => p.start <= now && p.end > now); progs = i < 0 ? [] : day.slice(i, i + 2); }
+    else { const d0 = new Date(day.length ? day[0].start : now); const from = new Date(d0); from.setHours(20, 0, 0, 0); const to = new Date(from); to.setHours(24, 0, 0, 0); progs = day.filter(p => p.end > +from && p.start < +to); }
+    if (q) progs = (gMode === 'now' ? day : progs).filter(p => norm(p.title).includes(norm(q)) && p.end > now - 7 * 864e5);
+    if (!progs.length) continue;
+    shown++;
+    const card = el('div', 'gc');
+    const hd = el('div', 'hd'); hd.appendChild(el('span', '', c.num + ' · ' + c.name));
+    const fav = el('button', '', '★'); const isF = favs.includes(c.id);
+    fav.setAttribute('aria-pressed', String(isF)); fav.setAttribute('aria-label', (isF ? 'הסר מהמועדפים: ' : 'הוסף למועדפים: ') + c.name);
+    fav.onclick = () => { const f = gFavs(); const i = f.indexOf(c.id); if (i < 0) f.push(c.id); else f.splice(i, 1); try { localStorage.setItem('recutRemoteFav', JSON.stringify(f)); } catch (_) {} renderCards(); };
+    hd.appendChild(fav); card.appendChild(hd);
+    const main = gMode === 'now' && !q ? progs.slice(0, 1) : progs.slice(0, 6);
+    for (const p of main) {
+      const row = el('div', 'row'); const tt = el('div', 'tt');
+      tt.appendChild(el('b', '', p.title));
+      const isNow = p.start <= now && p.end > now;
+      tt.appendChild(el('span', '', hhmm(p.start) + '-' + hhmm(p.end) + (isNow ? ' · נשארו ' + Math.max(1, Math.round((p.end - now) / 60000)) + ' דק\'' : '')));
+      row.append(tt, recBtn(c, p)); card.appendChild(row);
+      if (isNow && gMode === 'now' && !q) { const bar = el('div', 'bar'); bar.setAttribute('aria-hidden', 'true'); const i = el('i'); i.style.width = Math.round(100 * (now - p.start) / (p.end - p.start)) + '%'; bar.appendChild(i); card.appendChild(bar); }
+    }
+    if (gMode === 'now' && !q && progs[1]) card.appendChild(el('div', 'nx', 'אחר כך: ' + progs[1].title + ' · ' + hhmm(progs[1].start)));
+    box.appendChild(card);
+  }
+  if (!shown) box.appendChild(el('p', 'empty-note', gFavOnly && !favs.length ? 'עוד אין מועדפים - לחץ ★ ליד ערוץ.' : q ? 'לא נמצאה תוכנית בשם הזה.' : 'אין מה להציג כרגע.'));
+}
 async function loadGuide() {
+  const chMode = gMode === 'ch';
+  $('gSel').hidden = !chMode; $('gList').hidden = !chMode; $('gCards').hidden = chMode;
+  if (!chMode) {
+    if (!channels) {
+      $('gCards').textContent = 'טוען ערוצים…';
+      try { channels = (await (await api('channels')).json()).list || []; } catch (e) { $('gCards').textContent = e.message; return; }
+      channels.sort((a, b) => (+a.num || 9999) - (+b.num || 9999));
+      const sel = $('gCh'); sel.innerHTML = '';
+      for (const c of channels) { const o = el('option', '', (c.num ? c.num + ' · ' : '') + c.name); o.value = c.id; sel.appendChild(o); }
+    }
+    return loadCards();
+  }
   const box = $('gList');
   if (!channels) {
     box.textContent = 'טוען ערוצים…';

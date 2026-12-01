@@ -139,6 +139,12 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }); res.end(Buffer.from(b64, 'base64')); return;
       }
       if (p === '/api/channels') { json(res, 200, { ok: true, list: await epg.channels() }); return; }
+      // many channels at once (the phone's "now / tonight / tomorrow" cards): ids=a,b,c (max 80), one day
+      if (p === '/api/grid') {
+        const ids = String(u.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 80), ymd = u.searchParams.get('ymd'), out = {};
+        for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async id => { try { out[id] = await epg.day(id, ymd); } catch (_) { out[id] = []; } }));
+        json(res, 200, { ok: true, days: out }); return;
+      }
       if (p === '/api/day') { json(res, 200, { ok: true, list: await epg.day(u.searchParams.get('id'), u.searchParams.get('ymd')) }); return; }
       if (p === '/api/key' && req.method === 'POST') {
         const b = await body(req);

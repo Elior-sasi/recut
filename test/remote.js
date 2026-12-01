@@ -156,6 +156,9 @@ app.whenReady().then(() => setTimeout(async () => {
   out.phone = await w2.webContents.executeJavaScript(`document.getElementById('conn').textContent + ' | ' + document.querySelectorAll('#tiles .tile').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-home.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.getElementById('nGuide').click()`); await wait(1500);
+  out.phoneCards = await w2.webContents.executeJavaScript(`document.querySelectorAll('#gCards .gc').length + ':' + document.querySelectorAll('#gCards .gc .rec').length + ':' + document.getElementById('gList').hidden + ':' + document.getElementById('gCards').hidden + ':' + document.getElementById('pGuide').hidden + ':' + scrollY`);
+  if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-cards.png'), (await w2.webContents.capturePage()).toPNG());
+  await w2.webContents.executeJavaScript(`document.querySelector('.chips [data-gm=ch]').click()`); await wait(1500);
   out.phoneGuide = await w2.webContents.executeJavaScript(`document.querySelectorAll('#gList .prog').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-guide.png'), (await w2.webContents.capturePage()).toPNG());
   if (process.env.SHOT) { // big text (iPhone "larger text"): nothing may overlap
