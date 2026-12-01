@@ -25,7 +25,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const scope = () => { try { return (/scope\s*=\s*(\S+)/.exec(fs.readFileSync(conf, 'utf8')) || [])[1] || 'drive'; } catch (_) { return MOCK ? 'drive' : ''; } };
   const status = () => ({
     available: !!MOCK || !!exe(), connected: connected(), full: scope() === 'drive',
-    items: q.items.slice(-40).map(i => ({ id: i.id, name: path.basename(i.path), status: i.status, err: i.err || '', pct: i.id === (current && current.id) ? current.pct : (i.status === 'done' ? 100 : 0), t: i.t }))
+    items: q.items.slice(-40).map(i => ({ id: i.id, path: i.path, name: path.basename(i.path), status: i.status, err: i.err || '', pct: i.id === (current && current.id) ? current.pct : (i.status === 'done' ? 100 : 0), t: i.t }))
   });
   const update = () => send('drive:update', status());
 

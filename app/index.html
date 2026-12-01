@@ -991,6 +991,7 @@ function askOverwrite(name, alt) {
   });
 }
 let lastSavedName = '';
+window.__recutDriveWatch = new Map(); // saved file path → its save-list row's Drive line
 // "<show> - עונה S פרק E[ - name].ext" / "<show> - S01E03[ - name].ext" → {show, S, E, epName}
 function parseEpName(name) {
   const base = String(name || '').replace(/\.[^.]+$/, '');
@@ -1015,7 +1016,7 @@ function shortEpName(name) {
   const ext = (/\.[^.]+$/.exec(name) || [''])[0];
   return ('פרק ' + ep.E + (ep.epName ? ' - ' + ep.epName : '')).replace(/[\\/:*?"<>|]/g, '_') + ext;
 }
-async function saveOut(blob, name, dirOk, ask) {
+async function saveOut(blob, name, dirOk, ask, onPath) {
   if (outDir && dirOk) {
     const { dir, sub } = await libDir(name);
     const full = name;
@@ -1031,7 +1032,7 @@ async function saveOut(blob, name, dirOk, ask) {
     const w = await fh.createWritable();
     await w.write(blob); await w.close();
     try { const ep = parseEpName(full); if (ep) window.__recutHaveAdd && window.__recutHaveAdd(ep); } catch (_) {}
-    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, sub ? full : name, sub, dir); } catch (_) {}
+    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, sub ? full : name, sub, dir, onPath); } catch (_) {}
     return 'folder';
   }
   return (await saveBlobDialog(blob, name)) ? 'dialog' : 'cancel';
@@ -1482,9 +1483,13 @@ document.getElementById('qsaveall').onclick = async () => {
       const out = await processTrim(item.job, { status: m => { st.textContent = m; } });
       if (outDir && dirOk) {
         st.textContent = 'שומר...';
-        await saveOut(out, item.name, dirOk);
+        const savedTxt = '✅ נשמר (' + mb(out.size) + ')';
+        await saveOut(out, item.name, dirOk, false, p => { // Elior: the episode's own row says when it's up on Drive too
+          window.__recutDriveWatch.set(p, s2 => { st.textContent = savedTxt + ' · ' + s2; });
+          st.textContent = savedTxt + ' · ⏳ ממתין להעלאה ל-Drive';
+        });
         rawUsed(item.job.blob);
-        st.textContent = '✅ נשמר (' + mb(out.size) + ')';
+        if (!/Drive/.test(st.textContent)) st.textContent = savedTxt;
         item.status = 'done'; bar.style.width = '100%'; done++;
       } else {
         // no fixed folder: offer a per-episode Save-As button (needs a fresh click)
@@ -6183,9 +6188,10 @@ if (NATIVE_APP) (() => {
     try { const r = await R.meta.search(show); const h = r && r.ok && r.list[0]; posterFor[show] = h && h.poster ? h.poster : ''; } catch (_) { posterFor[show] = ''; }
     return posterFor[show];
   }
-  window.__recutAfterSave = async (fh, name, sub, dir) => {
+  window.__recutAfterSave = async (fh, name, sub, dir, onPath) => {
     let p = ''; try { p = R.pathOf(await fh.getFile()); } catch (_) {}
     if (!p) return;
+    try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
     if (!window.__recutDiskPath) window.__recutDiskPath = p;
     // the episode's details + poster inside the MP4 (before it goes up to Drive)
     const ep = parseEpName(name);
@@ -6264,7 +6270,14 @@ if (NATIVE_APP) (() => {
   $('dstConnect').onclick = async () => { $('dstStat').textContent = 'נפתח דפדפן - התחבר לחשבון Google ואשר…'; const r = await R.drive.connect(true); if (!r.ok) $('dstStat').textContent = '⚠️ ' + r.err; else dstRender(); };
   dstRender();
   if (R.drive) {
-    R.drive.onUpdate(st => { if (!$('paneSet').hidden) renderDrive(st); });
+    R.drive.onUpdate(st => {
+      if (!$('paneSet').hidden) renderDrive(st);
+      for (const it of st.items || []) {
+        const f = it.path && window.__recutDriveWatch.get(it.path); if (!f) continue;
+        f(it.status === 'uploading' ? '⬆ עולה ל-Drive ' + (it.pct || 0) + '%' : it.status === 'done' ? '✓ ב-Drive' : it.status === 'failed' ? '✕ ההעלאה ל-Drive נכשלה' + (it.err ? ' (' + it.err + ')' : '') : '⏳ ממתין להעלאה ל-Drive');
+        if (it.status === 'done') window.__recutDriveWatch.delete(it.path);
+      }
+    });
     R.drive.onDone(async p => {
       if (!cfg.driveDel || !outDir) return;
       const name = fileNames.get(p) || p.split(/[\\/]/).pop();
