@@ -40,6 +40,22 @@ svg.i{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
 .wide{width:100%;min-height:52px}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;min-height:32px}
 .conn{font-size:.8125rem;color:var(--t3)}
+.topr{display:flex;align-items:center;gap:8px}
+.gear{width:48px;height:48px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;background:none;border:1px solid transparent;color:var(--t1)}
+.gear[aria-current=page]{border-color:var(--line2);background:var(--raised)}
+.scard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.scard .lbl{color:var(--t3);font-size:.8125rem;margin:0 0 8px}
+.step{display:flex;align-items:center;gap:10px}
+.step button{width:52px;height:52px;flex:none;border-radius:12px;background:var(--raised);border:1px solid var(--line2);color:inherit;font-size:1.5rem}
+.step .mid{flex:1;text-align:center;min-width:0}.step .mid b{display:block;font-size:1.0625rem;overflow-wrap:anywhere}.step .mid span{color:var(--t2);font-size:.875rem}
+.slink{display:block;margin:10px auto 0;min-height:44px;background:none;border:none;color:var(--acc,#9cc4ff);font:inherit;font-size:.9375rem}
+details.mrd{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 0}
+details.mrd>summary{list-style:none;min-height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:1rem;cursor:pointer}
+details.mrd>summary::-webkit-details-marker{display:none}
+details.mrd>summary::after{content:'‹';color:var(--t3);font-size:1.25rem;transition:transform .2s}
+details.mrd[open]>summary::after{transform:rotate(-90deg)}
+details.mrd>.in{padding:0 14px 14px}
+@media (prefers-reduced-motion:reduce){details.mrd>summary::after{transition:none}}
 .conn.bad{color:var(--tally)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--tally);display:inline-block;flex:0 0 auto}
 .s{color:var(--t2);font-size:.875rem}
@@ -138,7 +154,8 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 <body>
 <header class="top">
   <h1>Recut</h1>
-  <span class="conn" id="conn" role="status">מתחבר…</span>
+  <span class="topr"><span class="conn" id="conn" role="status">מתחבר…</span>
+  <button id="nSet" class="gear" aria-label="הגדרות"><svg class="i" data-i="gear"></svg></button></span>
 </header>
 
 <main>
@@ -308,7 +325,6 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
   <button id="nLib"><svg class="i" data-i="film"></svg>ספרייה</button>
   <button id="nRemote"><svg class="i" data-i="remote"></svg>שלט</button>
   <button id="nSer"><svg class="i" data-i="layers"></svg>סדרות</button>
-  <button id="nSet"><svg class="i" data-i="gear"></svg>הגדרות</button>
 </nav>
 
 <script>
@@ -398,32 +414,38 @@ function mrTick(which) {
   if (a && a.closest && a.closest('.mr') && a.tagName === 'SELECT') { mrTimer = setTimeout(() => mrTick(which), 4000); return; }
   mrLoad(which);
 }
+const MRUI = { open: new Set(), pick: false };
 function mrRender(which, items) {
   const box = $(MR[which].box), act = document.activeElement, keep = act && box.contains(act) ? act.dataset.id : '';
+  if (which === 'series') return mrSeries(box, items, act, keep);
   const typing = keep && /^(INPUT|TEXTAREA)$/.test(act.tagName) && act.type !== 'checkbox' ? act : null; // keep the field being typed in as it is
   const sel = typing ? [act.selectionStart, act.selectionEnd] : null;
   box.textContent = '';
   let n = 0;
-  for (const it of items) {
-    n++;
-    if (it.k === 's') { box.appendChild(el('h2', '', it.t)); continue; }
-    if (it.k === 'h') { box.appendChild(el('h3', '', it.t)); continue; }
-    if (it.k === 't') { box.appendChild(el(it.pre ? 'pre' : 'p', '', it.t)); continue; }
+  for (const it of items) { n++; mrItem(box, it, which, typing); }
+  if (!n) box.appendChild(el('p', '', 'אין כאן כרגע מה להציג.'));
+  if (keep) { const e = box.querySelector('[data-id="' + keep + '"]'); if (e) { e.focus({ preventScroll: true }); if (e === typing && sel) try { e.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+}
+
+function mrItem(box, it, which, typing) {
+    if (it.k === 's') { box.appendChild(el('h2', '', it.t)); return; }
+    if (it.k === 'h') { box.appendChild(el('h3', '', it.t)); return; }
+    if (it.k === 't') { box.appendChild(el(it.pre ? 'pre' : 'p', '', it.t)); return; }
     if (it.k === 'b') {
       const b = el('button', 'mb' + (it.pri ? ' pri' : ''), it.t); b.dataset.id = it.id; b.disabled = !!it.dis;
       if (it.aria && it.aria !== it.t) b.setAttribute('aria-label', it.aria);
       if (it.pressed != null) b.setAttribute('aria-pressed', it.pressed);
       b.onclick = () => { b.disabled = true; mrLoad(which, { id: it.id, click: true }); };
-      box.appendChild(b); continue;
+      box.appendChild(b); return;
     }
-    if (it.k !== 'c') continue;
+    if (it.k !== 'c') return;
     const send = v => mrLoad(which, { id: it.id, v });
     if (it.type === 'checkbox' || it.type === 'radio') {
       const l = el('label', 'ck'), c = el('input'); c.type = 'checkbox'; c.checked = !!it.v; c.disabled = !!it.dis; c.dataset.id = it.id;
-      c.onchange = () => send(c.checked); l.append(c, el('span', '', it.label || 'אפשרות')); box.appendChild(l); continue;
+      c.onchange = () => send(c.checked); l.append(c, el('span', '', it.label || 'אפשרות')); box.appendChild(l); return;
     }
     const l = el('label', 'f'), cap = el('span', '', it.label || 'שדה'); let c;
-    if (typing && typing.dataset.id === it.id) { l.append(cap, typing); box.appendChild(l); continue; }
+    if (typing && typing.dataset.id === it.id) { l.append(cap, typing); box.appendChild(l); return; }
     if (it.type === 'select') { c = el('select', 'field'); for (const [v, t] of it.opts || []) { const o = el('option', '', t); o.value = v; c.appendChild(o); } c.value = it.v; c.onchange = () => send(c.value); }
     else {
       c = el('input', 'field'); c.type = /^(number|time|date|datetime-local|search|range|email|url)$/.test(it.type) ? it.type : 'text'; c.value = it.v;
@@ -434,9 +456,57 @@ function mrRender(which, items) {
       if (c.type === 'search') { let t = 0; c.oninput = () => { clearTimeout(t); t = setTimeout(() => send(c.value), 700); }; }
     }
     c.disabled = !!it.dis; c.dataset.id = it.id; l.append(cap, c); box.appendChild(l);
+}
+
+function mrRefocus(box, keep, typing, sel) {
+  if (!keep) return; const e = box.querySelector('[data-id="' + keep + '"]');
+  if (e) { e.focus({ preventScroll: true }); if (e === typing && sel) try { e.setSelectionRange(sel[0], sel[1]); } catch (_) {} }
+}
+// Elior's design א: the next episode as one card with big arrows; the rest are rows that open on a tap
+function mrSeries(box, items, act, keep) {
+  const typing = keep && /^(INPUT|TEXTAREA)$/.test(act.tagName) && act.type !== 'checkbox' ? act : null;
+  const sel = typing ? [act.selectionStart, act.selectionEnd] : null;
+  const secs = []; let cur = null;
+  for (const it of items) { if (it.k === 's') { cur = { key: it.key, t: it.t, items: [] }; secs.push(cur); } else if (cur) cur.items.push(it); }
+  const get = k => secs.find(x => x.key === k);
+  box.textContent = '';
+  const card = get('card');
+  if (card) {
+    const c = el('div', 'scard'); c.appendChild(el('p', 'lbl', card.t));
+    const prev = card.items.find(i => i.k === 'b' && /קודם/.test(i.aria || i.t)), next = card.items.find(i => i.k === 'b' && /הבא/.test(i.aria || i.t));
+    const txt = card.items.find(i => i.k === 't');
+    const parts = String(txt ? txt.t : 'לא נבחרה סדרה').split(' · ');
+    const row = el('div', 'step');
+    const mk = (it, ch, lab) => { const b = el('button', '', ch); b.setAttribute('aria-label', lab); b.dataset.id = it ? it.id : ''; b.disabled = !it || !!it.dis; if (it) b.onclick = () => { b.disabled = true; mrLoad('series', { id: it.id, click: true }); }; return b; };
+    const mid = el('div', 'mid'); mid.appendChild(el('b', '', parts[0])); if (parts.length > 1) mid.appendChild(el('span', '', parts.slice(1).join(' · ')));
+    row.append(mk(prev, '›', 'פרק קודם'), mid, mk(next, '‹', 'פרק הבא'));
+    c.appendChild(row);
+    const sw = el('button', 'slink', MRUI.pick ? 'סגור את בחירת הסדרה' : 'החלף סדרה'); sw.dataset.id = 'sw'; sw.setAttribute('aria-expanded', String(MRUI.pick));
+    sw.onclick = () => { MRUI.pick = !MRUI.pick; mrSeries(box, items, sw, 'sw'); };
+    c.appendChild(sw);
+    const pick = get('pick');
+    if (MRUI.pick && pick) { const pin = el('div', 'mr'); pick.items.forEach(it => mrItem(pin, it, 'series', typing)); c.appendChild(pin); }
+    box.appendChild(c);
   }
-  if (!n) box.appendChild(el('p', '', 'אין כאן כרגע מה להציג.'));
-  if (keep) { const e = box.querySelector('[data-id="' + keep + '"]'); if (e) { e.focus({ preventScroll: true }); if (e === typing && sel) try { e.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+  const run = get('running');
+  if (run && run.items.length) { const c = el('div', 'scard'); c.appendChild(el('p', 'lbl', run.t)); run.items.forEach(it => mrItem(c, it, 'series', typing)); box.appendChild(c); }
+  const rows = [];
+  const fol = get('follow'); if (fol) rows.push({ key: 'follow', t: '⭐ ' + fol.t, items: fol.items.filter(i => !(i.k === 'h' && /במעקב/.test(i.t))) });
+  const vod = get('vod');
+  if (vod) {
+    const at = vod.items.findIndex(i => i.k === 'h' && /יומן/.test(i.t));
+    const main = at < 0 ? vod.items : vod.items.slice(0, at), log = at < 0 ? [] : vod.items.slice(at + 1);
+    rows.push({ key: 'vod', t: '⏺ ' + vod.t, items: main.filter(i => !(i.k === 'h' && /הקלטת סדרה/.test(i.t))) });
+    if (log.length) rows.push({ key: 'log', t: '📋 יומן הקלטת סדרה', items: log });
+  }
+  for (const r of rows) {
+    const d = el('details', 'mrd'); d.open = MRUI.open.has(r.key);
+    const sm = el('summary', '', r.t); sm.dataset.id = 'sum-' + r.key; d.appendChild(sm);
+    d.ontoggle = () => { if (d.open) MRUI.open.add(r.key); else MRUI.open.delete(r.key); };
+    const inn = el('div', 'in mr'); r.items.forEach(it => mrItem(inn, it, 'series', typing)); d.appendChild(inn);
+    box.appendChild(d);
+  }
+  mrRefocus(box, keep, typing, sel);
 }
 
 /* ---------- tabs ---------- */
@@ -452,7 +522,7 @@ function show(name) {
   if (name !== 'Lib') { const v = $('vid'); if (!v.paused) v.pause(); }
   window.scrollTo(0, 0);
 }
-Object.keys(PAGES).forEach(n => { $('n' + n).onclick = () => show(n); });
+Object.keys(PAGES).forEach(n => { $('n' + n).onclick = () => show(n === page && n === 'Set' ? 'Home' : n); });
 
 /* ---------- home ---------- */
 let S = null, frameUrl = '';

@@ -173,7 +173,7 @@ app.whenReady().then(() => setTimeout(async () => {
   out.phoneSetPc = await js(`document.getElementById('sMorning').checked`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-set.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.getElementById('nSer').click()`); await wait(2500);
-  out.phoneSer = await w2.webContents.executeJavaScript(`[...document.querySelectorAll('#serMr h2,#serMr h3')].map(h => h.textContent).join('|')`);
+  out.phoneSer = await w2.webContents.executeJavaScript(`[...document.querySelectorAll('#serMr h2,#serMr h3,#serMr summary,#serMr .lbl')].map(h => h.textContent).join('|')`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-ser.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);

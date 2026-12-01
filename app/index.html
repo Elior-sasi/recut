@@ -1384,11 +1384,21 @@ async function processTrim(job, ui) {
   const codec = job.codec || 'h264';
   const ve = await videoEncArgs(codec);
   // what codec is the recording itself? (H.264 / HEVC / AV1)
-  let srcCodec = 'h264';
+  let srcCodec = 'h264', srcKbps = 0;
   if (NATIVE) {
-    ffLogHook = m => { const r = /Video:\s*(h264|hevc|av1|vp9|vp8)/.exec(m); if (r) srcCodec = r[1]; };
+    ffLogHook = m => {
+      const r = /Video:\s*(h264|hevc|av1|vp9|vp8)/.exec(m); if (r) srcCodec = r[1];
+      const b = /Duration:.*bitrate:\s*(\d+)\s*kb\/s/.exec(m); if (b) srcKbps = +b[1];
+    };
     await ff.exec(['-i', inName]);
     ffLogHook = null;
+  }
+  // never bigger than the recording (Elior 1.12: a 36-min episode came out 1.33GB from a 1.22GB recording): a re-encode can't add
+  // quality, so the bitrate is capped at the source's (H.264 out of HEVC/AV1 gets 40% more - it needs it for the same look)
+  if (srcKbps > 300) {
+    const outC = ve.codec || 'h264';
+    const k = Math.round(srcKbps * (outC === 'h264' && srcCodec !== 'h264' ? 1.4 : 1));
+    ve.args = [...ve.args, '-maxrate', k + 'k', '-bufsize', (2 * k) + 'k'];
   }
   // Smart Cut copies the body as-is, so the chosen codec must match the recording - otherwise full encode
   if (ve.codec && ve.codec !== srcCodec && job.mode === 'smart') job = Object.assign({}, job, { precise: true, mode: 'precise' });
@@ -6383,8 +6393,9 @@ if (NATIVE_APP) (() => {
   let mirrorN = 0;
   const MIRROR = {
     set: () => [{ el: $('paneSet'), force: true }],
-    series: () => [{ el: $('serBox'), t: 'שם הפרק הבא (כרטיס הסדרה)' }, { el: $('serVod'), t: 'הסדרה שמוקלטת עכשיו' }, { el: $('serPanel'), t: 'בחירת סדרה לשמות הפרקים', force: true },
-      { el: $('vfList') && $('vfList').closest('.tvbox') }, { el: $('vName') && $('vName').closest('.tvbox') }]
+    // keys: the phone lays these out as cards (Elior picked design א: the next episode up top, the rest opens on a tap)
+    series: () => [{ key: 'card', el: $('serBox'), t: 'הפרק הבא שיוקלט' }, { key: 'running', el: $('serVod'), t: 'הסדרה שמוקלטת עכשיו' }, { key: 'pick', el: $('serPanel'), t: 'החלף סדרה', force: true },
+      { key: 'follow', el: $('vfList') && $('vfList').closest('.tvbox'), t: 'סדרות במעקב' }, { key: 'vod', el: $('vName') && $('vName').closest('.tvbox'), t: 'הקלטת סדרה מ-VOD' }]
   };
   const mirrorId = e => e.dataset.rm || (e.dataset.rm = 'm' + (++mirrorN));
   const mText = e => String(e.textContent || '').replace(/\s+/g, ' ').trim();
@@ -6429,7 +6440,7 @@ if (NATIVE_APP) (() => {
     };
     for (const r of (MIRROR[which] || (() => []))()) {
       if (!r.el || (r.el.hidden && !r.force)) continue;
-      if (r.t) out.push({ k: 's', t: r.t });
+      if (r.t) out.push({ k: 's', t: r.t, key: r.key || '' });
       walk(r.el);
     }
     return out;
