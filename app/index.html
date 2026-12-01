@@ -495,6 +495,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <button class="btn" id="vPauseNow" disabled>השהה עכשיו</button>
         <button class="btn primary" id="vNext" hidden>▶ המשך לקטע הבא</button>
         <button class="btn" id="vCancelNext" hidden>✕ בטל את המשך הסדרה</button>
+        <details id="vLogBox"><summary>יומן הקלטת סדרה (מה קרה ולמה נעצר)</summary><pre id="vLog" dir="auto" style="white-space:pre-wrap;max-height:220px;overflow:auto;font-size:13px"></pre></details>
       </div>
       <div class="tvrow" id="vPausedRow" hidden>
         <span class="tvnote" id="vPausedTxt" style="flex:1"></span>
@@ -4704,6 +4705,7 @@ if (NATIVE_APP) (() => {
     return true;
   }
   $('vNext').onclick = () => { const n = pendingNext; pendingNext = null; $('vNext').hidden = true; $('vCancelNext').hidden = true; if (n) startVod(n.P, n.item); };
+  $('vLogBox').ontoggle = () => { if ($('vLogBox').open) $('vLog').textContent = (LS.get('recutVodLog', []) || []).slice().reverse().join('\n') || 'ריק'; };
   $('vCancelNext').onclick = () => { pendingNext = null; $('vNext').hidden = true; $('vCancelNext').hidden = true; vStat('בוטל - הסדרה לא תמשיך.'); };
   $('vStop').onclick = () => { if (vod) { vod.stopped = true; vod.userStop = true; vod.ctl.stop(); } };
   // pause a series: finished episodes are split and saved, the rest is remembered for "המשך סדרה"
@@ -4841,7 +4843,7 @@ if (NATIVE_APP) (() => {
         if (!v.adb && darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * 600) {
           lastEnd = now; v.live.push((now - v.t0) / 1000);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים · מקליט את ' + fmtEp(v.S, v.E0 + v.live.length));
-          if (v.live.length >= v.N) { setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
+          if (v.live.length >= v.N) { setTimeout(() => { v.stopWhy = 'black end, last'; v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
           else if (v.pauseAtEnd) { v.pause = true; v.userStop = true; clearInterval(iv); vStat('⏸ הפרק הסתיים - משהה את הסדרה'); setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 3000); }
         }
         darkFrom = 0;
@@ -4859,7 +4861,7 @@ if (NATIVE_APP) (() => {
         R.ocr(grab(video, 1280)).then(t => {
           const ep = parseEp(t); if (ep && ep.E && v.seen[v.live.length + 1] == null) v.seen[v.live.length + 1] = ep;
           if (hasAny(t, BLOCK)) {
-            v.stopped = true; v.ctl.stop();
+            v.stopWhy = 'ocr block'; v.stopped = true; v.ctl.stop();
             notify('Recut - הקלטת הסדרה נעצרה', 'על המסך מופיעה בקשה שצריך לטפל בה ידנית (התחברות / קוד / שגיאה).');
           } else if (hasAny(t, CONT) && v.useRemote && !v.okAt && !v.pauseAtEnd) {
             v.okAt = Date.now(); R.tv.key('ok', v.host); vStat('⏭ זוהה "' + (CONT.find(w => hasAny(t, [w])) || 'המשך') + '" - לחצתי OK');
@@ -4874,13 +4876,17 @@ if (NATIVE_APP) (() => {
           if (!back || !v.ctl.recording() || v.stopped) return;
           lastEnd = v.staticFrom || now; v.live.push((lastEnd - v.t0) / 1000);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים (STING+ חזר לדף התוכנית)');
-          if (v.live.length >= v.N || v.pauseAtEnd) { if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; } clearInterval(iv); v.stopped = true; v.ctl.stop(); }
+          if (v.live.length >= v.N || v.pauseAtEnd) { if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; } clearInterval(iv); v.stopWhy = 'page back, ' + v.live.length + '/' + v.N; v.stopped = true; v.ctl.stop(); }
           else { // more episodes: STING+ doesn't play on by itself - open the next one the same way (search → episode → לצפייה)
             const E = v.E0 + v.live.length; v.navBusy = true; v.staticFrom = 0;
             vStat('📺 פותח את ' + fmtEp(v.S, E) + '…');
-            uiFindByName(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => vStat('📺 ' + fmtEp(v.S, E) + ': ' + m)).then(async r => {
-              if (v.stopped || !v.ctl.recording()) return;
-              if (!r.ok) { v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ': ' + r.err + '. מה שהוקלט נשמר.'); return; }
+            const vlog = m => { try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + m); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} };
+            const find = () => uiFindByName(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => { vStat('📺 ' + fmtEp(v.S, E) + ': ' + m); vlog(fmtEp(v.S, E) + ': ' + m); });
+            find().then(async r => {
+              if (!r.ok && !v.stopped && v.ctl.recording()) { vlog('נכשל: ' + r.err + ' - מנסה שוב'); await U.sleep(2000); r = await find(); } // one more try (a slow screen / a key that didn't land)
+              vlog(r.ok ? 'נמצא ' + (r.tileTitle || '') : 'נכשל שוב: ' + r.err);
+              if (v.stopped || !v.ctl.recording()) { vlog('ההקלטה כבר נעצרה (' + (v.stopWhy || '?') + ')'); return; }
+              if (!r.ok) { v.stopWhy = 'nav'; v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ': ' + r.err + '. מה שהוקלט נשמר.'); return; }
               await R.tv.key('ok', v.host); await U.sleep(2500); await uiPressWatch(v.host);
               v.seen[v.live.length] = { S: v.S, E };
               lastEnd = Date.now(); v.staticFrom = 0; v.waitPlay = true;
@@ -4896,7 +4902,7 @@ if (NATIVE_APP) (() => {
         v.okAt = now; R.tv.key('ok', v.host); vStat('⏭ מסך קפוא - לחצתי OK בסטרימר כדי להמשיך לפרק הבא');
       }
       if (v.staticFrom && now - v.staticFrom > 75000) {
-        clearInterval(iv); v.stopped = true; v.ctl.stop();
+        clearInterval(iv); v.stopWhy = 'frozen 75s'; v.stopped = true; v.ctl.stop();
         notify('Recut - הקלטת הסדרה נעצרה', 'המסך קפוא יותר מדקה - כנראה נגמרה העונה או קפץ חלון. מחלק את מה שהוקלט לפרקים.');
       }
       if (!v.live.length || v.live.length < v.N) {
@@ -5058,6 +5064,7 @@ if (NATIVE_APP) (() => {
   // after recording: find the exact break near each expected episode end and queue one file per episode
   async function vodSplit(card) {
     const v = vod; vod = null;
+    try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' עצירה: ' + ((v && v.stopWhy) || 'ידני / מגבלת זמן') + (v ? ' · פרקים ' + v.live.length + '/' + v.N : '')); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
     $('vStart').disabled = false; $('vStop').disabled = true; $('vPauseNow').disabled = true; $('vPauseEnd').disabled = true;
     // paused: keep only the episodes that finished; the one cut in the middle is dropped and recorded again later
     const pausing = !!(v && v.pause);
