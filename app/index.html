@@ -2629,6 +2629,21 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       return new Int16Array(await b.arrayBuffer());
     } catch (_) { return null; }
   };
+  // small gray frames of the whole recording, 2 a second (for the channel logo in a corner)
+  card.grayFrames = async () => {
+    let tmpIn = null;
+    try {
+      const ff = await getFFmpeg(status);
+      let input = NATIVE ? window.recut.pathOf(blob) : '';
+      if (!input) { tmpIn = 'lg.' + inExt; await ffPut(ff, tmpIn, blob); input = tmpIn; }
+      const code = await ff.exec([...(NATIVE ? ['-hwaccel', 'auto'] : []), '-i', input, '-an', '-vf', 'fps=2,scale=160:90,format=gray', '-f', 'rawvideo', 'lg.raw']);
+      if (tmpIn) { try { await ff.deleteFile(tmpIn); } catch (_) {} }
+      if (code !== 0) return null;
+      const b = ff.readBlob ? await ff.readBlob('lg.raw', 'application/octet-stream') : new Blob([(await ff.readFile('lg.raw')).buffer]);
+      try { await ff.deleteFile('lg.raw'); } catch (_) {}
+      return { data: new Uint8Array(await b.arrayBuffer()), w: 160, h: 90, fps: 2 };
+    } catch (_) { return null; }
+  };
   // show the episode parts on the timeline (blue ticks)
   card.markParts = eps => {
     tl.querySelectorAll('.admk').forEach(m => m.remove());
@@ -4819,6 +4834,40 @@ if (NATIVE_APP) (() => {
     }, 1000);
   }
 
+  // the channel's logo (a corner mark that stays through most of the episode): the episode is where the logo is.
+  // Elior: "הפרק מתחיל כשהלוגו של הערוץ מתחיל, וזה לא רק בבורוטו". Returns [start, end] or null (no logo found).
+  function logoSpan(G, a, b) {
+    const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
+    const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
+    const L = b - a; if (L < 120) return null;
+    const mids = []; for (let t = a + L * 0.2; t < b - L * 0.2; t += Math.max(4, L / 60)) mids.push(fr(t));
+    if (mids.length < 12) return null;
+    const cw = 40, ch = 24, corners = [[0, 0], [w - cw, 0], [0, h - ch], [w - cw, h - ch]];
+    let best = null;
+    for (const [x0, y0] of corners) {
+      const med = new Uint8Array(cw * ch), mask = [];
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        const off = (y0 + y) * w + x0 + x, vals = mids.map(f => data[f * fs + off]).sort((p, q) => p - q);
+        med[y * cw + x] = vals[vals.length >> 1];
+      }
+      for (let y = 1; y < ch - 1; y++) for (let x = 1; x < cw - 1; x++) {
+        const i = y * cw + x, m = med[i]; if (m < 40) continue; // a logo is bright; black bars are stable too
+        const off = (y0 + y) * w + x0 + x;
+        const stable = mids.filter(f => Math.abs(data[f * fs + off] - m) < 22).length / mids.length;
+        const edge = Math.max(Math.abs(m - med[i - 1]), Math.abs(m - med[i + 1]), Math.abs(m - med[i - cw]), Math.abs(m - med[i + cw]));
+        if (stable >= 0.8 && edge > 18) mask.push([off, m]);
+      }
+      if (mask.length >= 12 && (!best || mask.length > best.mask.length)) best = { mask };
+    }
+    if (!best) return null;
+    const on = f => best.mask.filter(([off, m]) => Math.abs(data[f * fs + off] - m) < 26).length / best.mask.length >= 0.6;
+    const run = 3; // 1.5s in a row
+    let st = null, en = null;
+    for (let f = fr(a); f < fr(Math.min(b, a + 240)); f++) { let ok = true; for (let k = 0; k < run; k++) if (!on(f + k)) { ok = false; break; } if (ok) { st = f / fps; break; } }
+    for (let f = fr(b); f > fr(Math.max(a, b - 300)); f--) { let ok = true; for (let k = 0; k < run; k++) if (!on(f - k)) { ok = false; break; } if (ok) { en = (f + 1) / fps; break; } }
+    return st != null && en != null && en - st > L * 0.5 ? [st, en] : null;
+  }
+  window.__recutLogoSpan = logoSpan; // tests
   // after recording: find the exact break near each expected episode end and queue one file per episode
   async function vodSplit(card) {
     const v = vod; vod = null;
@@ -4898,6 +4947,12 @@ if (NATIVE_APP) (() => {
       const ep = eps[+i]; if (!ep) continue;
       let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (e > at - 10 && e < at + 3 && (st == null || e > st)) st = e; }
       ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : Math.max(0, at - 1)));
+    }
+    // the channel logo marks the episode exactly (VOD copies of broadcasts carry it): start when it appears, end when it goes
+    { const G = await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
+      let hits = 0;
+      if (G) for (const ep of eps) { const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5)); if (sp) { ep[0] = Math.max(0, sp[0] - 0.3); ep[1] = Math.min(dur, sp[1] + 0.3); hits++; } }
+      if (hits) vStat('🏷 גבולות לפי הלוגו של הערוץ (' + hits + '/' + eps.length + ')');
     }
     // episode numbers read from the screen win over plain counting
     const nums = []; let lastE = v.E0 - 1, lastS = v.S;
