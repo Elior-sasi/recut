@@ -70,10 +70,17 @@ app.whenReady().then(() => setTimeout(async () => {
   await wait(6000); // ad scan
   out.clipCards = await js(`document.querySelectorAll('.card .adscan').length`);
   out.status = await js(`[...document.querySelectorAll('.card')].map(c=>c.querySelector('.st, .status, .msg')).filter(Boolean).map(x=>x.textContent).join(' | ')`).catch(() => '');
+  // the same thing isn't recorded twice: the airing that was just recorded, and another airing of the same episode
+  out.dup = await js(`(() => {
+    const t1 = JSON.parse(localStorage.getItem('recutSched')).items.find(i => i.id === 't1');
+    const a = window.__recutDupOf({ title: t1.title, chId: 'manual', start: t1.start });
+    const b = window.__recutDupOf({ title: t1.title, chId: 'other', start: t1.start + 864e5 });
+    return (/כבר הוקלט/.test(a) ? 'same' : 'no:' + a) + '|' + (b ? 'dup:' + b : 'free');
+  })()`).catch(e => 'ERR ' + e.message);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'after.png'), (await win.webContents.capturePage()).toPNG());
   console.log('SCHED', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && out.grid > 5 && !!out.detail && !errs.length;
+  const ok = out.guideRows > 5 && out.channels === 2 && out.seriesItems >= 1 && out.scheduled === 'done' && out.clipCards >= 1 && out.catchItems === 3 && out.catchTags === 3 && /2/.test(out.catchBar) && out.grid > 5 && !!out.detail && out.dup === 'same|free' && !errs.length;
   console.log(ok ? 'SCHEDTEST OK' : 'SCHEDTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

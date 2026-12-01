@@ -3586,7 +3586,7 @@ if (NATIVE_APP) (() => {
     await ctl.start({
       name: it.title, stopAfter,
       onDone: async (card, recSec) => {
-        it.status = recSec > 30 ? 'done' : 'failed';
+        it.status = recSec > 30 ? 'done' : 'failed'; it.recSec = Math.round(recSec);
         if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
         else if (it.badTune) { // recorded, but maybe not the channel: the whole airing again from catch-up; this one is a backup
           it.backupRaw = window.__recutLastRaw || ''; BACKUP_CARDS.set(it.id, card);
@@ -3755,6 +3755,11 @@ if (NATIVE_APP) (() => {
       // a series' rerun is only a backup: once the same episode was recorded, it isn't recorded again
       const first = rerunOf(it);
       if (first && first.status === 'done' && it.start - cfg.padB * 60e3 - now < 5 * 60e3) { it.status = 'done'; it.note = 'שידור חוזר - הפרק כבר הוקלט ב-' + dayLabel(first.start) + ' ' + hhmm(first.start); changed = true; continue; }
+      // the same episode was already recorded another way (another airing, catch-up): not again (a retry of a missed one still runs)
+      if (!it.backupOf && it.start - cfg.padB * 60e3 - now < 5 * 60e3) {
+        const d = dupOf(it);
+        if (d && d.status === 'done') { it.status = 'done'; it.note = 'לא הוקלט שוב - ' + dupMsg(d); changed = true; continue; }
+      }
       if (it.type === 'catchup') {
         if (now < it.start || catchRun || vod) continue;
         if (!(ready.tv && (ready.ai || window.__recutAdbOn))) { const w = 'ממתין לסטרימר מחובר (ו-ADB או ניווט AI)'; if (it.note !== w) { it.note = w; changed = true; } continue; }
@@ -3846,11 +3851,14 @@ if (NATIVE_APP) (() => {
   }
   const isCatch = (chId, p) => store.items.find(i => i.type === 'catchup' && i.chId === chId && Math.abs(i.air - p.start) < 60e3 && ['pending', 'starting', 'recording'].includes(i.status));
   // queue past airings; they run one after another
+  let lastDup = '';
   function queueCatch(list) {
+    lastDup = '';
     let t = Math.max(Date.now(), ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
     let n = 0;
     for (const { c, p } of [...list].sort((a, b) => a.p.start - b.p.start)) {
       if (isCatch(c.id, p)) continue;
+      { const d = dupOf({ title: p.title, chId: c.id, type: 'catchup', air: p.start }); if (d) { lastDup = p.title + ': ' + dupMsg(d); continue; } }
       store.items.push(catchItem(Object.assign({}, c, { num: chNums[c.id] != null ? chNums[c.id] : (c.num || null) }), p, t)); t += 1000; n++;
     }
     if (n) save();
@@ -3993,7 +4001,7 @@ if (NATIVE_APP) (() => {
       name: it.movie ? it.title + (it.year ? ' (' + it.year + ')' : '') : it.title + ' (' + catchDate(it.air) + ')', stopAfter: Math.round(maxS),
       onDone: async (card, recSec) => {
         catchRun = null;
-        it.status = recSec > 30 ? 'done' : 'failed';
+        it.status = recSec > 30 ? 'done' : 'failed'; it.recSec = Math.round(recSec);
         if (it.status === 'failed') it.note = 'ההקלטה נעצרה מוקדם מדי';
         const orig = it.backupOf && store.items.find(i => i.id === it.backupOf);
         if (orig && orig.backupRaw && it.status === 'done' && recSec >= minS * 0.95) {
@@ -5725,10 +5733,26 @@ if (NATIVE_APP) (() => {
     box.appendChild(act);
   }
   const renderGuideMarks = () => { if ($('paneGuide').hidden) return; if (gView === 'grid') renderGrid(); else if (dayList.length) renderGuide(); };
+  // Elior: the same thing is never recorded twice - the same airing, or the same episode (another airing / catch-up / VOD)
+  const normT = t => String(t || '').replace(/[\u0591-\u05C7"'׳״]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const epKeyOf = t => { const m = /^(.*?)\s*-\s*(?:עונה\s*(\d+)\s*)?פרק\s*(\d+)\b/.exec(String(t || '')); return m ? normT(m[1]) + '|' + (m[2] || '1') + '|' + m[3] : ''; };
+  const runAt = x => x.type === 'catchup' ? x.air : x.start;
+  function dupOf(it, ignore) {
+    const k = epKeyOf(it.title);
+    // a recording that stopped well short (stopped by hand, wrong channel) doesn't count as having the episode
+    const partial = x => x.status === 'done' && x.recSec && x.recSec < 0.8 * ((x.type === 'catchup' ? x.airEnd - x.air : x.end - x.start) / 1000);
+    return store.items.find(x => x !== it && x.id !== ignore && x.type !== 'vod' && !['failed', 'missed', 'cancelled'].includes(x.status) && !partial(x) && !x.badTune &&
+      ((k && epKeyOf(x.title) === k) || (it.chId && x.chId === it.chId && Math.abs(runAt(x) - runAt(it)) < 60e3 && normT(x.title) === normT(it.title)))) || null;
+  }
+  const dupMsg = d => d.status === 'done' ? 'כבר הוקלט (' + dayLabel(d.start) + ' ' + hhmm(d.start) + ')' : 'כבר מתוזמן (' + dayLabel(d.start) + ' ' + hhmm(d.start) + ')';
+  window.__recutDupOf = (it) => { const d = dupOf(it); return d ? dupMsg(d) : ''; };
   function addItem(c, p) {
+    const d = dupOf({ title: p.title, chId: c.id, start: p.start });
+    if (d) { $('tvMsg').textContent = 'ℹ️ ' + p.title + ': ' + dupMsg(d) + ' - לא מתזמן פעמיים.'; return d; }
     store.items.push({ id: uid(), title: p.title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end, status: 'pending' });
     save();
     if (!chNums[c.id] && !c.num && cfg.tune) $('tvMsg').textContent = 'ℹ️ כדי ש-Recut יעביר את הסטרימר לערוץ הזה, מלא "מספר הערוץ בסטרימר" למעלה.';
+    return null;
   }
   function toggleRule(c, title) {
     const ix = store.rules.findIndex(r => r.chId === c.id && r.title === title);
@@ -5740,7 +5764,7 @@ if (NATIVE_APP) (() => {
     }
     store.rules.push({ id: uid(), chId: c.id, ch: c.name, title });
     save();
-    for (const p of dayList) if (p.title === title && p.start > Date.now() && !isSched(c.id, p)) {
+    for (const p of dayList) if (p.title === title && p.start > Date.now() && !isSched(c.id, p) && !dupOf({ title, chId: c.id, start: p.start })) {
       store.items.push({ id: uid(), title, ch: c.name, chId: c.id, num: chNums[c.id] != null ? chNums[c.id] : (c.num || null), start: p.start, end: p.end, status: 'pending', ruleId: store.rules[store.rules.length - 1].id });
     }
     save();
@@ -6176,14 +6200,14 @@ if (NATIVE_APP) (() => {
         } else if (c === 'record') {
           const ch = a.ch || {}, p = a.p || {};
           if (store.items.some(i => i.chId === ch.id && Math.abs(i.start - p.start) < 60e3 && i.type !== 'catchup' && ['pending', 'starting', 'recording'].includes(i.status))) res.msg = 'כבר מתוזמן';
-          else { addItem({ id: String(ch.id), name: String(ch.name || ''), num: ch.num }, { title: String(p.title || ''), start: +p.start, end: +p.end }); res.msg = '✓ תוזמן: ' + p.title + ' ' + hhmm(+p.start); }
+          else { const d = addItem({ id: String(ch.id), name: String(ch.name || ''), num: ch.num }, { title: String(p.title || ''), start: +p.start, end: +p.end }); res.msg = d ? p.title + ': ' + dupMsg(d) : '✓ תוזמן: ' + p.title + ' ' + hhmm(+p.start); }
         } else if (c === 'series') {
           const ch = a.ch || {}; const had = store.rules.some(r => r.chId === ch.id && r.title === a.title);
           toggleRule({ id: String(ch.id), name: String(ch.name || '') }, String(a.title || '')); res.msg = had ? 'הסדרה הוסרה' : '🔁 כל הפרקים של ' + a.title + ' יוקלטו';
         } else if (c === 'catch') {
           const ch = a.ch || {}, p = a.p || {};
           const n = queueCatch([{ c: { id: String(ch.id), name: String(ch.name || ''), num: ch.num }, p: { title: String(p.title || ''), start: +p.start, end: +p.end } }]);
-          res.msg = n ? '↺ בתור לקאצ\'אפ' + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ול-AI)') : 'כבר בתור';
+          res.msg = n ? '↺ בתור לקאצ\'אפ' + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ול-AI)') : (lastDup || 'כבר בתור');
         } else if (EXTRA_CMD[c]) res = await EXTRA_CMD[c](a || {});
         else res = { ok: false, err: 'פקודה לא מוכרת' };
       } catch (e) { res = { ok: false, err: e.message || String(e) }; }
@@ -6421,6 +6445,7 @@ if (NATIVE_APP) (() => {
         news.forEach(h => { store.watchSeen[w.id + '|' + h.chId + '|' + h.start] = h.end; });
         if (w.act === 'record') for (const h of news) {
           if (store.items.some(i => i.chId === h.chId && Math.abs(i.start - h.start) < 60e3 && i.type !== 'catchup')) continue;
+          if (dupOf({ title: h.title, chId: h.chId, start: h.start })) continue;
           store.items.push({ id: uid(), title: h.title, ch: h.ch, chId: h.chId, num: h.num, start: h.start, end: h.end, status: 'pending', watchId: w.id }); added++;
         }
         if (news.length && w.seenOnce) { fresh += news.length; notify('Recut - "' + w.q + '" משודר', news.slice(0, 3).map(h => h.title + ' · ' + h.ch + ' · ' + dayLabel(h.start) + ' ' + hhmm(h.start)).join('\n') + (news.length > 3 ? '\nועוד ' + (news.length - 3) : '') + (w.act === 'record' ? '\n⏺ תוזמן להקלטה' : '')); }
