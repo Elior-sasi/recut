@@ -1568,14 +1568,15 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       <input class="autoval autos" type="number" min="0" max="59" step="1" value="0"><span class="mini">שניות</span>
     </div>
     <div class="row" title="ההקלטה תתחיל ותיעצר אוטומטית בשעות שנבחרו (חלון הסטודיו חייב להישאר פתוח)">
-      <span class="alabel">🕒 הקלטה מתוזמנת:</span>
-      <label class="mini">מתחיל ב־<input type="time" class="schedt autoval" style="width:auto"></label>
-      <label class="mini">מסתיים ב־<input type="time" class="schede autoval" style="width:auto"></label>
+      <span class="alabel">🕒 להקליט בשעה מסוימת:</span>
+      <label class="mini">שעת התחלה <input type="time" class="schedt autoval" style="width:auto" aria-label="שעת התחלה של ההקלטה"></label>
+      <label class="mini">שעת סיום (לא חובה) <input type="time" class="schede autoval" style="width:auto" aria-label="שעת סיום של ההקלטה, לא חובה"></label>
       <button class="btn small schedgo">הפעל תזמון</button>
+      <span class="mini" style="color:var(--dim)">היום, או מחר אם השעה כבר עברה. להקלטת תוכנית מהלוח - "לוח שידורים והקלטות".</span>
     </div>
     <div class="row schedstrow" style="display:none"><span class="mini schedst" style="color:var(--acc);font-size:12.5px"></span></div>
     ${hasAudio
-      ? `<div class="row"><button class="btn small mon" title="השמע/השתק את השמע של המקור ברמקולים">🔇 האזנה</button><div class="vu"><div class="vufill"></div><div class="vupeak"></div></div></div>`
+      ? `<div class="row"><button class="btn small mon" aria-pressed="false">🔇 הסאונד כבוי במחשב - לחץ לשמוע</button><div class="vu"><div class="vufill"></div><div class="vupeak"></div></div></div>`
       : `<div class="row" style="color:var(--dim);font-size:11.5px">⚠️ אין ערוץ שמע ממקור זה — סגור ופתח מחדש את המקור ובחר "ערוץ אודיו" בחלון הבחירה</div>`}`;
   grid.appendChild(card);
 
@@ -1650,9 +1651,16 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
 
   if (hasAudio) {
     const mon = card.querySelector('.mon');
+    // what you hear on this computer (the recording always has the sound) - state + action, Elior: "שיהיה ברור יותר"
+    const setMon = () => {
+      mon.textContent = video.muted ? '🔇 הסאונד כבוי במחשב - לחץ לשמוע' : '🔊 שומע במחשב - לחץ להשתיק';
+      mon.setAttribute('aria-pressed', video.muted ? 'false' : 'true');
+      mon.title = 'רק מה שנשמע ברמקולים של המחשב. ההקלטה תמיד כוללת את הסאונד.';
+    };
+    setMon();
     mon.onclick = () => {
       video.muted = !video.muted;
-      mon.textContent = video.muted ? '🔇 האזנה' : '🔊 מושמע';
+      setMon();
     };
     startVU(stream, card.querySelector('.vufill'), card.querySelector('.vupeak'));
   }
@@ -3614,6 +3622,9 @@ if (NATIVE_APP) (() => {
     let changed = false;
     for (const it of store.items) {
       if (it.status !== 'pending') continue;
+      // a series' rerun is only a backup: once the same episode was recorded, it isn't recorded again
+      const first = rerunOf(it);
+      if (first && first.status === 'done' && it.start - cfg.padB * 60e3 - now < 5 * 60e3) { it.status = 'done'; it.note = 'שידור חוזר - הפרק כבר הוקלט ב-' + dayLabel(first.start) + ' ' + hhmm(first.start); changed = true; continue; }
       if (it.type === 'catchup') {
         if (now < it.start || catchRun || vod) continue;
         if (!(ready.tv && (ready.ai || window.__recutAdbOn))) { const w = 'ממתין לסטרימר מחובר (ו-ADB או ניווט AI)'; if (it.note !== w) { it.note = w; changed = true; } continue; }
@@ -5561,6 +5572,11 @@ if (NATIVE_APP) (() => {
 
   /* scheduled list */
   const ST = { pending: ['ok', 'ממתין'], starting: ['rec', 'מתחיל…'], recording: ['rec', '● מקליט'], done: ['dim', 'הוקלט'], missed: ['bad', 'פוספס'], failed: ['bad', 'נכשל'] };
+  // the same episode again on a series rule (same title, an earlier airing): a rerun
+  function rerunOf(it) {
+    if (!it.ruleId) return null;
+    return store.items.filter(x => x !== it && x.ruleId === it.ruleId && x.title === it.title && x.start < it.start && x.status !== 'missed' && x.status !== 'failed').sort((a, b) => a.start - b.start)[0] || null;
+  }
   function renderSched() {
     const box = $('schedList'); box.innerHTML = '';
     const items = [...store.items].sort((a, b) => a.start - b.start);
@@ -5572,10 +5588,16 @@ if (NATIVE_APP) (() => {
       const mid = el('div');
       const n = el('div', 'pn'); n.textContent = it.title;
       const tg = el('span', 'tag ' + (ST[it.status] || ST.pending)[0]); tg.textContent = (ST[it.status] || ST.pending)[1]; n.appendChild(tg);
-      if (it.ruleId) { const t2 = el('span', 'tag dim'); t2.textContent = '🔁 סדרה'; n.appendChild(t2); }
+      if (it.ruleId) {
+        const first = it.status === 'pending' && rerunOf(it);
+        const t2 = el('span', 'tag dim'); t2.textContent = first ? '🔁 שידור חוזר - גיבוי בלבד' : '🔁 סדרה'; n.appendChild(t2);
+        if (first) t2.title = 'אותו פרק כמו ב-' + dayLabel(first.start) + ' ' + hhmm(first.start) + '. יוקלט רק אם ההקלטה הראשונה לא תצליח.';
+      }
       if (it.type === 'catchup') { const t2 = el('span', 'tag dim'); t2.textContent = it.byName ? 'צפייה חוזרת לפי שם' + (it.which ? ' · ' + it.which : '') : it.auto ? 'קאצ\'אפ (ניסיון חוזר)' : 'קאצ\'אפ'; n.appendChild(t2); }
       mid.appendChild(n);
-      const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', it.note || ''].filter(Boolean).join(' · '); mid.appendChild(ds);
+      const rr = it.status === 'pending' && rerunOf(it);
+      const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', rr ? 'יוקלט רק אם ההקלטה של ' + dayLabel(rr.start) + ' ' + hhmm(rr.start) + ' לא תצליח' : '', it.note || ''].filter(Boolean).join(' · '); mid.appendChild(ds);
+      if (rr) row.style.opacity = '.75';
       const act = el('div', 'pa');
       if (it.status === 'pending' || it.status === 'missed' || it.status === 'failed' || it.status === 'done') {
         const b = el('button', 'btn'); b.textContent = it.status === 'pending' ? 'בטל' : 'הסר מהרשימה';
