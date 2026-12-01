@@ -103,6 +103,16 @@ function setupIpc() {
   });
   // the save folder's permission doesn't survive a restart and asking for it needs a click: a call from here counts as one,
   // so the page can get it back by itself (phone library, scheduled recordings, uploads after a restart)
+  // a re-recorded episode takes the broken one's place (same name, no "(2)") - only video files, both must exist
+  ipcMain.handle('fs:replace', (_e, newPath, oldPath) => {
+    try {
+      const vid = /\.(mp4|m4v|mov|mkv|webm)$/i;
+      if (!vid.test(newPath) || !vid.test(oldPath) || !fs.existsSync(newPath)) return { ok: false, err: 'missing' };
+      if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      fs.renameSync(newPath, oldPath);
+      return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('fs:regrant', e => e.sender.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(err => 'err ' + (err && err.message)));
   ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
   ipcMain.handle('ff:put', (_e, name, chunk, append) => {

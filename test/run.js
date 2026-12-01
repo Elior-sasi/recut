@@ -124,10 +124,13 @@ app.whenReady().then(() => setTimeout(async () => {
     await window.__recutCheckEp(${JSON.stringify(SIL)}, 'בדיקה - עונה 2 פרק 5.mp4');
     window.__recutSchedVod = keep;
     const log = JSON.parse(localStorage.getItem('recutChecks') || '[]');
-    return [Math.round(a.dur), a.sil < 1, Math.round(b.sil), asked && asked.name + '/' + asked.S + '/' + asked.eps.join() + '/' + asked.allowDup, log.length, log[0] && log[0].why].join('|');
+    const bk = JSON.parse(localStorage.getItem('recutBroken') || '{}'); localStorage.removeItem('recutBroken');
+    const tmp = ${JSON.stringify(path.join(require('os').tmpdir(), 'recut-rep-'))} + Date.now();
+    const rep = await window.recut.replaceFile(tmp + '-new.mp4', tmp + '-old.mp4');
+    return [Math.round(a.dur), a.sil < 1, Math.round(b.sil), asked && asked.name + '/' + asked.S + '/' + asked.eps.join() + '/' + asked.allowDup, log.length, log[0] && log[0].why, Object.keys(bk).join(), rep.ok].join('|');
   })()`).catch(e => 'ERR ' + e.message);
   console.log('CHECK', chk);
-  if (!/^12\|true\|1[12]\|בדיקה\/2\/5\/true\|2\|בלי קול/.test(chk)) bad.push('episode check ' + chk);
+  if (!/^12\|true\|1[12]\|בדיקה\/2\/5\/true\|2\|בלי קול.*\|בדיקה\|2\|5\|false$/.test(chk)) bad.push('episode check ' + chk);
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
   if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');

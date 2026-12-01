@@ -6498,8 +6498,9 @@ if (NATIVE_APP) (() => {
       if (exp && r.dur < exp * 0.85) why.push('קצר מדי (' + Math.round(r.dur / 60) + ' מתוך ' + Math.round(exp / 60) + ' דק\')');
       const log = LS.get('recutChecks', []);
       log.push({ name, t: Date.now(), ok: !why.length, why: why.join(', '), dur: Math.round(r.dur) }); LS.set('recutChecks', log.slice(-80));
-      if (!why.length) return;
+      if (!why.length) return true;
       const key = epKey(ep.show, ep.S, ep.E), redo = LS.get('recutRedo', {});
+      const broken = LS.get('recutBroken', {}); if (!broken[key]) { broken[key] = { name, path: p, t: Date.now() }; LS.set('recutBroken', broken); }
       if (window.__recutHaveDel) window.__recutHaveDel(ep); // not "already saved" any more
       if ((redo[key] || 0) >= 1 || cfg.epRedo === false || !window.__recutSchedVod) { notify('Recut - פרק פגום', name + ': ' + why.join(', ') + '. לא מקליט שוב אוטומטית (כבר ניסיתי פעם אחת).'); return; }
       redo[key] = (redo[key] || 0) + 1; LS.set('recutRedo', redo);
@@ -6527,7 +6528,18 @@ if (NATIVE_APP) (() => {
       const poster = ep ? await showPoster(ep.show) : mv ? await showPoster(mv[1]) : '';
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
-    if (ep && cfg.epCheck !== false && R.check) checkEp(p, name, ep); // in the background, the upload doesn't wait
+    const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
+    if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
+      if (await checkEp(p, name, ep) === true) {
+        const r = await R.replaceFile(p, bk.path);
+        if (r && r.ok) {
+          const all = LS.get('recutBroken', {}); delete all[epKey(ep.show, ep.S, ep.E)]; LS.set('recutBroken', all);
+          notify('Recut - הפרק הוחלף', bk.name + ': ההקלטה החדשה תקינה והחליפה את הקובץ הפגום');
+          p = bk.path; name = bk.name;
+          try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
+        }
+      }
+    } else if (ep && cfg.epCheck !== false && R.check) checkEp(p, name, ep); // in the background, the upload doesn't wait
     if (!R.drive || !cfg.drive) return;
     fileNames.set(p, name); if (dir) fileDirs.set(p, dir);
     const st = await R.drive.status();
