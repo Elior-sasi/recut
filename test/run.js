@@ -78,6 +78,41 @@ app.whenReady().then(() => setTimeout(async () => {
       if (derr.trim()) bad.push('decode ' + k);
     } catch (e) { bad.push('probe ' + k + ' ' + e.message); }
   }
+  // an open clip of a recording keeps its cut points and opens again after a restart
+  const clips = await win.webContents.executeJavaScript(`(async () => {
+    const blob = new Blob([await (await fetch('file://' + ${JSON.stringify(INH)})).arrayBuffer()], { type: 'video/mp4' });
+    localStorage.removeItem('recutClips');
+    const card = await window.__recutTest.addClip(blob, 'video/mp4', 30, 'בדיקה', true, 7, 'שם לבדיקה', { raw: 'rec_a.mp4' });
+    card.querySelector('.fname').value = 'שם ששונה';
+    await new Promise(r => setTimeout(r, 2500));
+    const st = JSON.parse(localStorage.getItem('recutClips') || '[]');
+    const old = window.__recutTest.setOutDir({ getFileHandle: async n => ({ getFile: async () => new File([blob], n, { type: 'video/mp4' }) }) });
+    card.remove();
+    const n = await window.__recutRestoreClips();
+    window.__recutTest.setOutDir(old);
+    const back = [...document.querySelectorAll('.card[data-clip]')].find(c => c.clipId === (st[0] || {}).id);
+    const r = st.length + ':' + (st[0] && st[0].raw) + ':' + (st[0] && st[0].name) + ':' + n + ':' + (back ? back.querySelector('.fname').value : '-');
+    if (back) back.dropQuiet();
+    return r + ':' + JSON.parse(localStorage.getItem('recutClips') || '[]').length;
+  })()`).catch(e => 'ERR ' + e.message);
+  console.log('CLIPS', clips);
+  // the save list too: an episode waiting to be saved comes back after a restart
+  const qr = await win.webContents.executeJavaScript(`(async () => {
+    const T = window.__recutTest, blob = new File([new Uint8Array(10)], 'x');
+    T.queueReset(); localStorage.removeItem('recutQueue');
+    T.queueRaw(blob, 'rec_q.mp4', 'פרק 9.mp4', { s: 12.5, e: 99, fmt: 'mp4', mode: 'smart' });
+    const saved = JSON.parse(localStorage.getItem('recutQueue') || '[]').length;
+    T.queueReset();
+    const old = T.setOutDir({ getFileHandle: async n => ({ getFile: async () => new File([new Uint8Array(10)], n) }) });
+    const n = await window.__recutRestoreQueue();
+    T.setOutDir(old);
+    const r = saved + ':' + n + ':' + T.queueNames().join(',');
+    T.queueReset(); localStorage.removeItem('recutQueue');
+    return r;
+  })()`).catch(e => 'ERR ' + e.message);
+  console.log('QUEUE', qr);
+  if (qr !== '1:1:פרק 9.mp4|12.5|rec_q.mp4') bad.push('queue restore ' + qr);
+  if (clips !== '1:rec_a.mp4:שם ששונה:1:שם ששונה:0') bad.push('clip restore ' + clips);
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
   if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');

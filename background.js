@@ -35,8 +35,22 @@ function setup(getWin, iconDir) {
   tray.on('click', show);
 
   app.on('before-quit', () => { quitting = true; });
+  let pageBusy = false;
   const hookWindow = win => {
     win.on('close', ev => {
+      // uploads to Drive still going: don't cut them off - hide, finish them, then quit (Elior closed Recut mid-upload, 1.12)
+      const upLeft = () => { try { return drive.status().items.some(i => i.status === 'queued' || i.status === 'uploading'); } catch (_) { return false; } };
+      const busyUp = pageBusy || upLeft();
+      if (!quitting && !settings.tray && busyUp) {
+        ev.preventDefault(); win.hide();
+        try { new Notification({ title: pageBusy ? 'Recut מסיים לשמור את הפרקים' : 'Recut מסיים להעלות ל-Drive', body: 'החלון נסגר, העבודה ממשיכה ברקע. Recut ייסגר לבד כשהיא תסתיים.' }).show(); } catch (_) {}
+        const iv = setInterval(() => {
+          const left = pageBusy || upLeft();
+          if (!left && !win.isVisible()) { clearInterval(iv); quitting = true; app.quit(); }
+          if (win.isVisible()) clearInterval(iv);
+        }, 5000);
+        return;
+      }
       if (!quitting && settings.tray) {
         ev.preventDefault();
         win.hide();
@@ -63,6 +77,7 @@ function setup(getWin, iconDir) {
   });
 
   /* ---------- recording state: keep the PC awake + tray icon ---------- */
+  ipcMain.handle('bg:busy', (_e, on) => { pageBusy = !!on; }); // the page is saving (encoding) episodes
   ipcMain.handle('bg:recording', (_e, on) => {
     if (on && blockerId == null) blockerId = powerSaveBlocker.start('prevent-app-suspension');
     if (!on && blockerId != null) { powerSaveBlocker.stop(blockerId); blockerId = null; }

@@ -940,6 +940,12 @@ document.getElementById('pickDir').onclick = async () => {
     if (typeof indexedDB === 'undefined') return;
     const h = await idbGet('outdir');
     if (h) { outDir = h; updDir(); }
+    // the clips that were open when Recut closed, with their cut points (once the folder can be read)
+    if (h) setTimeout(async () => {
+      try { if (await h.queryPermission({ mode: 'readwrite' }) !== 'granted') return; } catch (_) {}
+      await restoreClips().catch(() => 0);
+      if (await restoreQueue().catch(() => 0)) { try { qpanel.classList.add('open'); } catch (_) {} }
+    }, 1500);
   } catch (_) {}
 })();
 async function ensureDirPerm() {
@@ -1228,7 +1234,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })), queueRaw: (blob, raw, name, job) => { RAW_BY_BLOB.set(blob, raw); addToQueue(name, Object.assign({ blob }, job), 5); }, queueReset: () => { for (const i of queue) { i.status = 'removed'; if (i.el) i.el.remove(); } queue.length = 0; }, queueNames: () => queue.filter(i => i.status !== 'removed').map(i => i.name + '|' + i.job.s + '|' + (i.job.blob && i.job.blob.name)) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -1457,6 +1463,30 @@ const queue = [];
 document.getElementById('qtoggle').onclick = () => qpanel.classList.toggle('open');
 document.getElementById('qclose').onclick = () => qpanel.classList.remove('open');
 const qRefresh = () => { qcountEl.textContent = queue.filter(i => i.status !== 'removed').length; };
+// the save list survives a restart too: episodes not saved yet come back (their recording on disk + cut points)
+function qPersist() {
+  try {
+    const list = queue.filter(i => (i.status === 'pending' || i.status === 'error' || i.status === 'encoding') && i.job && RAW_BY_BLOB.get(i.job.blob))
+      .map(i => ({ name: i.name, secs: i.secs, raw: RAW_BY_BLOB.get(i.job.blob), job: Object.assign({}, i.job, { blob: undefined }) }));
+    localStorage.setItem('recutQueue', JSON.stringify(list));
+  } catch (_) {}
+}
+async function restoreQueue() {
+  let list = []; try { list = JSON.parse(localStorage.getItem('recutQueue') || '[]'); } catch (_) {}
+  if (!list.length || !outDir) return 0;
+  let n = 0;
+  for (const q of list) {
+    if (queue.some(i => i.name === q.name && i.status !== 'removed')) continue;
+    try {
+      const file = await (await outDir.getFileHandle(q.raw)).getFile();
+      RAW_BY_BLOB.set(file, q.raw);
+      addToQueue(q.name, Object.assign({}, q.job, { blob: file }), q.secs || 0); n++;
+    } catch (_) {}
+  }
+  qPersist();
+  return n;
+}
+window.__recutRestoreQueue = restoreQueue;
 function addToQueue(name, job, secs) {
   const item = { name, job, secs, status: 'pending' };
   const div = document.createElement('div');
@@ -1467,12 +1497,12 @@ function addToQueue(name, job, secs) {
   div.querySelector('.qname').textContent = name;
   div.querySelector('.qx').onclick = () => {
     if (item.status === 'encoding') return;
-    item.status = 'removed'; div.remove(); qRefresh();
+    item.status = 'removed'; div.remove(); qRefresh(); qPersist();
   };
   qlist.appendChild(div);
   item.el = div;
   queue.push(item);
-  qRefresh();
+  qRefresh(); qPersist();
   qpanel.classList.add('open');
 }
 document.getElementById('qsaveall').onclick = async () => {
@@ -1484,6 +1514,7 @@ document.getElementById('qsaveall').onclick = async () => {
   const dirOk = await ensureDirPerm(); // one permission for the whole batch
   if (!outDir) qstatusEl.textContent = 'טיפ: קבע תיקיית שמירה קבועה ותיחסך תיבת שמירה לכל פרק';
   let done = 0;
+  try { window.recut && window.recut.bg.busy && window.recut.bg.busy(true); } catch (_) {}
   for (const item of items) {
     if (item.status === 'removed') continue;
     const st = item.el.querySelector('.qst'), pc = item.el.querySelector('.qpc'), bar = item.el.querySelector('.qbar div');
@@ -1517,8 +1548,9 @@ document.getElementById('qsaveall').onclick = async () => {
     } catch (e) {
       st.textContent = '❌ ' + (fsGoneMsg(e) || e.message || e);
       item.status = 'error';
-    } finally { curProgFill = null; curProgText = null; }
+    } finally { curProgFill = null; curProgText = null; qPersist(); }
   }
+  try { window.recut && window.recut.bg.busy && window.recut.bg.busy(false); } catch (_) {}
   qstatusEl.textContent = `נשמרו ${done} מתוך ${items.length}` + (outDir ? ` לתיקייה "${outDir.name}"` : '');
   notifyDone(`רשימת הפרקים הושלמה — נשמרו ${done} מתוך ${items.length}`);
   btn.disabled = false;
@@ -1806,7 +1838,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
           try { if (window.__recutRawDone) window.__recutRawDone(finalName, file.size); } catch (_) {}
           if (chunks.length) file = new Blob([file, ...chunks], { type: mtype }); // rare degraded tail
           chunks = [];
-          if (file.size) { const cc = await addClipCard(file, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, s2.base); if (recOpts.onDone) recOpts.onDone(cc, recSec); }
+          if (file.size) { const cc = await addClipCard(file, mtype, fps, `${label} ${myNum}`, hasAudio, recSec, s2.base, { raw: finalName }); if (recOpts.onDone) recOpts.onDone(cc, recSec); }
           else if (recOpts.onDone) recOpts.onDone(null, recSec);
         } catch (e2) {
           sinkSt.textContent = '';
@@ -2065,8 +2097,30 @@ async function buildWaveAuto(blob, tl) {
   } catch (_) { return false; }
 }
 
+/* ---------- open clips survive a restart ---------- */
+const clipStore = {
+  all() { try { return JSON.parse(localStorage.getItem('recutClips') || '[]'); } catch (_) { return []; } },
+  put(st) { const a = this.all().filter(x => x.id !== st.id); a.push(st); try { localStorage.setItem('recutClips', JSON.stringify(a.slice(-30))); } catch (_) {} },
+  del(id) { if (!id) return; try { localStorage.setItem('recutClips', JSON.stringify(this.all().filter(x => x.id !== id))); } catch (_) {} }
+};
+async function restoreClips() {
+  const list = clipStore.all(); if (!list.length || !outDir) return 0;
+  let n = 0;
+  for (const st of list) {
+    if (document.querySelector('.card[data-clip]') && [...document.querySelectorAll('.card[data-clip]')].some(c => c.clipId === st.id)) continue;
+    try {
+      const fh = await outDir.getFileHandle(st.raw);
+      const file = await fh.getFile();
+      await addClipCard(file, st.mime || file.type || 'video/mp4', st.fps || 30, st.label || st.raw, st.hasAudio !== false, st.recSec || 0, st.name, { restore: st });
+      n++;
+    } catch (e) { if (e && (e.name === 'NotFoundError' || e.name === 'TypeError')) clipStore.del(st.id); }
+  }
+  return n;
+}
+window.__recutRestoreClips = restoreClips;
+
 /* ---------- clip card (editor: frame trim + export) ---------- */
-async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preName = null) {
+async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preName = null, opts = {}) {
   hideEmpty();
   fps = Math.round(fps) || 30;
   const url = URL.createObjectURL(blob);
@@ -2563,6 +2617,30 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   };
   card.querySelector('.segclr').onclick = () => { segments.length = 0; renderSegs(); };
 
+  // Elior: closing Recut must not lose the editing - a clip of a recording on disk keeps its cut points, parts and name
+  // (localStorage recutClips) and opens again with them the next time (restoreClips)
+  const clipRaw = opts.raw || (opts.restore && opts.restore.raw) || '';
+  const clipId = (opts.restore && opts.restore.id) || ('c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  card.clipId = clipId;
+  if (opts.restore) {
+    const r = opts.restore, ok = x => isFinite(x) && x >= 0 && x <= dur + 0.5;
+    if (ok(r.inPt)) inPt = Math.min(r.inPt, dur); if (ok(r.outPt) && r.outPt > inPt) outPt = Math.min(r.outPt, dur);
+    for (const sg of r.segs || []) if (ok(sg[0]) && ok(sg[1]) && sg[1] > sg[0]) segments.push([sg[0], Math.min(sg[1], dur)]);
+    if (r.name) fnameIn.value = r.name;
+    renderSegs(); updateSel(); updateInfo();
+  }
+  if (clipRaw) {
+    let lastJ = '';
+    const persist = () => {
+      const st = { id: clipId, raw: clipRaw, label: srcLabel, mime, fps, hasAudio, recSec, name: fnameIn.value, inPt, outPt, segs: segments.map(x => [...x]) };
+      const j = JSON.stringify(st); if (j === lastJ) return; lastJ = j;
+      clipStore.put(Object.assign(st, { t: Date.now() }));
+    };
+    persist();
+    const iv = setInterval(() => { if (!card.isConnected) { clearInterval(iv); return; } persist(); }, 2000);
+    window.addEventListener('beforeunload', persist);
+  }
+
   /* --- ad-break finder: black frames + silence → proposed content parts (green) --- */
   const findBreaks = (blacks, sils) => {
     if (!hasAudio || !sils.length) return blacks.map(([a1, b1]) => (a1 + b1) / 2);
@@ -2787,7 +2865,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
 
   const inExt = mime.includes('mp4') ? 'mp4' : 'webm';
   card.srcBlob = blob; card.srcExt = inExt; card.srcHasAudio = hasAudio;
-  const rawName = preName ? preName + '.' + inExt : null; // the direct-to-disk raw file, if any
+  const rawName = opts.raw || (opts.restore && opts.restore.raw) || (preName ? preName + '.' + inExt : null); // the direct-to-disk raw file, if any
   if (rawName) RAW_BY_BLOB.set(blob, rawName);
   const delRawBtn = card.querySelector('.delraw');
   const offerRawDelete = () => { if (rawName && outDir) delRawBtn.style.display = ''; };
@@ -2891,9 +2969,10 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     }
   };
 
-  card.dropQuiet = () => { URL.revokeObjectURL(url); card.remove(); };
+  card.dropQuiet = () => { clipStore.del(card.clipId); URL.revokeObjectURL(url); card.remove(); };
   card.querySelector('.delbtn').onclick = () => {
     if (!confirm('למחוק את הקליפ? (אם לא שמרת — הוא יאבד)')) return;
+    clipStore.del(card.clipId);
     URL.revokeObjectURL(url);
     document.body.style.overflow = '';
     card.remove();

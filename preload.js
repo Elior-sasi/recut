@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('recut', {
     show: () => ipcRenderer.invoke('bg:show'),
     notify: (title, body) => ipcRenderer.invoke('bg:notify', title, body),
     recording: on => ipcRenderer.invoke('bg:recording', on),
+    busy: on => ipcRenderer.invoke('bg:busy', on),
     diskFree: p => ipcRenderer.invoke('bg:diskFree', p),
     wakeTimes: t => ipcRenderer.invoke('bg:wakeTimes', t),
     onHotkey: cb => ipcRenderer.on('hotkey:rec', () => cb())
