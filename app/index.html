@@ -2990,7 +2990,9 @@ document.getElementById('addScreen').onclick = async () => {
     });
     addSourceCard(s, '🖥️ מסך', currentQ(), { kind: 'screen' });
   } catch (e) {
-    if (e && e.name !== 'NotAllowedError') showErr('⚠️ הקלטת מסך נכשלה: ' + (e.message || e.name));
+    // closing the picker without choosing = a cancel: Electron answers it with AbortError "Invalid capture constraints" (tested) - not an error
+    const cancelled = e && (e.name === 'NotAllowedError' || (e.name === 'AbortError' && /invalid capture constraints/i.test(e.message || '')));
+    if (e && !cancelled) showErr('⚠️ הקלטת מסך נכשלה: ' + (e.message || e.name));
   }
 };
 
