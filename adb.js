@@ -61,6 +61,17 @@ module.exports.create = ({ dataFile }) => {
     const r2 = await run(['-s', target(host), 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], 15000);
     return /Events injected: 1/.test(r2.out) ? { ok: true } : { ok: false, err: 'ADB לא הצליח לפתוח את ' + pkg + ': ' + (r.out + r2.out).trim().slice(0, 160) };
   }
+  // remote keys through ADB (`input keyevent`): they always arrive, unlike the TV-remote protocol's fire-and-forget keys
+  // (1.12: OK / "לצפייה" / BACK from Recut got lost while the remote connection looked alive)
+  async function keys(host, codes, gapMs = 180) {
+    const list = (codes || []).filter(c => /^KEYCODE_[A-Z0-9_]+$/.test(c)).slice(0, 40);
+    if (!list.length) return { ok: true };
+    const c = await connect(host);
+    if (!c.ok) return c;
+    const cmd = list.map(k => 'input keyevent ' + k).join('; sleep ' + (gapMs / 1000).toFixed(2) + '; ');
+    const r = await run(['-s', target(host), 'shell', cmd], 8000 + list.length * 1500);
+    return r.code === 0 ? { ok: true } : { ok: false, err: r.out.trim().slice(0, 200) || ('adb ' + r.code) };
+  }
   // close the app and open it again (a cold start lands on its live TV, not on a page left open by a search)
   async function restart(host, pkg) {
     const c = await connect(host);
@@ -139,5 +150,5 @@ module.exports.create = ({ dataFile }) => {
     const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', 'encoded_surround_output'], 10000)).out.trim();
     return { ok: true, value: v };
   }
-  return { connect, launch, restart, front, ensure, probe, uiTree, pullApk, audioOut };
+  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut };
 };

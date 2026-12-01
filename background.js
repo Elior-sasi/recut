@@ -523,7 +523,16 @@ function liveRemote(host) {
   return L.ready;
 }
 function dropLive() { if (!liveR) return; clearTimeout(liveR.idle); try { quiet(liveR.r); } catch (_) {} liveR = null; }
+// with ADB on, keys go through ADB (reliable); the TV-remote protocol stays the fallback
+async function adbKeys(names, host) {
+  const t = (host && tvList().find(x => x.host === host)) || tvList()[0];
+  if (!t || !t.adb) return false;
+  const codes = (names || []).map(n => KEYS[String(n).toLowerCase()]).filter(Boolean);
+  if (!codes.length) return false;
+  try { const r = await adb().keys(t.host, codes); return !!(r && r.ok); } catch (_) { return false; }
+}
 async function tvKeysLive(names, host) {
+  if (await adbKeys(names, host)) return { ok: true, via: 'adb' };
   hookIme();
   try {
     const r = await liveRemote(host);
@@ -574,7 +583,8 @@ async function tvText(text, host) {
   } catch (e) { dropLive(); return { ok: false, err: String(e && e.message || e) }; }
 }
 function tvKey(name, host) { return tvKeysLive([name], host); }
-function tvKeys(names, host) {
+async function tvKeys(names, host) {
+  if (await adbKeys(names, host)) return { ok: true, via: 'adb' };
   return withRemote(async r => {
     const { RemoteKeyCode: K, RemoteDirection: D } = atv();
     for (const name of (names || []).slice(0, 8)) {
