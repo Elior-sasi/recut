@@ -3848,7 +3848,17 @@ if (NATIVE_APP) (() => {
       const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
       if (it.movie) opt = { movie: true };
       else if (!it.byName) opt = Object.assign({}, opt, { air: it.air });
-      const r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); }, opt);
+      let r = null;
+      // Elior: an episode that's in VOD is recorded from there (no ad breaks inside, usually) - a guide airing with its
+      // episode number in the title is looked for in the show's VOD season first; CatchUp only when it isn't there
+      if (!it.byName && !it.movie && epInTitle) {
+        const sInTitle = (/עונה\s*(\d+)/.exec(it.title || '') || [])[1];
+        r = await uiFindByName(host, plain, (sInTitle ? 'עונה ' + sInTitle + ' ' : '') + 'פרק ' + epInTitle, m => { it.note = 'VOD: ' + m; save(); }, {});
+        if (r.ok) r.tileTitle = (r.tileTitle || it.title) + ' · מ-VOD';
+        else { it.note = 'לא ב-VOD (' + r.err + ') - מחפש בקאצ\'אפ'; save(); r = null; }
+        if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
+      }
+      if (!r) r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); }, opt);
       if (r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא: ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
       else { it.note = r.err + ' - עובר לניווט AI'; save(); }
     }
