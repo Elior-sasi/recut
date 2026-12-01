@@ -556,7 +556,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <button class="btn" id="tvAdb">🔌 חבר ADB - פתיחה מדויקת של האפליקציה</button>
         <span class="tvnote" id="tvAdbStat" role="status" aria-live="polite" style="flex:1"></span>
         <button class="btn" id="tvAdbProbe">🔍 בדיקת ADB</button>
-        <button class="btn" id="tvAudio">🔊 סאונד סטריאו לכרטיס הלכידה</button>
+        <button class="btn" id="tvAudio">🔊 תקן סאונד (בלי לנתק כבל)</button>
         <button class="btn" id="tvPullApk">💾 שמור את ה-APK של STING+ להורדות</button>
       </div>
       <div id="tvAdbOut" hidden style="margin-top:8px">
@@ -4693,6 +4693,11 @@ if (NATIVE_APP) (() => {
       vStat('▶ מפעיל את הפרק…');
       await R.tv.key('ok', host); await U.sleep(2500); await uiPressWatch(host);
       const started = await waitPlayback(ctl, host, 90000);
+      if (started) { // the sound path is alive? (else fix it now, before the episode is recorded silent)
+        const vs = ctl.card && ctl.card.querySelector('video');
+        await U.sleep(3000);
+        if (await cardIsMute(vs && vs.srcObject, 3000)) { vStat('🔊 אין סאונד מהסטרימר - מאתחל אותו…'); await fixStreamerSound(); }
+      }
       if (!started) vStat('⚠️ הפרק לא התחיל להתנגן תוך דקה וחצי - מקליט בכל זאת');
       vod.waitPlay = !started; v_navigated = false; vod.pressed = true; // already pressed
       if (started) vod.playAts = { 0: 2 }; // the file starts after the loading black at the very beginning
@@ -5728,6 +5733,48 @@ if (NATIVE_APP) (() => {
     $('tvFindAdb').disabled = false;
     $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + r.min + ' דקות)' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
   };
+  // the capture card's sound can go dead (seen: digital silence on every channel until the streamer's HDMI was replugged).
+  // Toggling the streamer's surround setting makes it set up its HDMI sound again - the same as a replug, without the cable.
+  async function fixStreamerSound() {
+    if (!R.tv.audioOut) return { ok: false, err: 'אין ADB' };
+    const a = await R.tv.audioOut(2); if (!a.ok) return a;
+    await U.sleep(2500);
+    const b = await R.tv.audioOut(1);
+    await U.sleep(2500);
+    return b;
+  }
+  window.__recutFixSound = fixStreamerSound;
+  // digital silence on the card (every sample exactly 0) for `ms`: not a quiet scene, a dead sound path
+  async function cardIsMute(stream, ms = 4000) {
+    if (!stream || !stream.getAudioTracks().length) return false;
+    let ac = null;
+    try {
+      ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 2048; ac.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize), t0 = Date.now();
+      while (Date.now() - t0 < ms) { await U.sleep(250); an.getFloatTimeDomainData(buf); for (const x of buf) if (x !== 0) return false; }
+      return true;
+    } catch (_) { return false; } finally { try { ac && ac.close(); } catch (_) {} }
+  }
+  window.__recutCardIsMute = cardIsMute;
+  // while recording: a dead sound path (digital silence for 4s - broadcasts and episodes are never exactly 0) is fixed
+  // through ADB once per recording, and the user hears about it either way
+  const muteChecked = new WeakMap();
+  setInterval(async () => {
+    for (const x of sources) {
+      if (!x.recording || !x.recording() || x.kind !== 'hdmi') continue;
+      const st = muteChecked.get(x) || { at: 0, fixed: false, told: false };
+      if (Date.now() - st.at < 60000) continue; st.at = Date.now(); muteChecked.set(x, st);
+      const v = x.card && x.card.querySelector('video'), stream = v && v.srcObject;
+      if (!(await cardIsMute(stream, 4000))) continue;
+      if (!st.fixed && window.__recutAdbOn) {
+        st.fixed = true;
+        notify('Recut - אין סאונד בהקלטה', 'כרטיס הלכידה מקבל שקט מוחלט. מאתחל את הסאונד של הסטרימר…');
+        await fixStreamerSound();
+        if (!(await cardIsMute(stream, 4000))) { notify('Recut - הסאונד חזר', 'אתחלתי את הסאונד של הסטרימר וההקלטה ממשיכה עם סאונד.'); continue; }
+      }
+      if (!st.told) { st.told = true; notify('Recut - אין סאונד בהקלטה', 'כרטיס הלכידה מקבל שקט מוחלט. נתק וחבר את כבל ה-HDMI של הסטרימר - ההקלטה ממשיכה.'); }
+    }
+  }, 15000);
   // surround "never": the streamer sends plain stereo the capture card can record (Dolby passthrough = silent recordings)
   $('tvAudio').onclick = async () => {
     if (!R.tv.audioOut) return;
@@ -5735,7 +5782,12 @@ if (NATIVE_APP) (() => {
     const r0 = await R.tv.audioOut(null);
     if (!r0.ok) { $('tvAdbStat').textContent = '⚠️ ' + r0.err; return; }
     const names = { '0': 'אוטומטי', '1': 'אף פעם (סטריאו)', '2': 'תמיד', '3': 'ידני', 'null': 'ברירת מחדל (אוטומטי)', '': 'ברירת מחדל (אוטומטי)' };
-    if (r0.value === '1') { $('tvAdbStat').textContent = '✅ הסטרימר כבר שולח סאונד סטריאו רגיל (סראונד: אף פעם).'; return; }
+    if (r0.value === '1') {
+      $('tvAdbStat').textContent = '⏳ מאתחל את הסאונד של הסטרימר (כמו לנתק ולחבר את הכבל)…';
+      const f = await fixStreamerSound();
+      $('tvAdbStat').textContent = f.ok ? '✅ הסאונד של הסטרימר אותחל. אם עדיין אין סאונד - נתק וחבר את כבל ה-HDMI של הסטרימר.' : '⚠️ ' + f.err;
+      return;
+    }
     const r = await R.tv.audioOut(1);
     $('tvAdbStat').textContent = r.ok && r.value === '1' ? '✅ שיניתי: סראונד מ"' + (names[r0.value] || r0.value) + '" ל"אף פעם" - הסטרימר שולח עכשיו סטריאו רגיל שכרטיס הלכידה מקליט.' : '⚠️ לא הצלחתי לשנות (' + (r.err || r.value) + '). אפשר בסטרימר: הגדרות ← תצוגה וסאונד ← סאונד מתקדם ← צליל היקפי ← אף פעם.';
   };
