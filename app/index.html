@@ -3926,7 +3926,7 @@ if (NATIVE_APP) (() => {
       // rows are titled "עונה N": move down until the focused tile sits under that title
       for (let i = 0; i < 8; i++) {
         const titles = u.nodes.filter(n => n.id === 'widget_horizontal_container_title').sort((a, b) => a.b.y1 - b.b.y1);
-        const above = titles.filter(t => t.b.y2 <= u.focus.b.y1 + 5).pop();
+        const above = titles.filter(t => t.b.y1 <= u.focus.b.y1 + 30).pop();
         const sn = above && /עונה\s*(\d+)/.exec(above.text);
         if (sn && +sn[1] === S) break;
         if (sn && +sn[1] > S) { await uiKeys(['up'], host); } else await uiKeys(['down'], host);
@@ -3955,7 +3955,7 @@ if (NATIVE_APP) (() => {
   // a search-results page has rows ("CatchUp", "ישודר בקרוב", …): go to the row whose title matches, then along it to the tile that matches
   async function uiRowWalk(host, rowRe, match) {
     let u = await uiRead(host); if (!u) return null;
-    const rowOf = uu => { const titles = uu.nodes.filter(n => n.id === 'widget_horizontal_container_title').sort((a, b) => a.b.y1 - b.b.y1); return uu.focus ? titles.filter(t => t.b.y2 <= uu.focus.b.y1 + 5).pop() : null; };
+    const rowOf = uu => { const titles = uu.nodes.filter(n => n.id === 'widget_horizontal_container_title').sort((a, b) => a.b.y1 - b.b.y1); return uu.focus ? titles.filter(t => t.b.y1 <= uu.focus.b.y1 + 30).pop() : null; };
     if (!u.nodes.some(n => n.id === 'widget_horizontal_container_title' && rowRe.test(n.text))) return null;
     for (let i = 0; i < 10; i++) {
       const r = rowOf(u);
@@ -3985,7 +3985,7 @@ if (NATIVE_APP) (() => {
     if (S) {
       for (let i = 0; i < 8; i++) {
         const titles = u.nodes.filter(n => n.id === 'widget_horizontal_container_title').sort((a, b) => a.b.y1 - b.b.y1);
-        const above = titles.filter(t => t.b.y2 <= u.focus.b.y1 + 5).pop();
+        const above = titles.filter(t => t.b.y1 <= u.focus.b.y1 + 30).pop();
         const sn = above && /עונה\s*(\d+)/.exec(above.text);
         if (sn && +sn[1] === S) break;
         await uiKeys([sn && +sn[1] > S ? 'up' : 'down'], host); await U.sleep(700); u = await uiRead(host); if (!u) return [];
@@ -5199,7 +5199,7 @@ if (NATIVE_APP) (() => {
   /* streamer */
   async function renderTv() {
     const st = await R.tv.status();
-    $('tvStat').textContent = st && st.paired ? '' : 'אין סטרימר מחובר. לחץ "חפש ברשת" או הקלד את כתובת ה-IP של הסטרימר (בהגדרות הסטרימר ← רשת).';
+    if (st && st.paired) { if (/^אין סטרימר מחובר/.test($('tvStat').textContent)) $('tvStat').textContent = ''; } else $('tvStat').textContent = 'אין סטרימר מחובר. לחץ "חפש ברשת" או הקלד את כתובת ה-IP של הסטרימר (בהגדרות הסטרימר ← רשת).';
     $('tvApp').value = LS.get('recutTvApp', '');
     const box = $('tvPaired'); box.innerHTML = '';
     const cards = cardCfgs();

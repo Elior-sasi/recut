@@ -95,6 +95,12 @@ app.whenReady().then(() => setTimeout(async () => {
           if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
           if (fr === 3) nodes.find(n => n.id === 'res_title').focused = true;
         }
+        if (screen === 'vodres') { // seen live: the focus box overlaps the row title
+          nodes.push({ text: '', id: '', cls: 'FrameLayout', bounds: B(1307, 209, 1849, 517), focused: true });
+          nodes.push({ text: 'ברוטו', id: 'widget_horizontal_container_item_title', bounds: B(1729, 429, 1810, 463) });
+          nodes.push({ text: 'עונה 1', id: 'widget_horizontal_container_item_duration', bounds: B(1730, 471, 1809, 499) });
+          nodes.push({ text: 'VOD', id: 'widget_horizontal_container_title', bounds: B(200, 176, 1920, 226) });
+        }
         if (screen === 'eppage') {
           nodes.push({ text: 'ברוטו - פרק ' + epPage, id: 'widget_actionmenu_content_info_title', bounds: B(100, 80, 1770, 149) });
           nodes.push({ text: SYN[epPage], id: 'widget_actionmenu_content_info_synopsis', bounds: B(1020, 232, 1770, 411) });
@@ -120,13 +126,14 @@ app.whenReady().then(() => setTimeout(async () => {
           if (screen === 'search') {
             if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } continue; }
             if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
-            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) { screen = 'series'; inEps = false; epI = 0; } continue; }
+            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) screen = 'vodres'; continue; }
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = Math.max(0, fr - 1);
             if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }
             if (k === 'ok') { const ch = rows[fr][fc]; if (ch === '⌫') typed = typed.slice(0, -1); else typed += ch === '␣' ? ' ' : ch; }
             continue;
           }
+          if (screen === 'vodres') { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'back') screen = 'search'; continue; }
           if (screen === 'eppage') { if (k === 'back') screen = 'series'; continue; }
           if (screen === 'series' && inEps && k === 'ok') { screen = 'eppage'; epPage = epI + 1; continue; }
           if (screen === 'series') { if (k === 'down') inEps = true; if (inEps && k === 'left') epI = Math.min(EPS - 1, epI + 1); if (inEps && k === 'right') epI = Math.max(0, epI - 1); }
