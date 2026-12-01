@@ -3405,6 +3405,7 @@ if (NATIVE_APP) (() => {
   let followBusy = false;
   async function runFollow(force) {
     if (followBusy || !store.follow.length) return { ok: false, err: 'אין סדרות במעקב' };
+    if (!force) LS.set('recutFollowDay', new Date().toDateString()); // the nightly try happens once, even when it can't run
     const st = await R.tv.status();
     if (!(st && st.list && st.list.some(t => t.adb))) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
     if (!force && (vod || catchRun || sources.some(x => x.recording && x.recording()))) return { ok: false, err: 'Recut עסוק' };
