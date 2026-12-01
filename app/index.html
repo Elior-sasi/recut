@@ -4570,11 +4570,11 @@ if (NATIVE_APP) (() => {
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
       cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: adbNav };
     // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
-    if (adbNav) vod.seen[0] = { S, E: E0 };
+    if (adbNav) { vod.seen[0] = { S, E: E0 }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
-    if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } if (vod) vod.playAt = (Date.now() - vod.t0) / 1000; }, 1200); // starts the episode that was found (STING+: then "לצפייה")
+    if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } }, 1200); // starts the episode that was found (STING+: then "לצפייה")
     else if (useRemote) setTimeout(() => R.tv.key('play', host), 1500);
     vodWatch();
     notify('Recut - מקליט סדרה', name + ': ' + (N > 1 ? 'פרקים ' + E0 + '-' + (E0 + N - 1) : 'פרק ' + E0) + (runs.length > 1 ? ' (קטע ' + (P.runIx + 1) + ' מתוך ' + runs.length + ')' : ''));
@@ -4692,10 +4692,16 @@ if (NATIVE_APP) (() => {
       const silent = !an || rms < 0.004;
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
       if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
+      // ADB: STING+'s pages are silent - the episode starts when the sound does (seen live: ~50s of pages before the picture)
+      if (v.adb && v.waitPlay) {
+        if (!silent && luma >= 12) v.loud = (v.loud || 0) + 1; else v.loud = 0;
+        if (v.loud >= 2) { v.waitPlay = false; const ps = now - 2000; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; }
+        else { darkFrom = 0; v.staticFrom = 0; if (now - v.t0 < 240000) return; v.waitPlay = false; } // nothing after 4 minutes: carry on as usual
+      }
       if (luma < 20 && silent) { if (!darkFrom) darkFrom = now; }
       else {
         // (the length from STING+'s tile is exact: 90% - a black + silent scene change at 16 of 23 minutes ended a recording, seen live)
-        if (darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * (v.adb ? 900 : 600)) {
+        if (!v.adb && darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * 600) {
           lastEnd = now; v.live.push((now - v.t0) / 1000);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים · מקליט את ' + fmtEp(v.S, v.E0 + v.live.length));
           if (v.live.length >= v.N) { setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
@@ -4739,9 +4745,8 @@ if (NATIVE_APP) (() => {
               if (v.stopped || !v.ctl.recording()) return;
               if (!r.ok) { v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ': ' + r.err + '. מה שהוקלט נשמר.'); return; }
               await R.tv.key('ok', v.host); await U.sleep(2500); await uiPressWatch(v.host);
-              v.playAts = v.playAts || {}; v.playAts[v.live.length] = (Date.now() - v.t0) / 1000;
               v.seen[v.live.length] = { S: v.S, E };
-              lastEnd = Date.now(); v.staticFrom = 0;
+              lastEnd = Date.now(); v.staticFrom = 0; v.waitPlay = true; v.loud = 0;
             }).finally(() => { v.navBusy = false; });
           }
         }).finally(() => { v.uiBusy = false; });
@@ -4808,12 +4813,6 @@ if (NATIVE_APP) (() => {
     if (!eps.length) { vStat('⚠️ לא זוהו פרקים - ההקלטה המלאה נשארה בעורך'); if (v) nextRun(v); return; }
     // the recording starts a few seconds before "לצפייה" (STING+'s pages on screen): the first episode starts after the
     // short black + loading circle that follows the press (seen live), not at 0
-    for (const [i, at] of Object.entries(v.playAts || {})) { const ep = eps[+i]; if (!ep) continue; let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (c.t > at - 1 && c.t < at + 12 && (st == null || e > st)) st = e; } ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : at)); }
-    if (v.playAt != null && eps[0]) {
-      let st = null;
-      for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (c.t > v.playAt - 1 && c.t < v.playAt + 12 && (st == null || e > st)) st = e; }
-      eps[0][0] = Math.min(eps[0][1] - 60, st != null ? st : v.playAt);
-    }
     // the opening / ending song makes the borders exact (and lets us drop them)
     let opens = null, ends = null;
     const pcm = card.srcHasAudio ? (vStat('🎵 מחפש את שיר הפתיחה והסיום…'), await card.audioPcm()) : null;
@@ -4843,6 +4842,12 @@ if (NATIVE_APP) (() => {
         const en = findRepeat(fp, r0, b0, Math.round(Lf * 0.5));
         if (en) ends = [en.start, ...en.at].map(f => f * HOP).sort((a, b) => a - b);
       }
+    }
+    // ADB: each episode starts at the end of the loading black just before its sound came (STING+'s pages before it are dropped)
+    for (const [i, at] of Object.entries(v.playAts || {})) {
+      const ep = eps[+i]; if (!ep) continue;
+      let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (e > at - 10 && e < at + 3 && (st == null || e > st)) st = e; }
+      ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : Math.max(0, at - 1)));
     }
     // episode numbers read from the screen win over plain counting
     const nums = []; let lastE = v.E0 - 1, lastS = v.S;
