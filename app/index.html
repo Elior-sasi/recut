@@ -4574,7 +4574,7 @@ if (NATIVE_APP) (() => {
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
-    if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } }, 1200); // starts the episode that was found (STING+: then "לצפייה")
+    if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } if (vod) vod.playAt = (Date.now() - vod.t0) / 1000; }, 1200); // starts the episode that was found (STING+: then "לצפייה")
     else if (useRemote) setTimeout(() => R.tv.key('play', host), 1500);
     vodWatch();
     notify('Recut - מקליט סדרה', name + ': ' + (N > 1 ? 'פרקים ' + E0 + '-' + (E0 + N - 1) : 'פרק ' + E0) + (runs.length > 1 ? ' (קטע ' + (P.runIx + 1) + ' מתוך ' + runs.length + ')' : ''));
@@ -4794,6 +4794,13 @@ if (NATIVE_APP) (() => {
       pos = end;
     }
     if (!eps.length) { vStat('⚠️ לא זוהו פרקים - ההקלטה המלאה נשארה בעורך'); if (v) nextRun(v); return; }
+    // the recording starts a few seconds before "לצפייה" (STING+'s pages on screen): the first episode starts after the
+    // short black + loading circle that follows the press (seen live), not at 0
+    if (v.playAt != null && eps[0]) {
+      let st = null;
+      for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (c.t > v.playAt - 1 && c.t < v.playAt + 12 && (st == null || e > st)) st = e; }
+      eps[0][0] = Math.min(eps[0][1] - 60, st != null ? st : v.playAt);
+    }
     // the opening / ending song makes the borders exact (and lets us drop them)
     let opens = null, ends = null;
     const pcm = card.srcHasAudio ? (vStat('🎵 מחפש את שיר הפתיחה והסיום…'), await card.audioPcm()) : null;
