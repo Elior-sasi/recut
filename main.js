@@ -85,6 +85,24 @@ function targetLength(args) {
 }
 
 function setupIpc() {
+  // where the page's save folder is on disk: Electron no longer gives a path for files read through the folder handle,
+  // so find the folder by its name + a few of its files (name and size), and remember it (userData/outdir.json)
+  ipcMain.handle('fs:locateDir', (_e, name, probes) => {
+    const ok = d => { try { return (probes || []).length > 0 && probes.every(p => { const st = fs.statSync(path.join(d, p.rel)); return st.isFile() && (!p.size || st.size === p.size); }); } catch (_) { return false; } };
+    const memo = path.join(app.getPath('userData'), 'outdir.json');
+    let saved = ''; try { saved = JSON.parse(fs.readFileSync(memo, 'utf8')).path || ''; } catch (_) {}
+    const home = app.getPath('home'), cands = [saved];
+    for (const k of ['videos', 'documents', 'desktop', 'downloads', 'music', 'pictures']) { try { cands.push(app.getPath(k)); } catch (_) {} }
+    const roots = [home, path.join(home, 'OneDrive'), ...(fs.existsSync(home) ? fs.readdirSync(home).filter(n => /^OneDrive/i.test(n)).map(n => path.join(home, n)) : [])];
+    for (const r of roots) { cands.push(path.join(r, name)); try { for (const n of fs.readdirSync(r)) cands.push(path.join(r, n, name)); } catch (_) {} }
+    for (const drv of 'CDEFGH') cands.push(drv + ':\\' + name);
+    const hit = cands.find(d => d && path.basename(d).toLowerCase() === String(name).toLowerCase() && ok(d));
+    if (hit && hit !== saved) try { fs.writeFileSync(memo, JSON.stringify({ path: hit })); } catch (_) {}
+    return hit || '';
+  });
+  // the save folder's permission doesn't survive a restart and asking for it needs a click: a call from here counts as one,
+  // so the page can get it back by itself (phone library, scheduled recordings, uploads after a restart)
+  ipcMain.handle('fs:regrant', e => e.sender.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(err => 'err ' + (err && err.message)));
   ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
   ipcMain.handle('ff:put', (_e, name, chunk, append) => {
     const p = safe(name);
@@ -228,6 +246,7 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   win.once('ready-to-show', () => { if (!(bgApi && bgApi.startHidden)) win.show(); });
+  win.webContents.on('did-finish-load', () => setTimeout(() => win.webContents.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(() => {}), 800));
   if (process.env.RECUT_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
   return win;
 }

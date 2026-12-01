@@ -942,13 +942,44 @@ document.getElementById('pickDir').onclick = async () => {
     if (h) { outDir = h; updDir(); }
     // the clips that were open when Recut closed, with their cut points (once the folder can be read)
     if (h) setTimeout(async () => {
-      try { if (await h.queryPermission({ mode: 'readwrite' }) !== 'granted') return; } catch (_) {}
+      if (!(await dirReady())) return;
       await restoreClips().catch(() => 0);
       if (await restoreQueue().catch(() => 0)) { try { qpanel.classList.add('open'); } catch (_) {} }
     }, 1500);
   } catch (_) {}
 })();
+// called by main with a user gesture (on load, and through recut.regrant() when the page needs the folder with nobody clicking)
+window.__recutRegrant = async () => {
+  if (!outDir) return 'no dir';
+  try { if (await outDir.queryPermission({ mode: 'readwrite' }) === 'granted') return 'granted'; return await outDir.requestPermission({ mode: 'readwrite' }); }
+  catch (e) { return 'err ' + e.message; }
+};
+async function dirReady() { // the folder is readable, or made readable without a click
+  if (!outDir) return false;
+  try { if (await outDir.queryPermission({ mode: 'readwrite' }) === 'granted') return true; } catch (_) { return false; }
+  try { if (window.recut && window.recut.regrant) await window.recut.regrant(); } catch (_) {}
+  try { return await outDir.queryPermission({ mode: 'readwrite' }) === 'granted'; } catch (_) { return false; }
+}
+window.__recutDirReady = dirReady;
+// a file's path on disk: Electron's own answer, else the save folder's path (found once by main) + the file's place in it
+let saveDirPath = '', saveDirFor = null;
+async function savePath() {
+  if (!outDir || !window.recut || !window.recut.locateDir) return '';
+  if (saveDirFor === outDir && saveDirPath) return saveDirPath;
+  const probes = [];
+  try { for await (const [n, h] of outDir.entries()) { if (h.kind === 'file') { const f = await h.getFile(); probes.push({ rel: n, size: f.size }); if (probes.length >= 3) break; } } } catch (_) {}
+  if (!probes.length) return '';
+  saveDirPath = await window.recut.locateDir(outDir.name, probes).catch(() => '') || ''; saveDirFor = outDir;
+  return saveDirPath;
+}
+async function diskPathOf(file, rel) {
+  let p = ''; try { p = window.recut.pathOf(file); } catch (_) {}
+  if (p || !rel) return p;
+  const d = await savePath(); return d ? d + '\\' + String(rel).replace(/\//g, '\\') : '';
+}
+window.__recutDiskPathOf = diskPathOf;
 async function ensureDirPerm() {
+  if (await dirReady()) return true;
   if (!outDir) return false;
   try {
     if (await outDir.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
@@ -2000,7 +2031,7 @@ function betweenName() { const d = new Date(); return sanitize('הקלטה ' + d
 /* warn before the disk fills up - checks now and every minute while recording */
 async function checkDisk(s2, bps, secs, label) {
   let p = '';
-  try { p = window.recut.pathOf(await s2.fh.getFile()); } catch (_) {}
+  try { const f = await s2.fh.getFile(); p = await diskPathOf(f, f.name); } catch (_) {}
   if (!p) return;
   window.__recutDiskPath = p;
   const need = bps / 8 * secs * 1.1;
@@ -6306,7 +6337,7 @@ if (NATIVE_APP) (() => {
     try { await afterSave(...a); } catch (e) { notify('Recut - השליחה ל-Drive נכשלה', (a[1] || '') + ': ' + (e && e.message || e)); }
   };
   const afterSave = async (fh, name, sub, dir, onPath) => {
-    let p = ''; try { p = R.pathOf(await fh.getFile()); } catch (_) {}
+    let p = ''; try { const f = await fh.getFile(); p = await diskPathOf(f, (sub ? sub + '/' : '') + f.name); } catch (_) {}
     if (!p) { if (R.drive && cfg.drive) throw new Error('לא מצאתי את מיקום הקובץ במחשב'); return; }
     try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
     if (!window.__recutDiskPath) window.__recutDiskPath = p;
@@ -6668,6 +6699,7 @@ if (NATIVE_APP) (() => {
     async library() {
       if (!outDir && window.__recutTest && window.__recutTest.fakeLib) return { ok: true, files: window.__recutTest.fakeLib, dir: 'בדיקה', driveOn: false };
       if (!outDir) return { ok: false, err: 'לא נבחרה תיקיית שמירה ב-Recut (📁 למעלה)' };
+      if (!(await dirReady())) return { ok: false, err: 'Recut עוד לא קיבל גישה לתיקייה "' + outDir.name + '" - לחץ פעם אחת על 📁 בשורה העליונה במחשב' };
       const files = [];
       // the save folder and its library folders ("<show>/עונה S/"), names relative to the save folder
       const walk = async (dir, pre, depth) => {
@@ -6675,7 +6707,7 @@ if (NATIVE_APP) (() => {
           if (files.length > 400) return;
           if (h.kind === 'directory') { if (depth < 2) await walk(h, pre + name + '/', depth + 1); continue; }
           if (!VIDEO.test(name) || /\.part$/i.test(name) || /\.tagging\./.test(name)) continue;
-          try { const f = await h.getFile(); const p = R.pathOf(f); if (p) files.push({ name: pre + name, path: p, size: f.size, mtime: f.lastModified, raw: !pre && raws.some(r => r.name === name) }); } catch (_) {}
+          try { const f = await h.getFile(); const p = await diskPathOf(f, pre + name); if (p) files.push({ name: pre + name, path: p, size: f.size, mtime: f.lastModified, raw: !pre && raws.some(r => r.name === name) }); } catch (_) {}
         }
       };
       await walk(outDir, '', 0);
@@ -6696,7 +6728,7 @@ if (NATIVE_APP) (() => {
       if (!outDir || !R.drive) return { ok: false, err: 'אין תיקיית שמירה' };
       const st = await R.drive.status(); if (!st.connected) return { ok: false, err: 'Recut לא מחובר ל-Google Drive (📺 ← הגדרות)' };
       const name = String(a.name || ''); if (/\\|(^|\/)\.\.(\/|$)/.test(name)) return { ok: false, err: 'שם לא תקין' };
-      try { const { dir, base, sub } = await relFile(name); const h = await dir.getFileHandle(base); const p = R.pathOf(await h.getFile()); fileNames.set(p, base); fileDirs.set(p, dir); await R.drive.enqueue(p, cfg.driveFolder + (sub ? '/' + sub : '')); return { ok: true, msg: '☁️ בתור להעלאה' }; }
+      try { const { dir, base, sub } = await relFile(name); const h = await dir.getFileHandle(base); const p = await diskPathOf(await h.getFile(), name); fileNames.set(p, base); fileDirs.set(p, dir); await R.drive.enqueue(p, cfg.driveFolder + (sub ? '/' + sub : '')); return { ok: true, msg: '☁️ בתור להעלאה' }; }
       catch (e) { return { ok: false, err: e.message || String(e) }; }
     },
     async watchAdd(a) { return addWatch(a.q, a.act); },

@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('recut', {
   onProgress: cb => { progCb = cb; },
   version: () => ipcRenderer.invoke('app:version'),
   // real path of a File on disk ('' when it has none) - lets ffmpeg read big recordings in place
+  regrant: () => ipcRenderer.invoke('fs:regrant'),
+  locateDir: (name, probes) => ipcRenderer.invoke('fs:locateDir', name, probes),
   pathOf: file => { try { return webUtils.getPathForFile(file) || ''; } catch (_) { return ''; } },
   bg: {
     settings: s => ipcRenderer.invoke('bg:settings', s),
