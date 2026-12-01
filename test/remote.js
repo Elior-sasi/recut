@@ -163,6 +163,18 @@ app.whenReady().then(() => setTimeout(async () => {
     fs.writeFileSync(path.join(__dirname, 'remote-guide-big.png'), (await w2.webContents.capturePage()).toPNG());
     await w2.webContents.executeJavaScript(`document.documentElement.style.fontSize = ''`);
   }
+  // settings and series tabs mirror the computer's controls: flip "סיכום בוקר" from the phone
+  await w2.webContents.executeJavaScript(`document.getElementById('nSet').click()`); await wait(2500);
+  out.phoneSet = await w2.webContents.executeJavaScript(`(async () => {
+    const lab = [...document.querySelectorAll('#setMr label.ck')].find(l => /סיכום בוקר/.test(l.textContent)); if (!lab) return 'no row ' + document.querySelectorAll('#setMr label').length;
+    const c = lab.querySelector('input'), want = !c.checked; c.checked = want; c.dispatchEvent(new Event('change'));
+    await new Promise(r => setTimeout(r, 2000)); return want + ':' + document.querySelectorAll('#setMr h3').length;
+  })()`);
+  out.phoneSetPc = await js(`document.getElementById('sMorning').checked`);
+  if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-set.png'), (await w2.webContents.capturePage()).toPNG());
+  await w2.webContents.executeJavaScript(`document.getElementById('nSer').click()`); await wait(2500);
+  out.phoneSer = await w2.webContents.executeJavaScript(`[...document.querySelectorAll('#serMr h2,#serMr h3')].map(h => h.textContent).join('|')`);
+  if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-ser.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-lib.png'), (await w2.webContents.capturePage()).toPNG());
@@ -184,7 +196,7 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) { await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click()`); await wait(300); fs.writeFileSync(path.join(__dirname, 'remote-fs.png'), (await w2.webContents.capturePage()).toPNG()); await w2.webContents.executeJavaScript(`document.getElementById('tvFsExit').click()`); }
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
+  const ok = /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
     out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;

@@ -44,6 +44,13 @@ svg.i{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
 .dot{width:8px;height:8px;border-radius:50%;background:var(--tally);display:inline-block;flex:0 0 auto}
 .s{color:var(--t2);font-size:.875rem}
 .m{color:var(--t3);font-size:.8125rem}
+.mr h2{font-size:1.125rem;margin:28px 0 8px}.mr h3{font-size:1rem;font-weight:600;margin:20px 0 6px}
+.mr p{margin:4px 0 8px;color:var(--t2);font-size:.875rem;overflow-wrap:anywhere}.mr pre{white-space:pre-wrap;font:inherit;font-size:.8125rem;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:50vh;overflow:auto}
+.mr label.f{display:flex;flex-direction:column;gap:4px;margin:8px 0}.mr label.f>span{color:var(--t2);font-size:.875rem}
+.mr label.ck{display:flex;gap:12px;align-items:center;min-height:48px;margin:2px 0}.mr label.ck input{width:24px;height:24px;flex:none;accent-color:var(--t1)}
+.mr .field{color:inherit;font:inherit}.mr input.field[type=number]{max-width:140px}
+.mr button.mb{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;margin:4px 0 4px 8px;border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--line2);color:inherit;font:inherit}
+.mr button.mb.pri{background:var(--t1);color:var(--bg);font-weight:600}.mr button.mb:disabled{opacity:.45}.mr button.mb[aria-pressed=true]{border-color:var(--t1)}
 .t{font-weight:500}
 .num{font-variant-numeric:tabular-nums}
 .live{position:relative;display:block;width:100%;border-radius:var(--r-card);overflow:hidden;aspect-ratio:16/9;background:var(--deep)}
@@ -218,6 +225,19 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
   <ul class="list" id="libList"></ul>
 </section>
 
+<section id="pSer" aria-labelledby="hSer" hidden>
+  <h2 id="hSer" class="sr">סדרות</h2>
+  <p class="m" id="serInfo" role="status" aria-live="polite"></p>
+  <div class="mr" id="serMr"></div>
+</section>
+
+<section id="pSet" aria-labelledby="hSet" hidden>
+  <h2 id="hSet" class="sr">הגדרות</h2>
+  <p class="m">ההגדרות של Recut במחשב - כל שינוי כאן נשמר שם מיד.</p>
+  <p class="m" id="setInfo" role="status" aria-live="polite"></p>
+  <div class="mr" id="setMr"></div>
+</section>
+
 <section id="pRemote" aria-labelledby="hRemote" hidden>
   <h2 id="hRemote" class="sr">שלט לסטרימר</h2>
   <div class="sel" id="tvSelRow" hidden><label class="sr" for="tvSel">סטרימר</label><select id="tvSel"></select></div>
@@ -287,6 +307,8 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
   <button id="nGuide" aria-label="לוח שידורים"><svg class="i" data-i="calendar"></svg>לוח</button>
   <button id="nLib"><svg class="i" data-i="film"></svg>ספרייה</button>
   <button id="nRemote"><svg class="i" data-i="remote"></svg>שלט</button>
+  <button id="nSer"><svg class="i" data-i="layers"></svg>סדרות</button>
+  <button id="nSet"><svg class="i" data-i="gear"></svg>הגדרות</button>
 </nav>
 
 <script>
@@ -313,6 +335,8 @@ const ICONS = {
   repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   replay: '<path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  layers: '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   del: '<path d="M10 5a2 2 0 0 0-1.3.5l-6.4 5.8a1 1 0 0 0 0 1.4l6.4 5.8a2 2 0 0 0 1.3.5H20a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6M18 9l-6 6"/>'
 };
 const icon = (n, cls) => '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[n] || '') + '</svg>';
@@ -353,14 +377,77 @@ function ask(msg, yes) {
   });
 }
 
+/* ---------- settings + series: the computer's own controls, mirrored (read there, worked there) ---------- */
+const MR = { set: { box: 'setMr', info: 'setInfo' }, series: { box: 'serMr', info: 'serInfo' } };
+let mrTimer = 0;
+async function mrLoad(which, act) {
+  const m = MR[which]; clearTimeout(mrTimer);
+  let r; try { r = await post('cmd', { cmd: 'mirror', args: Object.assign({ which }, act || {}) }); } catch (e) { $(m.info).textContent = e.message; return; }
+  if (r.ask && act && act.click) {
+    if (await ask(r.ask, 'כן')) return mrLoad(which, Object.assign({}, act, { yes: true }));
+  }
+  if (r.msg) toast(r.msg);
+  if (!r.ok && r.err) toast(r.err);
+  if (r.items) mrRender(which, r.items);
+  $(m.info).textContent = r.items ? '' : (r.err || 'Recut לא ענה');
+  mrTimer = setTimeout(() => mrTick(which), act ? 1500 : 4000); // pick up what changed (search results, statuses)
+}
+function mrTick(which) {
+  if (page !== (which === 'set' ? 'Set' : 'Ser') || document.hidden) return;
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('.mr') && a.tagName === 'SELECT') { mrTimer = setTimeout(() => mrTick(which), 4000); return; }
+  mrLoad(which);
+}
+function mrRender(which, items) {
+  const box = $(MR[which].box), act = document.activeElement, keep = act && box.contains(act) ? act.dataset.id : '';
+  const typing = keep && /^(INPUT|TEXTAREA)$/.test(act.tagName) && act.type !== 'checkbox' ? act : null; // keep the field being typed in as it is
+  const sel = typing ? [act.selectionStart, act.selectionEnd] : null;
+  box.textContent = '';
+  let n = 0;
+  for (const it of items) {
+    n++;
+    if (it.k === 's') { box.appendChild(el('h2', '', it.t)); continue; }
+    if (it.k === 'h') { box.appendChild(el('h3', '', it.t)); continue; }
+    if (it.k === 't') { box.appendChild(el(it.pre ? 'pre' : 'p', '', it.t)); continue; }
+    if (it.k === 'b') {
+      const b = el('button', 'mb' + (it.pri ? ' pri' : ''), it.t); b.dataset.id = it.id; b.disabled = !!it.dis;
+      if (it.aria && it.aria !== it.t) b.setAttribute('aria-label', it.aria);
+      if (it.pressed != null) b.setAttribute('aria-pressed', it.pressed);
+      b.onclick = () => { b.disabled = true; mrLoad(which, { id: it.id, click: true }); };
+      box.appendChild(b); continue;
+    }
+    if (it.k !== 'c') continue;
+    const send = v => mrLoad(which, { id: it.id, v });
+    if (it.type === 'checkbox' || it.type === 'radio') {
+      const l = el('label', 'ck'), c = el('input'); c.type = 'checkbox'; c.checked = !!it.v; c.disabled = !!it.dis; c.dataset.id = it.id;
+      c.onchange = () => send(c.checked); l.append(c, el('span', '', it.label || 'אפשרות')); box.appendChild(l); continue;
+    }
+    const l = el('label', 'f'), cap = el('span', '', it.label || 'שדה'); let c;
+    if (typing && typing.dataset.id === it.id) { l.append(cap, typing); box.appendChild(l); continue; }
+    if (it.type === 'select') { c = el('select', 'field'); for (const [v, t] of it.opts || []) { const o = el('option', '', t); o.value = v; c.appendChild(o); } c.value = it.v; c.onchange = () => send(c.value); }
+    else {
+      c = el('input', 'field'); c.type = /^(number|time|date|datetime-local|search|range|email|url)$/.test(it.type) ? it.type : 'text'; c.value = it.v;
+      if (it.min) c.min = it.min; if (it.max) c.max = it.max; if (it.step) c.step = it.step;
+      if (c.type === 'number') c.inputMode = 'numeric';
+      c.onchange = () => send(c.value);
+      c.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); c.blur(); } };
+      if (c.type === 'search') { let t = 0; c.oninput = () => { clearTimeout(t); t = setTimeout(() => send(c.value), 700); }; }
+    }
+    c.disabled = !!it.dis; c.dataset.id = it.id; l.append(cap, c); box.appendChild(l);
+  }
+  if (!n) box.appendChild(el('p', '', 'אין כאן כרגע מה להציג.'));
+  if (keep) { const e = box.querySelector('[data-id="' + keep + '"]'); if (e) { e.focus({ preventScroll: true }); if (e === typing && sel) try { e.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
+}
+
 /* ---------- tabs ---------- */
-const PAGES = { Home: 'pHome', Guide: 'pGuide', Lib: 'pLib', Remote: 'pRemote' };
+const PAGES = { Home: 'pHome', Guide: 'pGuide', Lib: 'pLib', Remote: 'pRemote', Ser: 'pSer', Set: 'pSet' };
 let page = 'Home';
 function show(name) {
   page = name;
   for (const [n, id] of Object.entries(PAGES)) { $(id).hidden = n !== name; const b = $('n' + n); if (n === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   if (name === 'Guide') { loadGuide(); renderWatch(); }
   if (name === 'Lib') loadLib();
+  if (name === 'Ser') mrLoad('series'); if (name === 'Set') mrLoad('set');
   if (name === 'Remote') { rtcTries = 0; startTvPic(); } else { if (document.body.classList.contains('fs')) setFs(false); if (pc) rtcStop(false); }
   if (name !== 'Lib') { const v = $('vid'); if (!v.paused) v.pause(); }
   window.scrollTo(0, 0);

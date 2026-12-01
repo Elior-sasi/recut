@@ -5268,6 +5268,8 @@ if (NATIVE_APP) (() => {
 
   /* ---------- the dialog ---------- */
   const dlgT = $('tvDlg');
+  // the phone's settings tab reads these controls: fill them first, like opening the tab does
+  window.__recutSetFresh = () => { try { renderAiStat(); renderLocalAi(); renderSet(); renderDisk(); if (R.drive) R.drive.status().then(renderDrive); } catch (e) { console.warn(e); } };
   const tabs = ['Guide', 'Sched', 'Vod', 'Tv', 'Set'];
   const showTab = name => {
     for (const t of tabs) {
@@ -6315,7 +6317,88 @@ if (NATIVE_APP) (() => {
   /* ---------- the phone: library + watch commands ---------- */
   const VIDEO = /\.(mp4|mkv|webm|mov|m4v|ts)$/i;
   const RTC = new Map();
+  /* ---------- the phone mirrors parts of this page (settings, series): it reads their controls and works them here ---------- */
+  let mirrorN = 0;
+  const MIRROR = {
+    set: () => [{ el: $('paneSet'), force: true }],
+    series: () => [{ el: $('serBox'), t: 'שם הפרק הבא (כרטיס הסדרה)' }, { el: $('serVod'), t: 'הסדרה שמוקלטת עכשיו' }, { el: $('serPanel'), t: 'בחירת סדרה לשמות הפרקים', force: true },
+      { el: $('vfList') && $('vfList').closest('.tvbox') }, { el: $('vName') && $('vName').closest('.tvbox') }]
+  };
+  const mirrorId = e => e.dataset.rm || (e.dataset.rm = 'm' + (++mirrorN));
+  const mText = e => String(e.textContent || '').replace(/\s+/g, ' ').trim();
+  // buttons that only make sense in front of the computer (file / folder dialogs, signing in in the PC's browser)
+  const mSkipBtn = b => /📂|העלה|📤/.test(b.textContent) || /onnect|Browse|Pick|File|Up$|dstHere/.test(b.id || '');
+  function mirrorList(which) {
+    const out = [];
+    const ctl = c => {
+      if (c.type === 'file' || c.type === 'hidden') return;
+      const l = c.closest('label');
+      let t = l ? [...l.childNodes].filter(n => n !== c).map(n => n.nodeType === 3 ? n.textContent : (n.matches && n.matches('input,select,textarea') ? ' … ' : n.textContent)).join('') : '';
+      t = t.replace(/\s+/g, ' ').trim() || c.getAttribute('aria-label') || c.placeholder || c.title || '';
+      if (c.type === 'password') { out.push({ k: 't', t: t + ': מוזן במחשב בלבד' }); return; }
+      const o = { k: 'c', id: mirrorId(c), type: c.tagName === 'SELECT' ? 'select' : c.tagName === 'TEXTAREA' ? 'text' : (c.type || 'text'), label: t, dis: c.disabled };
+      if (o.type === 'checkbox' || o.type === 'radio') o.v = c.checked; else o.v = c.value;
+      if (o.type === 'select') o.opts = [...c.options].map(x => [x.value, x.textContent.trim()]);
+      if (c.min) o.min = c.min; if (c.max) o.max = c.max; if (c.step) o.step = c.step;
+      out.push(o);
+    };
+    const walk = node => {
+      for (const ch of node.children) {
+        if (ch.hidden || ch.style.display === 'none') continue;
+        const tag = ch.tagName;
+        if (/^(SCRIPT|STYLE|IMG|CANVAS|VIDEO|svg|DIALOG)$/i.test(tag)) continue;
+        if (/^H[1-6]$/.test(tag) || tag === 'SUMMARY') { const t = mText(ch); if (t) out.push({ k: 'h', t }); continue; }
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag)) { ctl(ch); continue; }
+        if (tag === 'LABEL' && ch.querySelector('input,select,textarea')) { ch.querySelectorAll('input,select,textarea').forEach(ctl); continue; }
+        if (tag === 'BUTTON') {
+          const t0 = mText(ch), t = (t0.length <= 2 && ch.getAttribute('aria-label')) || t0 || ch.getAttribute('aria-label') || ''; // "›" alone → its label ("פרק קודם")
+          if (ch.getAttribute('aria-controls')) { const x = [...ch.querySelectorAll('b,small,span:not(:has(*))')].map(mText).filter(Boolean).join(' · ') || mText(ch); if (x) out.push({ k: 't', t: x }); continue; }
+          if (!t || mSkipBtn(ch)) continue;
+          out.push({ k: 'b', id: mirrorId(ch), t, aria: ch.getAttribute('aria-label') || '', dis: ch.disabled, pri: ch.classList.contains('primary'), pressed: ch.getAttribute('aria-pressed') });
+          continue;
+        }
+        if (!ch.querySelector('input,select,textarea,button,h1,h2,h3,h4,h5,h6,summary,label')) {
+          const t = tag === 'PRE' ? String(ch.textContent || '').trim() : mText(ch);
+          if (t) out.push({ k: 't', t, st: ch.getAttribute('role') === 'status' || ch.getAttribute('role') === 'alert', pre: tag === 'PRE' });
+          continue;
+        }
+        walk(ch);
+      }
+    };
+    for (const r of (MIRROR[which] || (() => []))()) {
+      if (!r.el || (r.el.hidden && !r.force)) continue;
+      if (r.t) out.push({ k: 's', t: r.t });
+      walk(r.el);
+    }
+    return out;
+  }
+  async function mirrorDo(a) {
+    const which = MIRROR[a.which] ? a.which : 'set';
+    let said = '';
+    if (which === 'set' && !a.id && $('paneSet').hidden && window.__recutSetFresh) { window.__recutSetFresh(); await new Promise(r => setTimeout(r, 300)); }
+    if (a.id) {
+      const e = document.querySelector('[data-rm="' + String(a.id).replace(/[^\w]/g, '') + '"]');
+      if (!e || !e.isConnected) return { ok: false, err: 'המסך במחשב השתנה - נסה שוב', items: mirrorList(which) };
+      // a question or message from the button comes back to the phone (and nothing waits on the computer's screen)
+      const c0 = window.confirm, a0 = window.alert, p0 = window.prompt;
+      window.confirm = m => { if (a.yes) return true; said = said || ('?' + m); return false; };
+      window.alert = m => { said = String(m); };
+      window.prompt = () => null;
+      try {
+        if (a.click) e.click();
+        else {
+          if (e.type === 'checkbox' || e.type === 'radio') e.checked = !!a.v; else e.value = String(a.v == null ? '' : a.v).slice(0, 500);
+          e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      } finally { window.confirm = c0; window.alert = a0; window.prompt = p0; }
+      await new Promise(r => setTimeout(r, 400));
+    }
+    const ask = said.startsWith('?') ? said.slice(1) : '';
+    return { ok: true, items: mirrorList(which), ask, msg: ask ? '' : said };
+  }
+  window.__recutMirror = { list: mirrorList, run: mirrorDo };
   const EXTRA_CMD = {
+    mirror(a) { return mirrorDo(a || {}); },
     // a series from VOD, started from the phone: Recut opens it (ADB, else AI) and records the episodes
     async vodStart(a) {
       const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '1')) : [];
