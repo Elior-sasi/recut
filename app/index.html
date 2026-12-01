@@ -4369,7 +4369,32 @@ if (NATIVE_APP) (() => {
     return [...got.values()].sort((a, b) => a.ep - b.ep);
   }
   // catch-up / VOD by name through the UI: search → result → episode tile focused (OK is pressed by the caller)
+  // Elior: TMDB and STING+ spell names differently (בורוטו / ברוטו, ג'י-טי / GT) - match STING+'s suggestions by words
+  // (single Hebrew letters spelled out = Latin letters: "ג'י-טי" ~ "GT"), and remember STING+'s spelling per title
+  const HE2LAT = { 'א': 'a', 'ב': 'b', 'ג': 'g', 'ד': 'd', 'ה': 'h', 'ז': 'z', 'ח': 'h', 'ט': 't', 'כ': 'k', 'ך': 'k', 'ל': 'l', 'מ': 'm', 'ם': 'm', 'נ': 'n', 'ן': 'n', 'ס': 's', 'ע': 'e', 'פ': 'p', 'ף': 'p', 'צ': 'z', 'ץ': 'z', 'ק': 'q', 'ר': 'r', 'ש': 's', 'ת': 't' };
+  const nameToks = t => {
+    const out = []; let run = '';
+    for (const w of U.loose(t).split(' ').filter(Boolean)) {
+      if (w.length === 1 && HE2LAT[w]) { run += HE2LAT[w]; continue; }
+      if (run) { out.push(run); run = ''; }
+      out.push(w);
+    }
+    if (run) out.push(run);
+    return out;
+  };
+  const nameMatch = (cand, title, alt) => {
+    const B = nameToks(cand), T = nameToks(title), A = new Set([...T, ...nameToks(alt || '')]);
+    if (!B.length || !T.length) return false;
+    if (U.loose(cand) === U.loose(title)) return true;
+    return B.filter(x => A.has(x)).length / Math.max(B.length, T.length) >= 0.75;
+  };
+  const stingMap = () => { try { return JSON.parse(localStorage.getItem('recutStingNames') || '{}'); } catch (_) { return {}; } };
+  const stingName = t => stingMap()[U.loose(t)] || '';
+  const rememberSting = (t, sp) => { if (!sp || U.loose(sp) === U.loose(t)) return; const m = stingMap(); m[U.loose(t)] = sp; try { localStorage.setItem('recutStingNames', JSON.stringify(m)); } catch (_) {} };
+  window.__recutStingName = t => stingName(t) || t;
+  window.__recutNameMatch = nameMatch;
   async function uiFindByName(host, title, which, note, opt = {}) {
+    const asked = title; title = stingName(title) || title; // a name STING+ spells its own way, learnt before
     const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
     // already on this show (its page, or its all-episodes grid - e.g. right after the previous episode): skip the search
     if (E && !opt.air && !opt.movie && !opt.list) {
@@ -4391,13 +4416,13 @@ if (NATIVE_APP) (() => {
     if (!(await uiClearSearch(host))) return { ok: false, err: 'לא הצלחתי לנקות את החיפוש הקודם' };
     note('מקליד "' + title + '"…');
     const want = U.norm(title);
-    const wl = U.loose(title);
+    let wl = U.loose(title);
     // VOD (a season / a film) shows up under "<text> (טקסט חופשי)"; a guide airing under the plain suggestion (CatchUp row)
     const wantFree = !opt.air;
     // the show itself, or one of its episodes ("דרגון בול GT - פרק 58", seen live): either way STING+ knows the title - stop typing
     // (also spares typing Latin letters like "GT", which STING+'s Hebrew keyboard doesn't have)
     const showOf = t => String(t || '').replace(/\s+-\s+פרק\s*\d+.*$/, '').trim();
-    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.loose(showOf(n.text)) === wl);
+    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && nameMatch(showOf(n.text), title, opt.alt));
     const typed = await uiType(host, title, sugg);
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
     if (typed.hit && wantFree) {
@@ -4407,8 +4432,8 @@ if (NATIVE_APP) (() => {
       const cur = ((uu && uu.nodes.find(n => n.id === 'widget_search_text')) || {}).text || '';
       const done = cur.replace(/_+$/, '');
       if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); await uiType(host, sp.slice(done.length)); }
-      title = sp;
-    }
+      title = sp; wl = U.loose(sp); rememberSting(asked, sp);
+    } else if (typed.hit) { const sp = showOf(typed.hit.text); if (sp) { rememberSting(asked, sp); } }
     if (!typed.hit) await U.sleep(1500);
     // a result whose text matches the title (not a keyboard key, not the menu)
     const wl2 = U.loose(title);
@@ -4665,7 +4690,7 @@ if (NATIVE_APP) (() => {
   const runsOf = eps => eps.reduce((r, e) => { const l = r[r.length - 1]; if (l && e === l[l.length - 1] + 1) l.push(e); else r.push([e]); return r; }, []);
   const epsLabel = eps => runsOf(eps).map(r => r.length > 1 ? r[0] + '-' + r[r.length - 1] : String(r[0])).join(', ');
   const vodParams = () => ({
-    name: $('vName').value.trim(), S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
+    name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
     remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked
   });
   $('vStart').onclick = () => startVod(vodParams(), null);
@@ -4764,7 +4789,7 @@ if (NATIVE_APP) (() => {
   function vpFill() { // the picked series → the recording form below
     const eps = vpChosen();
     if (!eps.length) { $('vpCheck').textContent = '⚠️ סמן לפחות פרק אחד'; return false; }
-    $('vName').value = VP.hit.title; $('vSeason').value = VP.S; $('vEps').value = epsLabel(eps);
+    $('vName').value = VP.hit.title; $('vName').dataset.alt = VP.hit.orig || ''; $('vName').dataset.for = VP.hit.title; $('vSeason').value = VP.S; $('vEps').value = epsLabel(eps);
     const mins = (VP.have || []).find(x => x.ep === eps[0]) || {};
     const rt = mins.min || (VP.eps.find(x => x.e === eps[0]) || {}).runtime || (VP.detail && VP.detail.runtime);
     if (rt) $('vLen').value = rt;
@@ -4832,7 +4857,10 @@ if (NATIVE_APP) (() => {
 
   let vodNav = null; // the search for the first episode, while it runs (before the recording)
   async function startVod(P, item) {
-    if (vod) { if (item) { item.status = 'failed'; item.note = 'כבר רצה הקלטת סדרה'; save(); } return; }
+    if (vod) { // another series is running: wait for it (Elior: 57 after 27-28) - checked again every 3 min
+      if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.end = Math.max(item.end || 0, item.start + 60e3); item.note = 'ממתין לסיום הסדרה שרצה'; save(); } else vStat('⚠️ כבר רצה הקלטת סדרה');
+      return;
+    }
     if (catchRun) { if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין לסיום ההקלטה מקאצ\'אפ'; save(); } else vStat('⚠️ כרגע רצה הקלטה מקאצ\'אפ - נסה כשהיא תסתיים'); return; }
     $('vNext').hidden = true;
     const fail = msg => { vodNav = null; if (!vod) $('vStop').disabled = true; vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg); } };
@@ -4881,7 +4909,7 @@ if (NATIVE_APP) (() => {
       $('vStart').disabled = true;
       const appLink = LS.get('recutTvApp', '');
       if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
-      const r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote).catch(e => ({ ok: false, err: e.message }));
+      const r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote, { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
       $('vStart').disabled = false;
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
       if (r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא: ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
@@ -5128,7 +5156,7 @@ if (NATIVE_APP) (() => {
             const E = v.E0 + v.live.length; v.navBusy = true; v.staticFrom = 0;
             vStat('📺 פותח את ' + fmtEp(v.S, E) + '…');
             const vlog = m => { try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + m); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} };
-            const find = () => uiFindByName(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => { vStat('📺 ' + fmtEp(v.S, E) + ': ' + m); vlog(fmtEp(v.S, E) + ': ' + m); });
+            const find = () => uiFindByName(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => { vStat('📺 ' + fmtEp(v.S, E) + ': ' + m); vlog(fmtEp(v.S, E) + ': ' + m); }, { alt: v.P && v.P.alt });
             find().then(async r => {
               if (!r.ok && !v.stopped && v.ctl.recording()) { vlog('נכשל: ' + r.err + ' - מנסה שוב'); await U.sleep(2000); r = await find(); } // one more try (a slow screen / a key that didn't land)
               vlog(r.ok ? 'נמצא ' + (r.tileTitle || '') : 'נכשל שוב: ' + r.err);

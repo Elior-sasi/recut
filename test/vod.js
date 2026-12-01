@@ -241,7 +241,10 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('VOD', JSON.stringify(res));
   console.log('ERRS', JSON.stringify(errs));
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
-  const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
+  // STING+ spells names its own way: matched by words (ג'י-טי = GT, בורוטו = ברוטו), not other shows of the franchise
+  const names = await win.webContents.executeJavaScript(`(() => { const m = window.__recutNameMatch; return [m('דרגון בול GT', "דרגון בול ג'י-טי"), m('ברוטו', 'בורוטו'), m('דרגון בול סופר', "דרגון בול ג'י-טי"), m('דרגון בול', "דרגון בול ג'י-טי"), m('Dragon Ball GT', "דרגון בול ג'י-טי", 'Dragon Ball GT')].join(','); })()`).catch(e => 'ERR ' + e.message);
+  console.log('NAMES', names);
+  const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
