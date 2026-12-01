@@ -86,6 +86,19 @@ video{width:100%;aspect-ratio:16/9;background:#000;display:block}
 .alabel{font-size:12px;color:var(--txt)}
 .cdline{font-size:12px;color:var(--dim)}
 .cdline b{color:var(--txt);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;font-weight:600}
+.vmeter{position:absolute;inset-inline-end:6px;top:8px;bottom:8px;display:flex;gap:2px;z-index:2;pointer-events:none;direction:ltr}
+.vmeter i{position:relative;width:7px;height:100%;background:#2e2e31;overflow:hidden;border-radius:1px}
+.vmeter i::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 calc(6.25% - 2px),#000a calc(6.25% - 2px) 6.25%)}
+.vmeter b{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,#3fb950 0 70%,#d4b83a 70% 90%,#e5484d 90%);background-position:bottom;background-repeat:no-repeat}
+.vmeter s{position:absolute;left:0;right:0;height:2px;background:#e8e8e8;bottom:0}
+.audrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vdb{margin-inline-start:auto;font-size:16px;font-weight:600;color:var(--txt);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;min-width:64px;text-align:end}
+.vdb.loud{color:#ff8a87}.vdb.quiet{color:#ff9b9b}
+.vualert{display:none;background:#3a1715;border:1px solid #e5484d;border-radius:6px;padding:6px 10px;color:#fff;font-size:13px;margin:6px 10px 0}
+.vualert.on{display:block}
+.smapw{padding:4px 10px 6px}.smapw[hidden]{display:none}
+.smap{display:block;width:100%;height:16px}
+.smapl{position:relative;height:14px;font-size:11px;color:var(--dim)}.smapl span{position:absolute;white-space:nowrap}
 .vu2{flex:1;min-width:160px;display:grid;gap:5px}
 .vuch{display:flex;align-items:center;gap:8px}.vuch b{width:14px;font-weight:500;color:var(--dim);font-size:12px}
 .vu{position:relative;flex:1;height:12px;background:#2a2a2d;direction:ltr;overflow:hidden}
@@ -678,6 +691,8 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="sMorning"> סיכום בוקר: מה הוקלט בלילה ומה נכשל (התראה אחת ב-8:00)</label>
       <label class="tvchk"><input type="checkbox" id="sLibDirs"> לסדר פרקים בתיקיות: "סדרה/עונה 1/" (גם ב-Drive)</label>
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
+      <label class="tvchk"><input type="checkbox" id="sEpCheck"> לבדוק כל פרק אחרי השמירה (אורך, קול, תמונה)</label>
+      <label class="tvchk"><input type="checkbox" id="sEpRedo"> פרק פגום - להקליט אותו שוב מ-STING+ אוטומטית (פעם אחת)</label>
       <h4>לוגואים של ערוצים שנלמדו</h4>
       <p class="tvnote">Recut זוכר את הלוגו שמצא בפרקים ובהקלטות (לכל תוכנית), ומשתמש בו לחיתוך מדויק ולזיהוי פרסומות. אפשר למחוק לוגו שנלמד לא נכון.</p>
       <ul class="tvlist" id="logoList" aria-label="לוגואים שנלמדו"></ul>
@@ -1030,6 +1045,7 @@ function askOverwrite(name, alt) {
 let lastSavedName = '';
 window.__recutDriveWatch = new Map(); // saved file path → its save-list row's Drive line
 // "<show> - עונה S פרק E[ - name].ext" / "<show> - S01E03[ - name].ext" → {show, S, E, epName}
+const epKey = (show, S, E) => String(show || '').replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase() + '|' + (+S || 1) + '|' + (+E);
 function parseEpName(name) {
   const base = String(name || '').replace(/\.[^.]+$/, '');
   let m = /^(.+?) - עונה (\d+) פרק (\d+)(?: - (.+))?$/.exec(base) || /^(.+?) - S(\d+)E(\d+)(?: - (.+))?$/i.exec(base);
@@ -1265,7 +1281,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })), queueRaw: (blob, raw, name, job) => { RAW_BY_BLOB.set(blob, raw); addToQueue(name, Object.assign({ blob }, job), 5); }, queueReset: () => { for (const i of queue) { i.status = 'removed'; if (i.el) i.el.remove(); } queue.length = 0; }, queueNames: () => queue.filter(i => i.status !== 'removed').map(i => i.name + '|' + i.job.s + '|' + (i.job.blob && i.job.blob.name)) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })), queueRaw: (blob, raw, name, job) => { RAW_BY_BLOB.set(blob, raw); addToQueue(name, Object.assign({ blob }, job), 5); }, queueReset: () => { for (const i of queue) { i.status = 'removed'; if (i.el) i.el.remove(); } queue.length = 0; }, addSource: (...a) => addSourceCard(...a), sources: () => sources, queueNames: () => queue.filter(i => i.status !== 'removed').map(i => i.name + '|' + i.job.s + '|' + (i.job.blob && i.job.blob.name)) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -1589,7 +1605,10 @@ document.getElementById('qsaveall').onclick = async () => {
 
 /* ---------- live VU meter (OBS-style level bar) ---------- */
 // two channels (L / R) of segments on a dB scale (-60..0) + a plain-words line: is there sound at all (Elior picked designs א + ב)
-function startVU(stream, fills, peaks, stEl) {
+// Elior 1.12 (design approved): two thin vertical columns on the picture's edge, one dB number, a "no sound" banner only
+// when there is none (15s while recording = a notification too), and a thin sound map of the whole recording with the
+// episode cuts (card.smapMark) - shown only while recording
+function startVU(stream, card) {
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC || !stream.getAudioTracks().length) return;
@@ -1599,29 +1618,81 @@ function startVU(stream, fills, peaks, stEl) {
     const ans = [0, 1].map(ch => { const a = ac.createAnalyser(); a.fftSize = 1024; split.connect(a, ch); return a; });
     if (ac.state === 'suspended') ac.resume().catch(() => {});
     const buf = new Float32Array(1024);
+    const fills = card.querySelectorAll('.vmeter b'), peaks = card.querySelectorAll('.vmeter s');
+    const dbEl = card.querySelector('.vdb'), alertEl = card.querySelector('.vualert');
+    const mapW = card.querySelector('.smapw'), cv = card.querySelector('.smap'), labs = card.querySelector('.smapl');
     const pk = [0, 0], pkT = [0, 0];
-    let lastSound = 0, shown = '';
-    const pctOf = m => m <= 0 ? 0 : Math.max(0, Math.min(100, (20 * Math.log10(m) + 60) / 60 * 100));
+    let lastSound = performance.now(), shown = '', dbAt = 0, secMax = -90, secAt = 0, notified = false;
+    let map = [], marks = [], recWas = false, drawAt = 0;
+    const dbOf = m => m <= 0 ? -90 : 20 * Math.log10(m);
+    const pctOf = db => Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+    const isRec = () => !!card.querySelector('.badge.live') && card.querySelector('.badge.live').style.display !== 'none';
+    card.smapMark = (label, sec) => { marks.push({ s: sec == null ? map.length : sec, label }); drawAt = 0; };
+    card.smapData = () => ({ map: map.slice(), marks: marks.slice() });
+    const draw = () => {
+      if (!cv || !cv.isConnected) return;
+      const W = cv.clientWidth || 300, H = 16, dpr = window.devicePixelRatio || 1;
+      if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+      const n = map.length; if (!n) return;
+      const cols = Math.max(1, Math.floor(W / 3)), per = Math.max(1, Math.ceil(n / cols)), bw = W / Math.ceil(n / per);
+      for (let c = 0, x = 0; c * per < n; c++, x += bw) {
+        let mx = -90; for (let k = c * per; k < Math.min(n, (c + 1) * per); k++) mx = Math.max(mx, map[k]);
+        const silent = mx < -55, h = silent ? 3 : Math.max(3, Math.round(pctOf(mx) / 100 * H));
+        g.fillStyle = silent ? '#e5484d' : '#3a7d48'; g.fillRect(x, H - h, Math.max(1, bw - 1), h);
+      }
+      g.fillStyle = '#fff';
+      labs.textContent = '';
+      marks.forEach((m, i) => {
+        const x = Math.min(W - 2, m.s / Math.max(n, 1) * W);
+        if (m.s > 0) g.fillRect(x, 0, 2, H);
+        const nextS = i + 1 < marks.length ? marks[i + 1].s : n, mid = (m.s + nextS) / 2 / Math.max(n, 1) * 100;
+        const sp = document.createElement('span'); sp.textContent = m.label; sp.style.left = Math.min(92, Math.max(0, mid - 4)) + '%'; labs.appendChild(sp);
+      });
+      cv.setAttribute('aria-label', 'מפת הקול: ' + Math.round(n / 60) + ' דקות' + (marks.length ? ', ' + marks.map(m => m.label).join(', ') : ''));
+    };
     (function loop() {
-      if (!fills[0] || !fills[0].isConnected) { ac.close().catch(() => {}); return; }
+      if (!card.isConnected) { ac.close().catch(() => {}); return; }
       const now = performance.now();
+      let lvl = -90;
       ans.forEach((an, ch) => {
         an.getFloatTimeDomainData(buf);
         let max = 0; for (let i = 0; i < buf.length; i++) { const d = Math.abs(buf[i]); if (d > max) max = d; }
-        if (max > 0) lastSound = now;
-        const pct = pctOf(max), f = fills[ch];
+        if (max > 0.001) lastSound = now;
+        const db = dbOf(max); lvl = Math.max(lvl, db);
+        const pct = pctOf(db), f = fills[ch];
         if (!f) return;
-        f.style.width = pct + '%';
-        f.style.backgroundSize = (f.parentNode.clientWidth || 200) + 'px 100%'; // zones stay put: green to -18 dB, amber to -6, red above
+        f.style.height = pct + '%';
+        f.style.backgroundSize = '100% ' + (f.parentNode.clientHeight || 100) + 'px'; // zones stay put: green to -18 dB, amber to -6, red above
         if (pct >= pk[ch] || now - pkT[ch] > 1500) { pk[ch] = pct; pkT[ch] = now; }
-        if (peaks[ch]) peaks[ch].style.left = pk[ch] + '%';
+        if (peaks[ch]) peaks[ch].style.bottom = pk[ch] + '%';
       });
-      if (stEl) { // digital silence for 2s = no sound reaching the card at all (a quiet scene is never exactly 0)
-        const t = now - lastSound > 2000 ? 'off' : 'on';
-        if (t !== shown) { shown = t; stEl.textContent = t === 'on' ? '🔊 יש סאונד' : '🔇 אין סאונד מהמקור - "תקן סאונד" בלשונית סטרימר, או לנתק ולחבר את ה-HDMI'; stEl.classList.toggle('off', t === 'off'); }
+      secMax = Math.max(secMax, lvl);
+      if (dbEl && now - dbAt > 250) {
+        dbAt = now;
+        const silentNow = now - lastSound > 2000;
+        dbEl.textContent = silentNow ? 'שקט' : Math.round(lvl) + ' dB';
+        dbEl.classList.toggle('loud', !silentNow && lvl > -3); dbEl.classList.toggle('quiet', silentNow);
+        dbEl.setAttribute('aria-label', 'עוצמת הקול ' + dbEl.textContent);
+      }
+      const rec = isRec();
+      if (rec && !recWas) { map = []; marks = []; secAt = now; notified = false; try { const ep = card.__recName && parseEpName(card.__recName); if (ep && ep.E) marks.push({ s: 0, label: 'פרק ' + ep.E }); } catch (_) {} }
+      if (rec && now - secAt >= 1000) { secAt = now; map.push(secMax); secMax = -90; if (now - drawAt > 2000) { drawAt = now; draw(); } }
+      if (mapW) mapW.hidden = !rec && !map.length;
+      recWas = rec;
+      if (alertEl) { // digital silence: no sound reaching the card at all (a quiet scene is never exactly 0)
+        const gap = now - lastSound, t = rec ? (gap > 15000 ? 'rec' : '') : (gap > 2000 ? 'src' : '');
+        if (t !== shown) {
+          shown = t;
+          alertEl.textContent = t === 'rec' ? '🔇 אין קול כבר 15 שניות - ההקלטה ממשיכה. לבדוק את הטלוויזיה / כבל ה-HDMI' : t === 'src' ? '🔇 אין סאונד מהמקור - "תקן סאונד" בלשונית סטרימר, או לנתק ולחבר את ה-HDMI' : '';
+          alertEl.classList.toggle('on', !!t);
+          if (t === 'rec' && !notified) { notified = true; try { window.__recutNotify && window.__recutNotify('Recut - אין קול בהקלטה', 'כבר 15 שניות לא מגיע קול מכרטיס הלכידה. ההקלטה ממשיכה.'); } catch (_) {} }
+          if (!t) notified = false;
+        }
       }
       requestAnimationFrame(loop);
     })();
+    addEventListener('resize', () => { drawAt = 0; });
   } catch (e) { /* meter is optional */ }
 }
 
@@ -1650,6 +1721,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     <div class="vwrap">
       <video autoplay muted playsinline></video>
       <div class="rectimer"><span class="dot"></span><span class="rt">00:00</span></div>
+      ${hasAudio ? '<div class="vmeter" aria-hidden="true"><i><b></b><s></s></i><i><b></b><s></s></i></div>' : ''}
     </div>
     <div class="row">
       <button class="btn recstop" title="הקלט / עצור">●</button>
@@ -1672,7 +1744,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     </div>
     <div class="row schedstrow" style="display:none"><span class="mini schedst" style="color:var(--acc);font-size:12.5px"></span></div>
     ${hasAudio
-      ? `<div class="row"><button class="btn small mon" aria-pressed="false">🔇 הסאונד כבוי במחשב - לחץ לשמוע</button><div class="vu2" aria-label="מד שמע"><div class="vuch"><b>L</b><div class="vu"><div class="vufill"></div><div class="vupeak"></div></div></div><div class="vuch"><b>R</b><div class="vu"><div class="vufill"></div><div class="vupeak"></div></div></div><div class="vuscale" aria-hidden="true"><span style="left:0;transform:none">-60</span><span style="left:50%">-30</span><span style="left:70%">-18</span><span style="left:90%">-6</span><span style="left:100%;transform:translateX(-100%)">0 dB</span></div><div class="vust" role="status" aria-live="polite">…</div></div></div>`
+      ? `<div class="vualert" role="status" aria-live="polite"></div><div class="row audrow"><button class="btn small mon" aria-pressed="false">🔇 הסאונד כבוי במחשב - לחץ לשמוע</button><span class="vdb" role="img" aria-label="עוצמת הקול">—</span></div><div class="smapw" hidden><canvas class="smap" role="img" aria-label="מפת הקול של ההקלטה"></canvas><div class="smapl" aria-hidden="true"></div></div>`
       : `<div class="row" style="color:var(--dim);font-size:11.5px">⚠️ אין ערוץ שמע ממקור זה — סגור ופתח מחדש את המקור ובחר "ערוץ אודיו" בחלון הבחירה</div>`}`;
   grid.appendChild(card);
 
@@ -1758,7 +1830,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       video.muted = !video.muted;
       setMon();
     };
-    startVU(stream, card.querySelectorAll('.vufill'), card.querySelectorAll('.vupeak'), card.querySelector('.vust'));
+    startVU(stream, card);
   }
   const recBtn = card.querySelector('.recstop');
   const timerEl = card.querySelector('.timer');
@@ -1779,6 +1851,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   let recOpts = {};
   const startRec = async (opts = {}) => {
     recOpts = Object.assign({}, opts || {});
+    card.__recName = recOpts.name || '';
     // no name given (record button, hotkey, phone): the series card's next episode only if that series is what's on
     if (!recOpts.name && NATIVE_APP) { try { recOpts.name = await autoRecName(); } catch (_) {} }
     if (recOpts.stopAfter > 0) {
@@ -3510,7 +3583,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, rawAuto: false, rawDays: 3, lowGb: 20 };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, epCheck: true, epRedo: true, rawAuto: false, rawDays: 3, lowGb: 20 };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -3526,6 +3599,7 @@ if (NATIVE_APP) (() => {
   const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const notify = (t, b) => { try { R.bg.notify(t, b); } catch (_) {} try { if (cfg.ntfy && cfg.ntfyTopic && R.remote) R.remote.push(cfg.ntfyTopic, t.replace(/^Recut - /, ''), b); } catch (_) {} };
+  window.__recutNotify = notify;
 
   $('tvBtn').style.display = '';
   const save = () => { LS.set('recutSched', store); afterChange(); };
@@ -4674,6 +4748,8 @@ if (NATIVE_APP) (() => {
   /* ---------- series from VOD: record episode after episode, then split ---------- */
   let vod = null;
   const vStat = t => { $('vStat').textContent = t; };
+  // the card's sound map: a white line where an episode ended, the next one's number after it
+  const smapMark = v => { try { const c = v.ctl && v.ctl.card; if (c && c.smapMark) c.smapMark('פרק ' + (v.E0 + v.live.length), Math.round(v.live[v.live.length - 1])); } catch (_) {} };
   const fmtEp = (S, E) => 'עונה ' + S + ' פרק ' + E;
   // "1, 4-7" → [1, 4, 5, 6, 7]
   const parseEps = txt => {
@@ -4841,6 +4917,7 @@ if (NATIVE_APP) (() => {
   const hk = (show, S, E) => String(show || '').replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase() + '|' + (+S) + '|' + (+E);
   let have = LS.get('recutHave', {}), haveSeeded = false;
   window.__recutHaveAdd = ep => { have[hk(ep.show, ep.S, ep.E)] = Date.now(); LS.set('recutHave', have); };
+  window.__recutHaveDel = ep => { delete have[hk(ep.show, ep.S, ep.E)]; LS.set('recutHave', have); };
   async function seedHave() { // what the save folder already holds (its root + library folders)
     if (haveSeeded || !outDir) return; haveSeeded = true;
     const walk = async (dir, depth, path) => { for await (const [n, h] of dir.entries()) {
@@ -5116,7 +5193,7 @@ if (NATIVE_APP) (() => {
       else {
         // (the length from STING+'s tile is exact: 90% - a black + silent scene change at 16 of 23 minutes ended a recording, seen live)
         if (!v.adb && darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * 600) {
-          lastEnd = now; v.live.push((now - v.t0) / 1000);
+          lastEnd = now; v.live.push((now - v.t0) / 1000); smapMark(v);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים · מקליט את ' + fmtEp(v.S, v.E0 + v.live.length));
           if (v.live.length >= v.N) { setTimeout(() => { v.stopWhy = 'black end, last'; v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
           else if (v.pauseAtEnd) { v.pause = true; v.userStop = true; clearInterval(iv); vStat('⏸ הפרק הסתיים - משהה את הסדרה'); setTimeout(() => { v.stopped = true; v.ctl.stop(); }, 3000); }
@@ -5149,7 +5226,7 @@ if (NATIVE_APP) (() => {
         uiRead(v.host).then(u => {
           const back = u && u.nodes.some(n => /widget_horizontal_container_item_title|widget_actionmenu_content_info_title|widget_main_hub_menu_item_text/.test(n.id));
           if (!back || !v.ctl.recording() || v.stopped) return;
-          lastEnd = v.staticFrom || now; v.live.push((lastEnd - v.t0) / 1000);
+          lastEnd = v.staticFrom || now; v.live.push((lastEnd - v.t0) / 1000); smapMark(v);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים (STING+ חזר לדף התוכנית)');
           if (v.live.length >= v.N || v.pauseAtEnd) { if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; } clearInterval(iv); v.stopWhy = 'page back, ' + v.live.length + '/' + v.N; v.stopped = true; v.ctl.stop(); }
           else { // more episodes: STING+ doesn't play on by itself - open the next one the same way (search → episode → לצפייה)
@@ -5454,6 +5531,7 @@ if (NATIVE_APP) (() => {
       const epn = same ? ((SR.eps[nums[i][0]] || []).find(x => x.e === nums[i][1]) || {}).name : '';
       const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + (same && SR.withName && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
       const multi = segs && segs.length > 1;
+      try { (window.__recutExpect = window.__recutExpect || {})[epKey(v.name, nums[i][0], nums[i][1])] = Math.round(v.L); } catch (_) {}
       addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: multi ? 'precise' : 'smart', precise: !!multi, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
     if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
@@ -6138,7 +6216,7 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpRedo: 'epRedo', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -6360,6 +6438,29 @@ if (NATIVE_APP) (() => {
     try { const r = await R.meta.search(show); const h = r && r.ok && r.list[0]; posterFor[show] = h && h.poster ? h.poster : ''; } catch (_) { posterFor[show] = ''; }
     return posterFor[show];
   }
+  // Elior 1.12 (feature 1): every saved episode is checked - length, sound, picture. A broken one (episode 28 came out
+  // silent) is re-recorded from STING+'s VOD once, by itself; the broken file stays (the new one is "(2)")
+  async function checkEp(p, name, ep) {
+    try {
+      const r = await R.check(p); if (!r || !r.ok || !r.dur) return;
+      const exp = (window.__recutExpect || {})[epKey(ep.show, ep.S, ep.E)] || 0;
+      const why = [];
+      if (!r.hasAudio || r.sil > r.dur * 0.5 || r.silMax > 90) why.push('בלי קול' + (r.hasAudio ? ' (' + Math.round(r.sil / 60) + ' דק\' שקט)' : ''));
+      if (r.blk > r.dur * 0.4) why.push('מסך שחור (' + Math.round(r.blk / 60) + ' דק\')');
+      if (exp && r.dur < exp * 0.85) why.push('קצר מדי (' + Math.round(r.dur / 60) + ' מתוך ' + Math.round(exp / 60) + ' דק\')');
+      const log = LS.get('recutChecks', []);
+      log.push({ name, t: Date.now(), ok: !why.length, why: why.join(', '), dur: Math.round(r.dur) }); LS.set('recutChecks', log.slice(-80));
+      if (!why.length) return;
+      const key = epKey(ep.show, ep.S, ep.E), redo = LS.get('recutRedo', {});
+      if (window.__recutHaveDel) window.__recutHaveDel(ep); // not "already saved" any more
+      if ((redo[key] || 0) >= 1 || cfg.epRedo === false || !window.__recutSchedVod) { notify('Recut - פרק פגום', name + ': ' + why.join(', ') + '. לא מקליט שוב אוטומטית (כבר ניסיתי פעם אחת).'); return; }
+      redo[key] = (redo[key] || 0) + 1; LS.set('recutRedo', redo);
+      const P = { name: ep.show, S: ep.S, eps: [ep.E], L: exp || 30 * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, allowDup: true, redoOf: name };
+      const res = await window.__recutSchedVod(P, Date.now() + 2 * 60e3);
+      notify('Recut - פרק פגום, מקליט שוב', name + ': ' + why.join(', ') + (res && res.ok ? '. יוקלט שוב מ-STING+ ' + (res.msg || '') + ' (ממתין אם משהו אחר רץ).' : '. לא הצלחתי לתזמן הקלטה חוזרת: ' + (res && res.err || '')));
+    } catch (_) {}
+  }
+  window.__recutCheckEp = (p, name) => { const ep = parseEpName(name); return ep ? checkEp(p, name, ep) : null; };
   window.__recutAfterSave = async (...a) => {
     // never fail silently (1.12: two saved episodes never reached Drive and nothing said why)
     try { await afterSave(...a); } catch (e) { notify('Recut - השליחה ל-Drive נכשלה', (a[1] || '') + ': ' + (e && e.message || e)); }
@@ -6378,6 +6479,7 @@ if (NATIVE_APP) (() => {
       const poster = ep ? await showPoster(ep.show) : mv ? await showPoster(mv[1]) : '';
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
+    if (ep && cfg.epCheck !== false && R.check) checkEp(p, name, ep); // in the background, the upload doesn't wait
     if (!R.drive || !cfg.drive) return;
     fileNames.set(p, name); if (dir) fileDirs.set(p, dir);
     const st = await R.drive.status();

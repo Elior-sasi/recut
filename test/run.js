@@ -113,6 +113,21 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('QUEUE', qr);
   if (qr !== '1:1:פרק 9.mp4|12.5|rec_q.mp4') bad.push('queue restore ' + qr);
   if (clips !== '1:rec_a.mp4:שם ששונה:1:שם ששונה:0') bad.push('clip restore ' + clips);
+  // the saved-episode check: a clip with sound passes, a silent one is "בלי קול" and gets one automatic re-record
+  const SIL = path.join(__dirname, 'in_silent.mp4');
+  if (!fs.existsSync(SIL)) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=12', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', SIL]);
+  const chk = await win.webContents.executeJavaScript(`(async () => {
+    const a = await window.recut.check(${JSON.stringify(IN)}), b = await window.recut.check(${JSON.stringify(SIL)});
+    localStorage.removeItem('recutRedo'); localStorage.removeItem('recutChecks');
+    let asked = null; const keep = window.__recutSchedVod; window.__recutSchedVod = async (P, t) => { asked = P; return { ok: true, msg: 'x' }; };
+    await window.__recutCheckEp(${JSON.stringify(SIL)}, 'בדיקה - עונה 2 פרק 5.mp4');
+    await window.__recutCheckEp(${JSON.stringify(SIL)}, 'בדיקה - עונה 2 פרק 5.mp4');
+    window.__recutSchedVod = keep;
+    const log = JSON.parse(localStorage.getItem('recutChecks') || '[]');
+    return [Math.round(a.dur), a.sil < 1, Math.round(b.sil), asked && asked.name + '/' + asked.S + '/' + asked.eps.join() + '/' + asked.allowDup, log.length, log[0] && log[0].why].join('|');
+  })()`).catch(e => 'ERR ' + e.message);
+  console.log('CHECK', chk);
+  if (!/^12\|true\|1[12]\|בדיקה\/2\/5\/true\|2\|בלי קול/.test(chk)) bad.push('episode check ' + chk);
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
   if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');
