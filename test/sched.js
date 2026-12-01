@@ -9,7 +9,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(() => setTimeout(async () => {
   const win = BrowserWindow.getAllWindows()[0];
   const errs = [];
-  win.webContents.on('console-message', e => { if (e.level === 'error') errs.push(e.message); });
+  win.webContents.on('console-message', e => { if (process.env.DBG) console.log('PAGE', e.level, e.message); if (e.level === 'error') errs.push(e.message); });
   await wait(2500);
   const js = c => win.webContents.executeJavaScript(c, true);
   await js(`localStorage.removeItem('recutSched'); localStorage.setItem('recutGuideView', JSON.stringify('list')); location.reload()`).catch(() => {});

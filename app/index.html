@@ -3103,7 +3103,7 @@ async function openHdmi(p) {
   const { devId, choice, w, h, fps } = p;
   // one card per capture device: opening it again just brings the open one forward
   const already = sources.find(x => x.kind === 'hdmi' && (x.deviceId === devId || (p.devLabel && x.deviceLabel === p.devLabel)) && x.card && x.card.isConnected);
-  if (already) { try { already.card.scrollIntoView({ block: 'center' }); already.card.focus(); } catch (_) {} return already; }
+  if (already) { try { already.card.scrollIntoView({ block: 'center' }); already.card.focus(); } catch (_) {} return { ctl: already, stream: already.stream || null }; }
   let audio = false;
   if (choice !== '__none') {
     let aid = null;
@@ -3171,10 +3171,20 @@ async function freeCard(prefLabel) {
   throw new Error(prefLabel ? 'כרטיס הלכידה "' + prefLabel + '" תפוס או לא מחובר' : 'כל כרטיסי הלכידה תפוסים או לא מחוברים');
 }
 /* reopen a saved HDMI source without the dialog (for scheduled recordings) */
+const hdmiOpening = new Map(); // a card being opened right now (start-up + a scheduled recording must not open it twice)
 async function openSavedHdmi(cfg) {
   let p = cfg || null;
   if (!p) try { p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); } catch (_) {}
   if (!p) throw new Error('עוד לא נפתח אף מקור HDMI - פתח פעם אחת את "📡 מקור HDMI"');
+  const key = p.devLabel || p.devId || '';
+  if (hdmiOpening.has(key)) return hdmiOpening.get(key);
+  const already = sources.find(x => x.kind === 'hdmi' && x.deviceLabel === p.devLabel && !x.recording());
+  if (already) return already;
+  const pr = openSavedHdmi0(p).finally(() => hdmiOpening.delete(key));
+  hdmiOpening.set(key, pr);
+  return pr;
+}
+async function openSavedHdmi0(p) {
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
   const d = devs.find(x => x.deviceId === p.devId) || devs.find(x => p.devLabel && x.label === p.devLabel);
   if (!d) throw new Error('כרטיס הלכידה "' + (p.devLabel || '') + '" לא מחובר');
@@ -3211,7 +3221,7 @@ document.getElementById('devOpen').onclick = async () => {
     const { stream: s } = await openHdmi(params);
     saveCardCfg(params);
     dlg.close();
-    if (choice !== '__none' && s.getAudioTracks().length === 0) {
+    if (choice !== '__none' && s && s.getAudioTracks().length === 0) {
       showErr('ℹ️ המקור נפתח בלי שמע — הזיהוי האוטומטי לא מצא את ערוץ האודיו של הכרטיס.\nסגור את המקור, פתח שוב את "📡 מקור HDMI", ובשדה "ערוץ אודיו" בחר ידנית את הערוץ של כרטיס הלכידה (בדרך כלל נקרא "Digital Audio Interface" או שם דומה לשם הכרטיס).');
     }
     const got = s.getVideoTracks()[0].getSettings();
