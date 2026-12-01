@@ -120,7 +120,7 @@ app.whenReady().then(() => setTimeout(async () => {
           if (screen === 'search') {
             if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } continue; }
             if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
-            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; continue; }
+            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) { screen = 'series'; inEps = false; epI = 0; } continue; }
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = Math.max(0, fr - 1);
             if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }

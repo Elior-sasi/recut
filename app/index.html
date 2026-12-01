@@ -3827,7 +3827,7 @@ if (NATIVE_APP) (() => {
     let same = 0, lastKey = '', prev = '', single = false, lost = 0;
     for (let i = 0; i < maxSteps; i++) {
       const u = await uiRead(host); if (!u) return null;
-      if (!u.focus) { if (++lost > 2) return null; await uiKeys([lost === 1 ? 'down' : 'up'], host); await U.sleep(500); continue; }
+      if (!u.focus) { if (++lost > 3) return null; await uiKeys([lost === 1 ? 'up' : 'down'], host); await U.sleep(500); continue; }
       const t = pick(u); if (!t) return null;
       const f = u.focus.b, tb = t.b;
       if (tb.cx >= f.x1 && tb.cx <= f.x2 && tb.cy >= f.y1 - 8 && tb.cy <= f.y2 + 60) return u;
@@ -4043,13 +4043,20 @@ if (NATIVE_APP) (() => {
     let u = await uiRead(host);
     for (let i = 0; i < 4 && u && !pickRes(u); i++) { await U.sleep(1500); u = await uiRead(host); }
     const searchBtn = uu => uu.nodes.find(n => n.id === 'widget_notification_action_text' && /^חיפוש$/.test((n.text || '').trim()));
-    if (u && !pickRes(u) && wantFree && searchBtn(u)) { // no free-text suggestion: the "חיפוש" button does the same
+    // the UI tree doesn't report the focus on a suggestion (seen live), so: VOD → the "חיפוש" button (= the free-text search);
+    // a plain suggestion → from that button, DOWN as many times as its place in the list
+    if (u && wantFree && searchBtn(u)) {
       note('מחפש "' + title + '"…');
-      if (!(await uiMoveTo(host, searchBtn, 20))) return { ok: false, err: 'לא הגעתי לכפתור החיפוש' };
+      if (!(await uiMoveTo(host, searchBtn, 25))) return { ok: false, err: 'לא הגעתי לכפתור החיפוש' };
     } else {
-      if (!u || !pickRes(u)) return { ok: false, err: 'לא מצאתי את "' + title + '" בתוצאות החיפוש' };
+      const t = u && pickRes(u);
+      if (!t) return { ok: false, err: 'לא מצאתי את "' + title + '" בתוצאות החיפוש' };
       note('בוחר את "' + title + '" בתוצאות…');
-      if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
+      if (t.id === 'widget_suggestion_text' && searchBtn(u)) {
+        const idx = u.nodes.filter(n => n.id === 'widget_suggestion_text').sort((a, b) => a.b.y1 - b.b.y1).indexOf(t);
+        if (!(await uiMoveTo(host, searchBtn, 25))) return { ok: false, err: 'לא הגעתי לרשימת ההצעות' };
+        await uiKeys(Array(idx + 1).fill('down'), host); await U.sleep(600);
+      } else if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
     }
     await uiKeys(['ok'], host); await U.sleep(2500);
     if (opt.movie) { // a film: its page is the target (the watch button has the focus); its length from the info line
