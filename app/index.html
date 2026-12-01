@@ -5012,7 +5012,7 @@ if (NATIVE_APP) (() => {
       v_navigated = true;
     }
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
-      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: adbNav };
+      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: adbNav || !!window.__recutAdbOn }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
     // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
     if (adbNav) { vod.seen[0] = { S, E: E0 }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
