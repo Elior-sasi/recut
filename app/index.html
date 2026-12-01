@@ -3181,6 +3181,20 @@ async function openSavedHdmi(cfg) {
   return (await openHdmi(Object.assign({}, p, { devId: d.deviceId }))).ctl;
 }
 
+/* on start: reopen the capture card used last (no dialog); if it isn't plugged in yet, as soon as it is */
+(function autoOpenLast() {
+  if (!NATIVE_APP) return;
+  let done = false;
+  const tryOpen = async () => {
+    if (done || sources.some(x => x.kind === 'hdmi')) { done = true; return; }
+    let p = null; try { p = JSON.parse(localStorage.getItem('recutLastHdmi') || 'null'); } catch (_) {}
+    if (!p || isCam(p.devLabel)) { done = true; return; }
+    try { await openSavedHdmi(p); done = true; } catch (_) {}
+  };
+  setTimeout(tryOpen, 1500);
+  try { navigator.mediaDevices.addEventListener('devicechange', () => setTimeout(tryOpen, 1500)); } catch (_) {}
+})();
+
 document.getElementById('devOpen').onclick = async () => {
   stopDevPreview(); // the card can't be opened twice at once on Windows
   await new Promise(r => setTimeout(r, 250));
