@@ -62,7 +62,8 @@ app.whenReady().then(() => setTimeout(async () => {
     if (oldList == null) localStorage.removeItem('recutHdmiList'); else localStorage.setItem('recutHdmiList', oldList);
     // after the in-between recording: back to the series (or a note when AI navigation isn't ready)
     localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700, ai:false }, at: now0, sawRec:true, idleFrom: now0 - 120e3 }));
-    T.seriesTick(now0);
+    const keep = items.splice(0); // nothing else due (other tests' leftovers in a reused profile)
+    T.seriesTick(now0); items.push(...keep);
     const z2 = JSON.parse(localStorage.getItem('recutVodPaused') || 'null');
     auto.resumeOrTell = !z2 || !!z2.told;
     localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700 }, at: now0 }));
@@ -141,7 +142,7 @@ app.whenReady().then(() => setTimeout(async () => {
           for (let e = 1; e <= EPS; e++) {
             const r = Math.floor((e - 1) / 4) - top, c = (e - 1) % 4; if (r < 0 || r > 2) continue;
             const x = 1600 - c * 440, y = 150 + r * 300;
-            nodes.push({ text: '', id: 'tile', bounds: B(x - 300, y, x + 200, y + 250), focused: gi === e - 1 });
+            nodes.push({ text: '', id: 'tile', bounds: B(Math.max(0, x - 300), y, x + 200, y + 250), focused: gi === e - 1 });
             nodes.push({ text: 'ברוטו - פרק ' + e, id: 'widget_horizontal_container_item_title', bounds: B(x, y + 250, x + 184, y + 280) });
             nodes.push({ text: 'פרק ' + e + ' | 23 דקות', id: 'widget_horizontal_container_item_duration', bounds: B(x + 5, y + 287, x + 183, y + 310) });
           }
@@ -221,6 +222,10 @@ app.whenReady().then(() => setTimeout(async () => {
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
       const g3 = await window.__recutUi.find('h', 'ברוטו', 'עונה 1', () => {}, { list: true });
       out.grid = [g1.ok && g1.ep, g2.ok && g2.ep, g3.ok && g3.list.length].join(',') + (g1.err || '') + (g2.err || '');
+      // next episode while still in the grid (after the previous one): no search, straight to it
+      screen = 'grid'; gi = 26; typed = '';
+            const g4 = await window.__recutUi.find('h', 'בורוטו', 'עונה 1 פרק 28');
+      out.grid += '|' + (g4.ok && g4.ep === 28 && typed === '' ? 'direct' : (g4.err || 'ep ' + g4.ep + ' typed ' + typed));
       EPS = 6;
       out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
@@ -238,7 +243,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
