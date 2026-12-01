@@ -306,6 +306,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
     </button>
     <button class="btn small" id="serNext" aria-label="פרק הבא">‹</button>
   </div>
+  <span id="cdChip" role="timer" aria-label="ספירה לאחור לשלב הבא" class="btn small" hidden style="cursor:default;pointer-events:none;font-variant-numeric:tabular-nums"></span>
   <div id="serVod" role="group" aria-label="הקלטת סדרה מ-VOD" hidden style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <span id="serVodTxt" role="status" aria-live="polite" class="btn small" style="cursor:default;pointer-events:none"></span>
     <button class="btn small" id="serVodEnd">השהה בסוף הפרק</button>
@@ -4818,6 +4819,7 @@ if (NATIVE_APP) (() => {
       if (an) { an.getFloatTimeDomainData(buf); for (const x of buf) rms += x * x; rms = Math.sqrt(rms / buf.length); }
       const silent = !an || rms < 0.004;
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
+      v.epFrom = lastEnd;
       if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
       // ADB: STING+'s pages are never black - the episode starts with the player's black/loading screen (not by sound: pages can play sound)
       if (v.adb && v.waitPlay) {
@@ -4907,7 +4909,8 @@ if (NATIVE_APP) (() => {
       }
       if (!v.live.length || v.live.length < v.N) {
         const el2 = Math.round((now - v.t0) / 1000);
-        if (!v.staticFrom) vStat('● מקליט ' + fmtEp(v.S, v.E0 + v.live.length) + ' (' + (v.live.length + 1) + ' מתוך ' + v.N + ') · ' + fmtHMS(el2));
+        const left = Math.round((v.epFrom + v.L * 1000 - now) / 1000);
+        if (!v.staticFrom) vStat('● מקליט ' + fmtEp(v.S, v.E0 + v.live.length) + ' (' + (v.live.length + 1) + ' מתוך ' + v.N + ') · ' + fmtHMS(el2) + (left > 0 ? ' · הפרק נגמר בעוד כ-' + fmtHMS(left) : ' · הפרק אמור להיגמר עכשיו'));
       }
     }, 1000);
   }
@@ -5813,6 +5816,28 @@ if (NATIVE_APP) (() => {
     || (window.__recutFinalizing && window.__recutFinalizing()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
     || queue.some(q => q.status === 'encoding');
+  // what happens next and when (Elior: "ספירה לאחור בין דברים")
+  function countdown() {
+    const now = Date.now();
+    if (vod && vod.ctl) {
+      const E = vod.E0 + vod.live.length;
+      if (vod.navBusy) return { what: 'פותח את ' + fmtEp(vod.S, E), at: null };
+      if (vod.waitPlay) return { what: 'מחכה ש' + fmtEp(vod.S, E) + ' יתחיל', at: null };
+      if (vod.epFrom) return { what: fmtEp(vod.S, E) + ' נגמר', at: vod.epFrom + vod.L * 1000, then: vod.live.length + 1 < vod.N ? 'ואז ' + fmtEp(vod.S, E + 1) : 'ואז שמירה' };
+    }
+    const nx = store.items.filter(i => i.status === 'pending' && i.start > now).sort((a, b) => a.start - b.start)[0];
+    if (nx) return { what: 'ההקלטה הבאה: ' + nx.title, at: nx.start - (nx.type === 'vod' || nx.type === 'catchup' ? 0 : cfg.padB * 60e3) };
+    return null;
+  }
+  window.__recutCountdown = countdown;
+  const cdFmt = ms => { const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  window.__recutCdFmt = cdFmt;
+  setInterval(() => {
+    const c = countdown(), el = document.getElementById('cdChip'); if (!el) return;
+    if (!c || (c.at && c.at - Date.now() > 12 * 3600e3)) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = '⏱ ' + c.what + (c.at ? ' בעוד ' + cdFmt(c.at - Date.now()) : '…') + (c.then ? ' · ' + c.then : '');
+  }, 1000);
   function remoteState() {
     const now = Date.now();
     const recs = sources.filter(x => x.recording());
@@ -5832,7 +5857,7 @@ if (NATIVE_APP) (() => {
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
       rules: store.rules.map(r => ({ chId: r.chId, title: r.title })),
-      adb: !!window.__recutAdbOn, watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', vodPauseEnd: !!(vod && vod.pauseAtEnd), vodPaused: (() => { const z = vodPaused(); return z ? z.P.name + ' - נשארו פרקים ' + epsLabel(z.P.eps) : ''; })(), hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || ''
+      adb: !!window.__recutAdbOn, watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', vodPauseEnd: !!(vod && vod.pauseAtEnd), vodPaused: (() => { const z = vodPaused(); return z ? z.P.name + ' - נשארו פרקים ' + epsLabel(z.P.eps) : ''; })(), hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || '', next: countdown()
     };
   }
   const previewSrc = () => sources.find(x => x.recording() && x.kind === 'hdmi') || sources.find(x => x.recording()) || sources.find(x => x.kind === 'hdmi' && x.hasSignal && x.hasSignal());
