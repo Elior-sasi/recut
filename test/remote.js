@@ -97,7 +97,7 @@ app.whenReady().then(() => setTimeout(async () => {
       const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('lib-test', { create: true }); prev = T.setOutDir(dir);
       for await (const k of dir.keys()) await dir.removeEntry(k, { recursive: true });
       await T.saveOut(new Blob(['x']), 'ברוטו - עונה 1 פרק 3 - שיעור.mp4', true);
-      const f = await (await (await dir.getDirectoryHandle('ברוטו')).getDirectoryHandle('עונה 1')).getFileHandle('ברוטו - עונה 1 פרק 3 - שיעור.mp4');
+      const f = await (await (await dir.getDirectoryHandle('ברוטו')).getDirectoryHandle('עונה 1')).getFileHandle('פרק 3 - שיעור.mp4'); // short name inside the season folder
       const p = window.__recutParseEpName('ברוטו - S01E04.mp4');
       return !!f && (await window.__recutHaveEp('ברוטו', 1, 3)) && !(await window.__recutHaveEp('ברוטו', 1, 9)) && p.E === 4 && p.S === 1;
     } catch (e) { return 'ERR ' + e.message; } finally { T.setOutDir(prev); }

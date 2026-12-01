@@ -1003,9 +1003,17 @@ async function libDir(name) {
   const b = await a.getDirectoryHandle('עונה ' + ep.S, { create: true });
   return { dir: b, sub: clean(ep.show) + '/עונה ' + ep.S };
 }
+// inside "<show>/עונה S/" the file is just "פרק E[ - name].ext" (Elior's choice); the full name still drives tags / Drive / the list
+function shortEpName(name) {
+  const ep = parseEpName(name); if (!ep) return name;
+  const ext = (/\.[^.]+$/.exec(name) || [''])[0];
+  return ('פרק ' + ep.E + (ep.epName ? ' - ' + ep.epName : '')).replace(/[\\/:*?"<>|]/g, '_') + ext;
+}
 async function saveOut(blob, name, dirOk, ask) {
   if (outDir && dirOk) {
     const { dir, sub } = await libDir(name);
+    const full = name;
+    if (sub) name = shortEpName(name);
     const alt = await freeName(name, dir);
     if (alt !== name && ask) {
       const v = await askOverwrite(name, alt);
@@ -1016,8 +1024,8 @@ async function saveOut(blob, name, dirOk, ask) {
     const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
     await w.write(blob); await w.close();
-    try { const ep = parseEpName(name); if (ep) window.__recutHaveAdd && window.__recutHaveAdd(ep); } catch (_) {}
-    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, name, sub, dir); } catch (_) {}
+    try { const ep = parseEpName(full); if (ep) window.__recutHaveAdd && window.__recutHaveAdd(ep); } catch (_) {}
+    try { if (window.__recutAfterSave) window.__recutAfterSave(fh, sub ? full : name, sub, dir); } catch (_) {}
     return 'folder';
   }
   return (await saveBlobDialog(blob, name)) ? 'dialog' : 'cancel';
@@ -4593,7 +4601,13 @@ if (NATIVE_APP) (() => {
   window.__recutHaveAdd = ep => { have[hk(ep.show, ep.S, ep.E)] = Date.now(); LS.set('recutHave', have); };
   async function seedHave() { // what the save folder already holds (its root + library folders)
     if (haveSeeded || !outDir) return; haveSeeded = true;
-    const walk = async (dir, depth) => { for await (const [n, h] of dir.entries()) { if (h.kind === 'directory') { if (depth < 2) await walk(h, depth + 1); continue; } const ep = parseEpName(n); if (ep) have[hk(ep.show, ep.S, ep.E)] = have[hk(ep.show, ep.S, ep.E)] || 1; } };
+    const walk = async (dir, depth, path) => { for await (const [n, h] of dir.entries()) {
+      if (h.kind === 'directory') { if (depth < 2) await walk(h, depth + 1, (path || []).concat(n)); continue; }
+      let ep = parseEpName(n);
+      const sm = !ep && path && path.length === 2 && /^עונה (\d+)$/.exec(path[1]), em = sm && /^פרק (\d+)/.exec(n);
+      if (em) ep = { show: path[0], S: +sm[1], E: +em[1] };
+      if (ep) have[hk(ep.show, ep.S, ep.E)] = have[hk(ep.show, ep.S, ep.E)] || 1;
+    } };
     try { await walk(outDir, 0); LS.set('recutHave', have); } catch (_) {}
   }
   async function haveEp(show, S, E) { await seedHave(); return !!have[hk(show, S, E)]; }
