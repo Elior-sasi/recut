@@ -11,7 +11,7 @@ if (!fs.existsSync(IN)) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error',
 // like a Recut recording: HEVC with the 1/30000 timescale MediaRecorder writes (the x265 edges get 1/15360)
 const INH = path.join(__dirname, 'in_hevc.mp4');
 if (!fs.existsSync(INH)) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=12',
-  '-f', 'lavfi', '-i', 'sine=f=440:d=12', '-c:v', 'libx265', '-x265-params', 'keyint=60:log-level=error', '-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', '-video_track_timescale', '30000', '-c:a', 'aac', '-shortest', INH]);
+  '-f', 'lavfi', '-i', 'sine=f=440:d=12', '-c:v', 'libx265', '-x265-params', 'keyint=60:bframes=0:ref=1:ctu=32:no-sao=1:no-amp=1:no-open-gop=1:log-level=error', '-tag:v', 'hvc1', '-pix_fmt', 'yuv420p', '-video_track_timescale', '30000', '-c:a', 'aac', '-shortest', INH]);
 require('../main.js');
 app.whenReady().then(() => setTimeout(async () => {
   const win = BrowserWindow.getAllWindows()[0];
@@ -69,6 +69,13 @@ app.whenReady().then(() => setTimeout(async () => {
       const vd = +((d.find(x => x[0] === 'video') || [])[1]), ad = +((d.find(x => x[0] === 'audio') || [])[1]);
       console.log('DUR', k, vd, ad);
       if (!(Math.abs(vd - ad) < 0.5 && Math.abs(vd - 7.4) < 0.6)) bad.push('duration ' + k + ' ' + vd + '/' + ad);
+      // and it decodes end to end (an mp4 keeps one set of parameter sets: a copied body from another encoder didn't)
+      const FX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
+      let derr = '';
+      try { execFileSync(FX, ['-v', 'error', '-i', f, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { derr = String(e.stderr || e.message); }
+      const r = require('child_process').spawnSync(FX, ['-v', 'error', '-i', f, '-f', 'null', '-']); derr += String(r.stderr || '');
+      console.log('DECODE', k, derr.split('\n').filter(Boolean).length);
+      if (derr.trim()) bad.push('decode ' + k);
     } catch (e) { bad.push('probe ' + k + ' ' + e.message); }
   }
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);

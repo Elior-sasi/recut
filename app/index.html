@@ -1280,6 +1280,17 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
     say('⚡ מחבר את החלקים...');
     await ff.writeFile('sc_list.txt', new TextEncoder().encode(parts.map(p => "file '" + p + "'").join('\n') + '\n'));
     if (await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sc_list.txt', '-c', 'copy', ...ts, outName])) return false;
+    // the copied body must decode with the edges' parameter sets: a recording's own encoder (MediaRecorder / NVENC) and
+    // x265/x264 write different ones, and an mp4 keeps only the first → the body didn't decode (seen on a saved episode).
+    // Check a second past the join; if the decoder complains, the caller re-encodes the whole part instead.
+    if (parts.length > 1) {
+      let errs = 0; ffLogHook = m => { if (/error|invalid|ref lists|non-existing|missing/i.test(m)) errs++; };
+      const head = parts[0] === 'sc_head.' + ext ? K1 - job.s : 0;
+      for (const at of [head + 0.2, head + (K2 - K1) + 0.1]) // just past each join (body after the head, tail after the body)
+        await ff.exec(['-v', 'error', '-ss', Math.max(0, at - 1).toFixed(3), '-i', outName, '-t', '2', '-an', '-f', 'null', '-']);
+      ffLogHook = null;
+      if (errs) { try { await ff.deleteFile(outName); } catch (_) {} return false; }
+    }
     return true;
   } catch (e) {
     return false;
