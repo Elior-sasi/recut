@@ -494,6 +494,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <button class="btn" id="vPauseEnd" disabled>השהה בסוף הפרק</button>
         <button class="btn" id="vPauseNow" disabled>השהה עכשיו</button>
         <button class="btn primary" id="vNext" hidden>▶ המשך לקטע הבא</button>
+        <button class="btn" id="vCancelNext" hidden>✕ בטל את המשך הסדרה</button>
       </div>
       <div class="tvrow" id="vPausedRow" hidden>
         <span class="tvnote" id="vPausedTxt" style="flex:1"></span>
@@ -4489,7 +4490,7 @@ if (NATIVE_APP) (() => {
       $('vStart').disabled = false;
       if (!nav.ok) {
         fail('ניווט AI נעצר: ' + nav.err + (item ? '' : '. פתח ידנית את פרק ' + E0 + ', עצור אותו בהתחלה ולחץ "המשך לקטע הבא".'));
-        if (!item) { P.ai = false; pendingNext = { P, item }; $('vNext').hidden = false; }
+        if (!item) { P.ai = false; pendingNext = { P, item, at: Date.now() }; $('vNext').hidden = false; $('vCancelNext').hidden = false; }
         return;
       }
       v_navigated = true;
@@ -4514,14 +4515,15 @@ if (NATIVE_APP) (() => {
     const E = v.runs[P.runIx][0];
     if (P.ai) { vStat('➡️ עובר לפרק ' + E + ' (ניווט AI)…'); setTimeout(() => startVod(P, v.item), 4000); }
     else {
-      pendingNext = { P, item: v.item };
+      pendingNext = { P, item: v.item, at: Date.now() };
       $('vNext').hidden = false; $('vNext').focus();
       vStat('⏸ סיימתי את הקטע. פתח בסטרימר את פרק ' + E + ', עצור אותו בהתחלה ולחץ "המשך לקטע הבא".');
       notify('Recut - צריך לפתוח את הפרק הבא', 'פתח את פרק ' + E + ' ולחץ "המשך לקטע הבא" ב-Recut');
     }
     return true;
   }
-  $('vNext').onclick = () => { const n = pendingNext; pendingNext = null; $('vNext').hidden = true; if (n) startVod(n.P, n.item); };
+  $('vNext').onclick = () => { const n = pendingNext; pendingNext = null; $('vNext').hidden = true; $('vCancelNext').hidden = true; if (n) startVod(n.P, n.item); };
+  $('vCancelNext').onclick = () => { pendingNext = null; $('vNext').hidden = true; $('vCancelNext').hidden = true; vStat('בוטל - הסדרה לא תמשיך.'); };
   $('vStop').onclick = () => { if (vod) { vod.stopped = true; vod.userStop = true; vod.ctl.stop(); } };
   // pause a series: finished episodes are split and saved, the rest is remembered for "המשך סדרה"
   const vodPaused = () => { try { return JSON.parse(localStorage.getItem('recutVodPaused') || 'null'); } catch (_) { return null; } };
@@ -5386,7 +5388,7 @@ if (NATIVE_APP) (() => {
   // what the phone sees
   const recSeen = new Map();
   // anything that an update restart would interrupt
-  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || !!pendingNext
+  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || !!(pendingNext && Date.now() - (pendingNext.at || 0) < 2 * 3600e3)
     || (window.__recutFinalizing && window.__recutFinalizing()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
     || queue.some(q => q.status === 'encoding');
