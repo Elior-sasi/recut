@@ -53,6 +53,8 @@ app.whenReady().then(() => setTimeout(async () => {
   const want = { smart_h264: 'mp4', fast: 'mp4', precise_hevc: 'mov', smart_av1_mov: 'mp4', segs_hevc: 'mp4', scale_h264: 'mp4' };
   const bad = Object.keys(want).filter(k => typeof res[k] !== 'object' || !(res[k].size > 10000) || res[k].fmt !== want[k]);
   if (!res.native || errs.length) bad.push('app');
+  const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
+  if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');
   app.exit(bad.length ? 1 : 0);
 }, 500));

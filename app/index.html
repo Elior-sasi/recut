@@ -537,7 +537,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <div class="tvrow">
         <label>בדיקה: הקלד בשדה החיפוש שפתוח בטלוויזיה <input type="text" id="tvTypeTxt" dir="auto" aria-label="טקסט להקלדה בסטרימר" style="width:200px"></label>
         <button class="btn" id="tvType">הקלד</button>
-        <button class="btn" id="tvFind">🔎 חפש ובחר פרק (ADB)</button>
+        <button class="btn" id="tvFindAdb">🔎 חפש ובחר פרק (ADB)</button>
         <label>פרק <input type="text" id="tvFindEp" dir="auto" placeholder="3 / האחרון" aria-label="איזה פרק לבחור" style="width:90px"></label>
       </div>
       <div class="tvrow" role="group" aria-label="שלט לסטרימר">
@@ -5279,14 +5279,14 @@ if (NATIVE_APP) (() => {
     const r = await R.tv.text(t);
     $('tvStat').textContent = r.ok ? '✅ נשלח' + (r.field ? '' : ' (הסטרימר לא דיווח על שדה פתוח - ודא שמקלדת החיפוש פתוחה)') + '. בדוק בתמונה שהטקסט הופיע.' : '⚠️ ' + r.err;
   };
-  $('tvFind').onclick = async () => {
+  $('tvFindAdb').onclick = async () => {
     const t = $('tvTypeTxt').value.trim();
     if (!t) { $('tvStat').textContent = '⚠️ כתוב שם תוכנית בשדה'; return; }
     if (!window.__recutUi) return;
-    $('tvFind').disabled = true;
+    $('tvFindAdb').disabled = true;
     const ep = $('tvFindEp').value.trim();
     const r = await window.__recutUi.find(undefined, t, /^\d+$/.test(ep) ? 'פרק ' + ep : ep, m => { $('tvStat').textContent = '⏳ ' + m; });
-    $('tvFind').disabled = false;
+    $('tvFindAdb').disabled = false;
     $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + r.min + ' דקות)' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
   };
   $('tvPullApk').onclick = async () => {
