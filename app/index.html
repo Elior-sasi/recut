@@ -2876,6 +2876,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     }
   };
 
+  card.dropQuiet = () => { URL.revokeObjectURL(url); card.remove(); };
   card.querySelector('.delbtn').onclick = () => {
     if (!confirm('למחוק את הקליפ? (אם לא שמרת — הוא יאבד)')) return;
     URL.revokeObjectURL(url);
@@ -3491,7 +3492,10 @@ if (NATIVE_APP) (() => {
       onDone: async (card, recSec) => {
         it.status = recSec > 30 ? 'done' : 'failed';
         if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
-        else if (it.badTune) retryCatchup(it, true); // recorded, but maybe not the channel: the whole airing again from catch-up
+        else if (it.badTune) { // recorded, but maybe not the channel: the whole airing again from catch-up; this one is a backup
+          it.backupRaw = window.__recutLastRaw || ''; BACKUP_CARDS.set(it.id, card);
+          retryCatchup(it, true); save();
+        }
         save();
         notify('Recut - ההקלטה הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
         if (card && cfg.ads && card.scanAds) {
@@ -3769,6 +3773,7 @@ if (NATIVE_APP) (() => {
     return { ok: true, msg: 'בתור: "' + title + '" ' + (o.movie ? 'מ-VOD' : 'מהצפייה החוזרת') + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ולניווט החכם)') };
   }
   // a scheduled broadcast that didn't make it: try the replay later
+  const BACKUP_CARDS = new Map(); // item id → the clip card of a backup recording (dropped when catch-up gets the whole airing)
   function retryCatchup(it, force) {
     if ((!cfg.catchup && !force) || it.type || it.retried || !it.chId || it.chId === 'manual' || it.chId === 'vod') return;
     if (Date.now() - it.end > 6 * 86400e3) return;
@@ -3776,7 +3781,7 @@ if (NATIVE_APP) (() => {
     it.retried = true;
     const start = Math.max(Date.now(), it.end) + 15 * 60e3; // the replay shows up in the app a little after the broadcast
     const ci = catchItem({ name: it.ch, id: it.chId, num: it.num }, { title: it.title, start: it.start, end: it.end }, start);
-    ci.auto = true; ci.cardLabel = it.cardLabel || undefined;
+    ci.auto = true; ci.cardLabel = it.cardLabel || undefined; ci.backupOf = it.id;
     store.items.push(ci);
     it.note = (it.note ? it.note + ' · ' : '') + 'ינסה מהקאצ\'אפ ב-' + hhmm(start);
     notify('Recut - ינסה מהקאצ\'אפ', it.title + ': ההקלטה לא הצליחה, Recut ינסה להקליט אותה מהצפייה החוזרת ב-' + hhmm(start));
@@ -3894,6 +3899,14 @@ if (NATIVE_APP) (() => {
         catchRun = null;
         it.status = recSec > 30 ? 'done' : 'failed';
         if (it.status === 'failed') it.note = 'ההקלטה נעצרה מוקדם מדי';
+        const orig = it.backupOf && store.items.find(i => i.id === it.backupOf);
+        if (orig && orig.backupRaw && it.status === 'done' && recSec >= minS * 0.95) {
+          try {
+            const c = BACKUP_CARDS.get(orig.id); if (c && c.dropQuiet) c.dropQuiet(); BACKUP_CARDS.delete(orig.id);
+            await window.__recutDelRaw(orig.backupRaw);
+            orig.note = 'הגיבוי נמחק - הפרק המלא הוקלט מהקאצ\'אפ'; orig.backupRaw = '';
+          } catch (e) { orig.note = 'הפרק המלא הוקלט מהקאצ\'אפ; לא הצלחתי למחוק את הגיבוי (' + (e.message || e) + ')'; }
+        }
         save();
         notify('Recut - ההקלטה מקאצ\'אפ הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
         if (card && cfg.ads && card.scanAds) {
@@ -6085,7 +6098,7 @@ if (NATIVE_APP) (() => {
   /* ---------- raw recordings: which ones were already used, and cleaning them up ---------- */
   let raws = LS.get('recutRaws', []);
   const saveRaws = () => { raws = raws.slice(-400); LS.set('recutRaws', raws); };
-  window.__recutRawDone = (name, size) => { raws = raws.filter(r => r.name !== name); raws.push({ name, size, t: Date.now(), used: false }); saveRaws(); };
+  window.__recutRawDone = (name, size) => { window.__recutLastRaw = name; raws = raws.filter(r => r.name !== name); raws.push({ name, size, t: Date.now(), used: false }); saveRaws(); };
   window.__recutUsed = name => { const r = name && raws.find(x => x.name === name); if (r && !r.used) { r.used = true; r.usedAt = Date.now(); saveRaws(); } };
   const inQueue = name => queue.some(q => (q.status === 'pending' || q.status === 'encoding' || q.status === 'error') && q.job && RAW_BY_BLOB.get(q.job.blob) === name);
   // "show/עונה 1/file.mp4" (relative to the save folder) → its folder handle + file name
@@ -6094,6 +6107,7 @@ if (NATIVE_APP) (() => {
     let dir = outDir; for (const d of parts) dir = await dir.getDirectoryHandle(d);
     return { dir, base, sub: parts.join('/') };
   }
+  window.__recutDelRaw = name => delFromFolder(name);
   async function delFromFolder(name) {
     if (!outDir) throw new Error('לא נבחרה תיקיית שמירה');
     await outDir.removeEntry(name);
