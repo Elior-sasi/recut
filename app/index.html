@@ -4588,7 +4588,7 @@ if (NATIVE_APP) (() => {
     if (adbNav) { vod.seen[0] = { S, E: E0 }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
-    // ADB: press OK → "לצפייה" first and start recording only when the episode's sound starts (STING+'s pages are silent),
+    // ADB: press OK → "לצפייה" first and start recording only on the player's black/loading screen (STING+'s pages are never black),
     // so the recording doesn't hold the menus at all (Elior: "למה זה מתחיל להקליט הרבה לפני תחילת הפרק?")
     if (adbNav) {
       vStat('▶ מפעיל את הפרק…');
@@ -4684,32 +4684,23 @@ if (NATIVE_APP) (() => {
   $('vDrop').onclick = () => { if (confirm('לשכוח את הסדרה המושהית? הפרקים שכבר נשמרו נשארים.')) { localStorage.removeItem('recutVodPaused'); showPaused(); } };
   showPaused();
 
-  // before recording: wait until the capture card's sound starts (a STING+ episode begins); re-presses if a key didn't land
+  // before recording: wait for the player's black/loading screen (a STING+ episode begins); re-presses if a key didn't land
   async function waitPlayback(ctl, host, maxMs) {
-    const video = ctl.card.querySelector('video'), st = video && video.srcObject;
-    if (!st || !st.getAudioTracks().length) return false;
-    let ac = null;
-    try {
-      ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(st).connect(an);
-      const buf = new Float32Array(an.fftSize), t0 = Date.now(); let loud = 0, nudge = t0;
-      const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18; const cx = cv.getContext('2d', { willReadFrequently: true });
-      while (Date.now() - t0 < maxMs) {
-        await U.sleep(250);
-        an.getFloatTimeDomainData(buf); let r = 0; for (const x of buf) r += x * x; r = Math.sqrt(r / buf.length);
-        loud = r >= 0.004 ? loud + 1 : 0;
-        // the player starts with a short black screen + loading circle (seen live), and STING+'s pages are never black:
-        // a dark picture or sound = the episode is starting (so an episode that opens in silence isn't missed)
-        let luma = 128; try { cx.drawImage(video, 0, 0, 32, 18); const d = cx.getImageData(0, 0, 32, 18).data; let sm = 0; for (let i = 0; i < d.length; i += 4) sm += (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; luma = sm / (d.length / 4); } catch (_) {}
-        if (loud >= 2 || luma < 20) return true;
-        if (Date.now() - nudge > 20000) {
-          nudge = Date.now();
-          const u = await uiRead(host);
-          if (u && u.nodes.some(n => n.id === 'widget_actionmenu_action_text' && /לצפייה/.test(n.text || ''))) await uiPressWatch(host);
-          else if (u && focusedTile(u)) await R.tv.key('ok', host);
-        }
+    const video = ctl.card.querySelector('video'); if (!video) return false;
+    const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const t0 = Date.now(); let nudge = t0;
+    while (Date.now() - t0 < maxMs) {
+      await U.sleep(250);
+      let luma = 128; try { cx.drawImage(video, 0, 0, 32, 18); const d = cx.getImageData(0, 0, 32, 18).data; let sm = 0; for (let i = 0; i < d.length; i += 4) sm += (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; luma = sm / (d.length / 4); } catch (_) {}
+      if (luma < 20) return true; // the player's black + loading circle (sound alone says nothing - pages and previews can play sound; Elior)
+      if (Date.now() - nudge > 20000) { // a key that didn't land: the episode's tile → OK, its page → "לצפייה"
+        nudge = Date.now();
+        const u = await uiRead(host);
+        if (u && u.nodes.some(n => n.id === 'widget_actionmenu_action_text' && /לצפייה/.test(n.text || ''))) await uiPressWatch(host);
+        else if (u && focusedTile(u)) await R.tv.key('ok', host);
       }
-      return false;
-    } catch (_) { return false; } finally { try { ac && ac.close(); } catch (_) {} }
+    }
+    return false;
   }
   // watches the picture + sound while recording: counts episode ends, presses OK on a "next episode"
   // screen, and stops when the screen stays frozen (end of the season / an unexpected pop-up)
@@ -4744,10 +4735,9 @@ if (NATIVE_APP) (() => {
       const silent = !an || rms < 0.004;
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
       if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
-      // ADB: STING+'s pages are silent and never black - the episode starts with the player's black/loading screen or its sound
+      // ADB: STING+'s pages are never black - the episode starts with the player's black/loading screen (not by sound: pages can play sound)
       if (v.adb && v.waitPlay) {
-        if (!silent && luma >= 12) v.loud = (v.loud || 0) + 1; else v.loud = 0;
-        if (v.loud >= 2 || luma < 20) { v.waitPlay = false; const ps = luma < 20 ? now : now - 2000; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; }
+        if (luma < 20) { v.waitPlay = false; const ps = now; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; }
         else {
           darkFrom = 0; v.staticFrom = 0;
           // still on STING+'s pages after 20s (a key that didn't land): the episode's tile → OK, its page → "לצפייה"
@@ -4811,7 +4801,7 @@ if (NATIVE_APP) (() => {
               if (!r.ok) { v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ': ' + r.err + '. מה שהוקלט נשמר.'); return; }
               await R.tv.key('ok', v.host); await U.sleep(2500); await uiPressWatch(v.host);
               v.seen[v.live.length] = { S: v.S, E };
-              lastEnd = Date.now(); v.staticFrom = 0; v.waitPlay = true; v.loud = 0;
+              lastEnd = Date.now(); v.staticFrom = 0; v.waitPlay = true;
             }).finally(() => { v.navBusy = false; });
           }
         }).finally(() => { v.uiBusy = false; });
