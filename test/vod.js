@@ -99,7 +99,13 @@ app.whenReady().then(() => setTimeout(async () => {
     const d3 = new Uint8Array(data); for (let f = 0; f < 600; f++) if (Math.floor(f / 7) % 5 > 1) for (let y = 4; y < 16; y++) for (let x = 128; x < 152; x++) d3[f * w * h + y * w + x] = 90;
     const G3 = { data: d3, w, h, fps };
     const fresh = window.__recutLogoModel(G3, 0, 300, 0.6), known = window.__recutLogoModel(G3, 0, 300, 0.6, 'ברוטו - עונה 1 פרק 28 (מקור)');
-    const memOk = !fresh && known && known.known && window.__recutLogoMem.key('ברוטו - עונה 1 פרק 28 (מקור)') === 'ברוטו';
+    // an uploaded picture (twice the size, on a transparent background) finds the logo; a drawn box learns it
+    const pw = 56, ph = 28, pg = [], pa = [];
+    for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) { const lx = Math.floor((x - 4) / 2) + 128, ly = Math.floor((y - 4) / 2) + 4, inL = x >= 4 && x < 52 && y >= 4 && y < 28; pg.push(inL ? (((lx + ly) % 4 < 2) ? 235 : 60) : 0); pa.push(inL ? 255 : 0); }
+    const fromPic = window.__recutLogoFromPic(G2, 0, 300, { w: pw, h: ph, g: pg, a: pa });
+    const boxM = window.__recutLogoLearnRect(G2, 0, 300, { x0: 126 / 160, y0: 2 / 90, x1: 154 / 160, y1: 18 / 90 });
+    const picOk = fromPic && fromPic.mask.length >= 20 && boxM && boxM.mask.length >= 20 && fromPic.mask.every(([off]) => (off % 160) >= 120 && Math.floor(off / 160) < 20);
+    const memOk = picOk && !fresh && known && known.known && window.__recutLogoMem.key('ברוטו - עונה 1 פרק 28 (מקור)') === 'ברוטו';
     return sp.map(x => Math.round(x)).join(',') + '|' + ex.map(x => x.toFixed(1)).join(',') + (adOk ? '|ads' : '|noads') + (memOk ? '|mem' : '|nomem');
   })()`);
   res.ui = await win.webContents.executeJavaScript(`(async () => {

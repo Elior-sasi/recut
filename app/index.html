@@ -672,6 +672,12 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <h4>לוגואים של ערוצים שנלמדו</h4>
       <p class="tvnote">Recut זוכר את הלוגו שמצא בפרקים ובהקלטות (לכל תוכנית), ומשתמש בו לחיתוך מדויק ולזיהוי פרסומות. אפשר למחוק לוגו שנלמד לא נכון.</p>
       <ul class="tvlist" id="logoList" aria-label="לוגואים שנלמדו"></ul>
+      <div class="tvrow">
+        <label>שם התוכנית <input type="text" id="logoUpName" dir="auto" placeholder="למשל: בורוטו"></label>
+        <label>תמונת הלוגו <input type="file" id="logoUpFile" accept="image/*"></label>
+        <button class="btn" id="logoUpGo">העלה לוגו</button>
+      </div>
+      <p class="tvnote" id="logoUpStat" role="status">אפשר גם לסמן לוגו ישירות על התמונה: "🏷 סמן לוגו" בעורך.</p>
       <p class="tvnote">השכמה משינה דורשת שב-Windows תהיה מופעלת האפשרות "אפשר טיימרים להשכמה" (בהגדרות צריכת החשמל). המחשב לא יתעורר אם הוא כבוי לגמרי.</p>
     </div>
   </div>
@@ -2027,6 +2033,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       <button class="btn small seg" title="נגן את הקטע המסומן">▶ קטע</button>
       <button class="btn small segadd" title="הוסף את הקטע המסומן לרשימת הקטעים — כולם יחוברו לקובץ אחד בשמירה">➕ קטע</button>
       <button class="btn small adscan" title="מוצא הפסקות פרסומות (מסך שחור + שקט) ומסמן את קטעי התוכן לשמירה">🔍 פרסומות</button>
+      <button class="btn small logobtn" title="גרור מלבן סביב הלוגו של הערוץ על התמונה - Recut ילמד אותו לחיתוך ולזיהוי פרסומות">🏷 סמן לוגו</button>
       <button class="btn small wavebtn" title="הפקת גל שמע לקבצים גדולים (בקטנים הוא נוצר אוטומטית)">🎵 גל</button>
       <button class="btn small fs" title="מסך מלא (F)">⛶</button>
     </div>
@@ -2608,6 +2615,35 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   };
   const countRuns = ads => { let n = 0, last = -1; for (const pc of ads) { if (Math.abs(pc.s - last) > 0.05) n++; last = pc.e; } return n; };
   card.querySelector('.adscan').onclick = () => scanAds(null);
+  // "סמן לוגו": drag a box around the channel logo on the picture; Recut learns it from that spot across the recording
+  card.querySelector('.logobtn').onclick = () => {
+    const wrap = card.querySelector('.vwrap'); if (wrap.querySelector('.logodraw')) return;
+    v.pause();
+    const ov = document.createElement('div'); ov.className = 'logodraw'; ov.setAttribute('role', 'application'); ov.setAttribute('aria-label', 'גרור מלבן סביב הלוגו. Escape לביטול');
+    ov.style.cssText = 'position:absolute;inset:0;cursor:crosshair;z-index:5;background:rgba(0,0,0,.15)';
+    const box = document.createElement('div'); box.style.cssText = 'position:absolute;border:2px solid #ffcf33;box-shadow:0 0 0 1px #000;display:none'; ov.appendChild(box);
+    if (getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
+    wrap.appendChild(ov); status('🏷 גרור מלבן סביב הלוגו של הערוץ (Escape לביטול)');
+    let p0 = null;
+    const pt = e => { const r = v.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
+    const draw = (a, b) => { const r = v.getBoundingClientRect(), wr = wrap.getBoundingClientRect(); box.style.display = 'block'; box.style.left = (r.left - wr.left + Math.min(a.x, b.x) * r.width) + 'px'; box.style.top = (r.top - wr.top + Math.min(a.y, b.y) * r.height) + 'px'; box.style.width = Math.abs(b.x - a.x) * r.width + 'px'; box.style.height = Math.abs(b.y - a.y) * r.height + 'px'; };
+    const done = () => { ov.remove(); document.removeEventListener('keydown', esc, true); };
+    const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); done(); status('בוטל'); } };
+    document.addEventListener('keydown', esc, true);
+    ov.onpointerdown = e => { p0 = pt(e); ov.setPointerCapture(e.pointerId); };
+    ov.onpointermove = e => { if (p0) draw(p0, pt(e)); };
+    ov.onpointerup = async e => {
+      if (!p0) return; const p1 = pt(e); done();
+      const rect = { x0: Math.min(p0.x, p1.x), y0: Math.min(p0.y, p1.y), x1: Math.max(p0.x, p1.x), y1: Math.max(p0.y, p1.y) };
+      if (rect.x1 - rect.x0 < 0.01 || rect.y1 - rect.y0 < 0.01) { status('המלבן קטן מדי - נסה שוב', 'err'); return; }
+      status('🏷 לומד את הלוגו מכל ההקלטה…');
+      const G = await card.grayFrames();
+      const M = G && window.__recutLogoLearnRect(G, 0, dur, rect);
+      if (!M) { status('⚠️ לא מצאתי סימן קבוע במלבן הזה - סמן מלבן צמוד יותר סביב הלוגו', 'err'); return; }
+      window.__recutLogoMem.remember(fnameIn.value, M);
+      status('✅ הלוגו נלמד (' + M.mask.length + ' נקודות) ונשמר ל"' + fnameIn.value.split(/ - /)[0] + '". מעכשיו הוא משמש לחיתוך ולזיהוי פרסומות.', 'ok');
+    };
+  };
   card.scanAds = scanAds;
   // break candidates (black, with or without silence) for the VOD episode splitter
   card.findBreaks = async () => {
@@ -4864,9 +4900,9 @@ if (NATIVE_APP) (() => {
   // logos learned per programme (Elior: "שיזכור לבד כל לוגו שהוא מוצא"): { key: { mask, name, at } }
   const logoKey = name => String(name || '').replace(/\s*\((מקור|\d[^)]*)\)\s*$/, '').split(/ - /)[0].replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
   const logoMem = () => LS.get('recutLogos', {});
-  function logoRemember(name, model) {
-    const k = logoKey(name); if (!k || !model) return;
-    const m = logoMem(); m[k] = { mask: model.mask, name: String(name).split(/ - /)[0].trim(), at: Date.now() }; LS.set('recutLogos', m); renderLogos();
+  function logoRemember(name, model, pic) {
+    const k = logoKey(name); if (!k || (!model && !pic)) return;
+    const m = logoMem(); m[k] = Object.assign({}, m[k], model ? { mask: model.mask } : {}, { name: String(name).split(/ - /)[0].trim(), at: Date.now() }, pic ? { pic } : {}); LS.set('recutLogos', m); renderLogos();
   }
   function renderLogos() {
     const ul = document.getElementById('logoList'); if (!ul) return;
@@ -4875,14 +4911,77 @@ if (NATIVE_APP) (() => {
     if (!ks.length) { const li = document.createElement('li'); li.textContent = 'עוד לא נלמדו לוגואים.'; ul.appendChild(li); return; }
     for (const k of ks) {
       const li = document.createElement('li');
-      li.textContent = m[k].name + ' · ' + new Date(m[k].at).toLocaleDateString('he-IL') + ' ';
+      li.textContent = m[k].name + ' · ' + (m[k].mask ? 'נלמד' : 'תמונה - ייולמד בהקלטה הבאה') + ' · ' + new Date(m[k].at).toLocaleDateString('he-IL') + ' ';
       const b = document.createElement('button'); b.className = 'btn small'; b.textContent = 'מחק'; b.setAttribute('aria-label', 'למחוק את הלוגו שנלמד של ' + m[k].name);
       b.onclick = () => { const mm = logoMem(); delete mm[k]; LS.set('recutLogos', mm); renderLogos(); };
       li.appendChild(b); ul.appendChild(li);
     }
   }
   setTimeout(renderLogos, 0);
+  // upload a logo picture for a programme (PNG with transparency is best): it is matched in the next recording of it
+  setTimeout(() => {
+    const go = document.getElementById('logoUpGo'); if (!go) return;
+    go.onclick = async () => {
+      const f = document.getElementById('logoUpFile').files[0], nm = document.getElementById('logoUpName').value.trim();
+      const st = document.getElementById('logoUpStat');
+      if (!f || !nm) { st.textContent = '⚠️ צריך גם תמונה וגם שם תוכנית'; return; }
+      try {
+        const img = await createImageBitmap(f);
+        const sc = Math.min(1, 96 / Math.max(img.width, img.height)), cw = Math.max(1, Math.round(img.width * sc)), ch = Math.max(1, Math.round(img.height * sc));
+        const c = document.createElement('canvas'); c.width = cw; c.height = ch; const cx = c.getContext('2d'); cx.drawImage(img, 0, 0, cw, ch);
+        const d = cx.getImageData(0, 0, cw, ch).data, g = [], a = [];
+        for (let i = 0; i < d.length; i += 4) { g.push(Math.round((d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10)); a.push(d[i + 3]); }
+        logoRemember(nm, null, { w: cw, h: ch, g, a });
+        st.textContent = '✅ נשמר. בהקלטה הבאה של "' + nm + '" Recut ימצא את הלוגו לפי התמונה וילמד אותו מההקלטה.';
+      } catch (e) { st.textContent = '⚠️ לא הצלחתי לקרוא את התמונה'; }
+    };
+  }, 0);
   window.__recutLogoMem = { key: logoKey, remember: (n, m) => logoRemember(n, m), get: () => logoMem() };
+  // learn a logo inside a rectangle (0..1 of the frame): the steady, sharp pixels there
+  function logoLearnRect(G, a, b, rect, minStable = 0.5) {
+    const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
+    const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
+    const mids = []; const L = b - a; for (let t = a + L * 0.1; t < b - L * 0.1; t += Math.max(2, L / 80)) mids.push(fr(t));
+    if (mids.length < 8) return null;
+    const X0 = Math.max(1, Math.floor(rect.x0 * w)), X1 = Math.min(w - 2, Math.ceil(rect.x1 * w)), Y0 = Math.max(1, Math.floor(rect.y0 * h)), Y1 = Math.min(h - 2, Math.ceil(rect.y1 * h));
+    const med = off => { const vals = mids.map(f => data[f * fs + off]).sort((p, q) => p - q); return vals[vals.length >> 1]; };
+    const mask = [];
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+      const off = y * w + x, m = med(off); if (m < 40) continue;
+      const stable = mids.filter(f => Math.abs(data[f * fs + off] - m) < 22).length / mids.length;
+      const edge = Math.max(...[off - 1, off + 1, off - w, off + w].map(o => Math.abs(m - med(o))));
+      if (stable >= minStable && edge > 14) mask.push([off, m]);
+    }
+    if (mask.length < 8) return null;
+    const M = { mask, fr, fs };
+    M.on = (W, f) => mask.filter(([off, m]) => Math.abs(W.data[f * fs + off] - m) < 26).length / mask.length >= 0.6;
+    return M;
+  }
+  window.__recutLogoLearnRect = logoLearnRect; window.__recutLogoFromPic = (G, a, b, pic) => logoFromPicture(G, a, b, pic);
+  // an uploaded logo picture only says where to look: the best-matching spot in the recording's corners (any size)
+  function logoFromPicture(G, a, b, pic) {
+    const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
+    const L = b - a, mids = []; for (let t = a + L * 0.2; t < b - L * 0.2; t += Math.max(4, L / 40)) mids.push(Math.min(n - 1, Math.round(t * fps)));
+    if (mids.length < 6) return null;
+    const med = new Float32Array(fs); for (let i = 0; i < fs; i++) { const vals = mids.map(f => data[f * fs + i]).sort((p, q) => p - q); med[i] = vals[vals.length >> 1]; }
+    let best = null;
+    for (let tw = 8; tw <= 48; tw += 2) {
+      const th = Math.max(4, Math.round(tw * pic.h / pic.w)); if (th > 30) continue;
+      const T = new Float32Array(tw * th), A = new Float32Array(tw * th); // template (gray + alpha) at this size
+      for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { const sx = Math.floor(x * pic.w / tw), sy = Math.floor(y * pic.h / th), i = sy * pic.w + sx; T[y * tw + x] = pic.g[i]; A[y * tw + x] = pic.a[i] > 128 ? 1 : 0; }
+      let tm = 0, tn = 0; for (let i = 0; i < T.length; i++) if (A[i]) { tm += T[i]; tn++; } if (tn < 10) continue; tm /= tn;
+      let tv = 0; for (let i = 0; i < T.length; i++) if (A[i]) tv += (T[i] - tm) ** 2; if (tv < 1) continue;
+      const zones = [[0, 0], [w - 52, 0], [0, h - 32], [w - 52, h - 32]];
+      for (const [zx, zy] of zones) for (let y = zy; y <= Math.min(h - th, zy + 32 - th); y++) for (let x = zx; x <= Math.min(w - tw, zx + 52 - tw); x++) {
+        let im = 0; for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) if (A[j * tw + i]) im += med[(y + j) * w + x + i]; im /= tn;
+        let cv = 0, iv = 0; for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) if (A[j * tw + i]) { const d = med[(y + j) * w + x + i] - im; cv += d * (T[j * tw + i] - tm); iv += d * d; }
+        const sc = iv > 1 ? cv / Math.sqrt(iv * tv) : 0;
+        if (!best || Math.abs(sc) > Math.abs(best.sc)) best = { sc, x, y, tw, th };
+      }
+    }
+    if (!best || Math.abs(best.sc) < 0.45) return null;
+    return logoLearnRect(G, a, b, { x0: best.x / w, y0: best.y / h, x1: (best.x + best.tw) / w, y1: (best.y + best.th) / h });
+  }
   function logoModel(G, a, b, minStable = 0.8, name) {
     const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
     const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
@@ -4896,6 +4995,7 @@ if (NATIVE_APP) (() => {
       kb.on = (W, f) => kb.mask.filter(([off, m]) => Math.abs(W.data[f * fs + off] - m) < 26).length / kb.mask.length >= 0.6;
       if (mids.filter(f => kb.on(G, f)).length / mids.length >= 0.3) { kb.fr = fr; kb.fs = fs; return kb; }
     }
+    if (known && known.pic) { const pm = logoFromPicture(G, a, b, known.pic); if (pm) { logoRemember(name, pm, known.pic); pm.known = true; return pm; } }
     const cw = 40, ch = 24, corners = [[0, 0], [w - cw, 0], [0, h - ch], [w - cw, h - ch]];
     let best = null;
     for (const [x0, y0] of corners) {
