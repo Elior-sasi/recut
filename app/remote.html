@@ -86,6 +86,9 @@ ul.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 ul.list li{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);min-height:56px}
 ul.list li > div{flex:1;min-width:0}
 ul.list button{min-height:44px;padding:0 12px;font-size:.875rem}
+.lthumb{width:112px;aspect-ratio:16/9;border-radius:8px;object-fit:cover;background:#222;flex:0 0 auto;align-self:flex-start;margin-top:2px}
+.lgrp{padding:14px 0 6px;border-bottom:1px solid var(--line)}.lgrp b{font-size:1.05rem}
+.lgrp .m{margin-top:2px}.lmiss{color:#ffb4a8}
 .tag{display:inline-block;font-size:.75rem;color:var(--t2);margin-inline-start:8px;font-weight:400}
 .tag.rd{color:var(--tally)}.tag.gr{color:var(--ok)}
 .empty-note{color:var(--t3);padding:12px 0;font-size:.875rem}
@@ -926,9 +929,32 @@ async function loadLib() {
   if (!r.ok) { $('libInfo').textContent = r.err || 'לא הצלחתי לקרוא את התיקייה'; return; }
   const total = r.files.reduce((t, f) => t + f.size, 0);
   $('libInfo').textContent = r.files.length ? r.files.length + ' קבצים בתיקייה "' + r.dir + '" · ' + size(total) : 'אין עדיין קבצים בתיקייה "' + r.dir + '".';
-  for (const f of r.files) {
+  // grouped by series and season, with the episodes missing in between (Elior 1.12, feature 7)
+  const EPR = /(?:^|\/)([^/]+?) - עונה (\d+) פרק (\d+)/;
+  const groups = new Map(), other = [];
+  for (const f of r.files) { const m = EPR.exec(f.name); if (!m) { other.push(f); continue; } const k = m[1] + '|' + m[2]; if (!groups.has(k)) groups.set(k, { show: m[1], S: +m[2], list: [] }); groups.get(k).list.push(Object.assign({ E: +m[3] }, f)); }
+  const runs = a => { const out = []; for (const n of a) { const l = out[out.length - 1]; if (l && n === l[1] + 1) l[1] = n; else out.push([n, n]); } return out.map(([a2, b2]) => a2 === b2 ? String(a2) : a2 + '-' + b2).join(', '); };
+  const ordered = [];
+  for (const g of [...groups.values()].sort((a, b) => a.show.localeCompare(b.show, 'he') || a.S - b.S)) {
+    g.list.sort((a, b) => a.E - b.E);
+    const have = new Set(g.list.map(x => x.E)), lo = g.list[0].E, hi = g.list[g.list.length - 1].E, miss = [];
+    for (let e = lo; e <= hi; e++) if (!have.has(e)) miss.push(e);
+    const h = el('li', 'lgrp'); h.setAttribute('role', 'presentation');
+    const hd = el('div'); hd.appendChild(el('b', '', g.show + ' · עונה ' + g.S));
+    const nums = txt => { const b = document.createElement('bdi'); b.dir = 'ltr'; b.textContent = txt; return b; };
+    const mm = el('div', 'm', have.size + ' פרקים: '); mm.appendChild(nums(runs([...have].sort((a, b) => a - b)))); hd.appendChild(mm);
+    if (miss.length) { const ms = el('div', 'm lmiss', 'חסרים: '); ms.appendChild(nums(runs(miss))); hd.appendChild(ms); }
+    h.appendChild(hd); ordered.push(h); g.list.forEach(f => ordered.push(f));
+  }
+  if (other.length && groups.size) { const h = el('li', 'lgrp'); h.setAttribute('role', 'presentation'); h.appendChild(el('b', '', 'קבצים אחרים')); ordered.push(h); }
+  other.forEach(f => ordered.push(f));
+  for (const f of ordered) {
+    if (f instanceof Element) { ul.appendChild(f); continue; }
     const li = el('li'); const d = el('div');
-    const t = el('div', 't', f.name.replace(/\.[^.]+$/, '')); t.style.wordBreak = 'break-word';
+    const th = document.createElement('img'); th.className = 'lthumb'; th.loading = 'lazy'; th.decoding = 'async'; th.alt = ''; th.src = '/api/thumb?id=' + f.id + '&t=' + encodeURIComponent(token);
+    th.onerror = () => { th.style.visibility = 'hidden'; }; li.appendChild(th);
+    const base = f.name.split('/').pop().replace(/\.[^.]+$/, '');
+    const t = el('div', 't', f.E ? base.replace(/^.*? - עונה \d+ (פרק \d+)/, '$1') : base); t.style.wordBreak = 'break-word';
     if (f.raw) t.appendChild(el('span', 'tag', 'גולמי'));
     if (f.drive) t.appendChild(el('span', 'tag' + (f.drive === 'done' ? ' gr' : f.drive === 'failed' ? ' rd' : ''), DRV[f.drive] || ''));
     d.appendChild(t); d.appendChild(el('div', 'm num', dayLabel(f.mtime) + ' ' + hhmm(f.mtime) + ' · ' + size(f.size)));

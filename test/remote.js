@@ -166,6 +166,15 @@ app.whenReady().then(() => setTimeout(async () => {
     fs.writeFileSync(path.join(__dirname, 'remote-guide-big.png'), (await w2.webContents.capturePage()).toPNG());
     await w2.webContents.executeJavaScript(`document.documentElement.style.fontSize = ''`);
   }
+  // library on the phone: grouped by series/season, missing episodes, a still from each file
+  { const FFX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
+    const mk = n => { const f = path.join(DRV, n); require('child_process').execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10:d=4', '-c:v', 'libx264', f]); return f; };
+    const a = mk('ep1.mp4'), b = mk('ep4.mp4');
+    await js(`window.__recutTest.fakeLib = [{ name: 'בורוטו/עונה 1/בורוטו - עונה 1 פרק 1.mp4', path: ${JSON.stringify(a)}, size: 1, mtime: Date.now() }, { name: 'בורוטו/עונה 1/בורוטו - עונה 1 פרק 4.mp4', path: ${JSON.stringify(b)}, size: 1, mtime: Date.now() }, { name: 'אחר.mp4', path: ${JSON.stringify(vidPath)}, size: 1, mtime: Date.now() }]`);
+    await w2.webContents.executeJavaScript(`document.getElementById('nLib') && document.getElementById('nLib').click()`); await wait(400);
+    await w2.webContents.executeJavaScript(`loadLib()`); await wait(3000);
+    out.phoneLibG = await w2.webContents.executeJavaScript(`[...document.querySelectorAll('#libList .lgrp')].map(x => x.textContent).join(' / ') + ' | ' + [...document.querySelectorAll('#libList .lthumb')].filter(i => i.naturalWidth > 0).length`);
+  }
   // settings and series tabs mirror the computer's controls: flip "סיכום בוקר" from the phone
   await w2.webContents.executeJavaScript(`document.getElementById('nSet').click()`); await wait(2500);
   out.phoneSet = await w2.webContents.executeJavaScript(`(async () => {
@@ -199,10 +208,10 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) { await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click()`); await wait(300); fs.writeFileSync(path.join(__dirname, 'remote-fs.png'), (await w2.webContents.capturePage()).toPNG()); await w2.webContents.executeJavaScript(`document.getElementById('tvFsExit').click()`); }
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
+  const ok = /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
-    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 1 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
+    out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 5 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

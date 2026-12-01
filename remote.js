@@ -7,6 +7,17 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const https = require('https');
+const { spawn } = require('child_process');
+// a still from each library file for the phone (Elior 1.12, feature 7) - ffmpeg as main.js finds it, cached in userData/thumbs
+function ffPath() {
+  if (process.env.RECUT_FFMPEG) return process.env.RECUT_FFMPEG;
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const packed = path.join(process.resourcesPath || '', 'ffmpeg', exe);
+  if (fs.existsSync(packed)) return packed;
+  const dev = path.join(__dirname, 'resources', 'ffmpeg', exe);
+  if (process.platform === 'win32' && fs.existsSync(dev)) return dev;
+  return 'ffmpeg';
+}
 
 function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, epg, ipcMain, drive }) {
   let server = null, cfg = Object.assign({ port: 18090, token: '' }, readJson('remote.json', {}));
@@ -121,7 +132,7 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       const r = await ask(QUICK[p][0], QUICK[p][1]);
       txt(200, r.ok ? (r.msg || 'בוצע') : (r.err || 'לא הצליח')); return;
     }
-    if (!tokenOk(req, p === '/api/video' ? u.searchParams.get('t') : '')) { json(res, 401, { ok: false, err: 'קוד השלט לא תקף - סרוק שוב את הקוד מ-Recut' }); return; }
+    if (!tokenOk(req, p === '/api/video' || p === '/api/thumb' ? u.searchParams.get('t') : '')) { json(res, 401, { ok: false, err: 'קוד השלט לא תקף - סרוק שוב את הקוד מ-Recut' }); return; }
     try {
       if (p === '/api/state') {
         wantUntil = Date.now() + 8000; if (!fastOn) send('remote:wantFrame', true);
@@ -159,6 +170,13 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
         const files = (r.files || []).map(f => { const id = crypto.createHash('sha1').update(f.path).digest('hex').slice(0, 16); libMap.set(id, f.path); return { id, name: f.name, size: f.size, mtime: f.mtime, raw: !!f.raw, drive: drive ? drive.state(f.path) : '' }; });
         json(res, 200, { ok: true, files, dir: r.dir || '', driveOn: !!r.driveOn }); return;
       }
+      if (p === '/api/thumb') {
+        const file = libMap.get(u.searchParams.get('id') || '');
+        if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+        const jpg = await thumbOf(file);
+        if (!jpg) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpg.length, 'Cache-Control': 'private, max-age=86400' }); res.end(jpg); return;
+      }
       if (p === '/api/video') {
         const file = libMap.get(u.searchParams.get('id') || '');
         if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
@@ -183,6 +201,22 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
       if (p === '/api/cmd' && req.method === 'POST') { const b = await body(req); json(res, 200, await ask(String(b.cmd || ''), b.args)); return; }
       json(res, 404, { ok: false });
     } catch (e) { json(res, 500, { ok: false, err: String(e && e.message || e) }); }
+  }
+
+  // one still per file (a minute and a half in, past the opening; 2s in for short clips), two at a time
+  let thumbRun = 0; const thumbWait = [];
+  async function thumbOf(file) {
+    const st = fs.statSync(file);
+    const dir = dataFile('thumbs'); try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+    const out = path.join(dir, crypto.createHash('sha1').update(file + '|' + st.size + '|' + st.mtimeMs).digest('hex').slice(0, 20) + '.jpg');
+    if (fs.existsSync(out)) return fs.readFileSync(out);
+    if (thumbRun >= 2) await new Promise(r => thumbWait.push(r));
+    thumbRun++;
+    try {
+      const grab = ss => new Promise(r => { const pr = spawn(ffPath(), ['-hide_banner', '-nostdin', '-y', '-ss', String(ss), '-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '6', out], { windowsHide: true }); pr.on('error', () => r(1)); pr.on('close', r); });
+      if ((await grab(90)) !== 0 || !fs.existsSync(out) || !fs.statSync(out).size) await grab(2);
+      return fs.existsSync(out) && fs.statSync(out).size ? fs.readFileSync(out) : null;
+    } finally { thumbRun--; const n = thumbWait.shift(); if (n) n(); }
   }
 
   // stop asking the page for preview frames once no phone is looking
