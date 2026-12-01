@@ -2496,7 +2496,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     }
     return out;
   };
-  const planParts = (pts, sched) => {
+  const planParts = (pts, sched, cov) => {
     const merged = [];
     for (const t of pts.sort((x, y) => x - y)) if (!merged.length || t - merged[merged.length - 1] > 2) merged.push(t);
     let startT = 0, endT = dur;
@@ -2518,6 +2518,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       if (j > i && total >= 20) for (let k = i; k <= j; k++) pieces[k].ad = true;
       i = j + 1;
     }
+    // the channel logo (when there is one): on the programme, gone in the ads - a piece mostly with it is the programme,
+    // a piece without it (up to 5 minutes) is an ad break, black transitions or not
+    if (cov) for (const pc of pieces) { const c = cov(pc.s, pc.e); if (c == null) continue; if (c >= 0.6) pc.ad = false; else if (c <= 0.15 && pc.e - pc.s <= 300) pc.ad = true; }
     const keep = [];
     for (const pc of pieces) {
       if (pc.ad) continue;
@@ -2554,7 +2557,16 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       await ff.exec(args);
       if (tmpIn) { try { await ff.deleteFile(tmpIn); } catch (_) {} }
       tl.querySelectorAll('.admk').forEach(m => m.remove());
-      const plan = planParts(findBreaks(blacks, sils), sched);
+      // the channel logo as a second sign (needs a logo on screen for most of the recording; ads may be a third of it)
+      let cov = null;
+      if (card.grayFrames && window.__recutLogoModel) {
+        status('🔎 מחפש את הלוגו של הערוץ…');
+        const G = await card.grayFrames();
+        const M = G && window.__recutLogoModel(G, 0, dur, 0.6);
+        if (M) cov = (a, b) => { const f0 = M.fr(a), f1 = M.fr(b); if (f1 - f0 < 2) return null; let on = 0; for (let f = f0; f < f1; f++) if (M.on(G, f)) on++; return on / (f1 - f0); };
+      }
+      const plan = planParts(findBreaks(blacks, sils), sched, cov);
+      if (cov) plan.logo = true;
       plan.ads.forEach(pc => {
         const mk = document.createElement('div');
         mk.className = 'admk';
@@ -2570,7 +2582,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
         plan.keep.forEach(k => segments.push([+k[0].toFixed(3), +k[1].toFixed(3)]));
         renderSegs();
         const adsSec = plan.ads.reduce((t, pc) => t + pc.e - pc.s, 0);
-        status(`✅ נמצאו ${plan.ads.length ? Math.max(1, countRuns(plan.ads)) + ' הפסקות פרסומות (' + fmtHMS(Math.round(adsSec)) + ')' : 'גבולות התוכנית'} — הקטעים הירוקים הם התוכן שיישמר (${segments.length}). בדוק אותם, תקן אם צריך, ושמור.`, 'ok');
+        status(`✅ ${plan.logo ? '(בעזרת הלוגו של הערוץ) ' : ''}נמצאו ${plan.ads.length ? Math.max(1, countRuns(plan.ads)) + ' הפסקות פרסומות (' + fmtHMS(Math.round(adsSec)) + ')' : 'גבולות התוכנית'} — הקטעים הירוקים הם התוכן שיישמר (${segments.length}). בדוק אותם, תקן אם צריך, ושמור.`, 'ok');
       } else {
         status(`🔍 נמצאו ${plan.breaks.length} מעברים שחורים, אבל בלי רצף שנראה כמו פרסומות — הם מסומנים בכתום, סמן קטעים ידנית אם צריך`, 'ok');
         plan.breaks.forEach(t => { const mk = document.createElement('div'); mk.className = 'admk'; mk.style.left = (t / dur * 100) + '%'; mk.style.width = '0.3%'; mk.onclick = () => { v.pause(); segStop = -1; v.currentTime = t; }; tl.appendChild(mk); });
@@ -4841,7 +4853,7 @@ if (NATIVE_APP) (() => {
 
   // the channel's logo (a corner mark that stays through most of the episode): the episode is where the logo is.
   // Elior: "הפרק מתחיל כשהלוגו של הערוץ מתחיל, וזה לא רק בבורוטו". Returns [start, end] or null (no logo found).
-  function logoSpan(G, a, b) {
+  function logoModel(G, a, b, minStable = 0.8) {
     const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
     const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
     const L = b - a; if (L < 120) return null;
@@ -4860,19 +4872,28 @@ if (NATIVE_APP) (() => {
         const off = (y0 + y) * w + x0 + x;
         const stable = mids.filter(f => Math.abs(data[f * fs + off] - m) < 22).length / mids.length;
         const edge = Math.max(Math.abs(m - med[i - 1]), Math.abs(m - med[i + 1]), Math.abs(m - med[i - cw]), Math.abs(m - med[i + cw]));
-        if (stable >= 0.8 && edge > 18) mask.push([off, m]);
+        if (stable >= minStable && edge > 18) mask.push([off, m]);
       }
       if (mask.length >= 12 && (!best || mask.length > best.mask.length)) best = { mask };
     }
     if (!best) return null;
-    const on = f => best.mask.filter(([off, m]) => Math.abs(data[f * fs + off] - m) < 26).length / best.mask.length >= 0.6;
+    best.on = (W, f) => best.mask.filter(([off, m]) => Math.abs(W.data[f * fs + off] - m) < 26).length / best.mask.length >= 0.6;
+    best.fr = fr; best.fs = fs;
+    return best;
+  }
+  function logoSpan(G, a, b) {
+    const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
+    const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
+    const L = b - a;
+    const best = logoModel(G, a, b); if (!best) return null;
+    const on = f => best.on(G, f);
     const run = 3; // 1.5s in a row
     let st = null, en = null;
     for (let f = fr(a); f < fr(Math.min(b, a + 240)); f++) { let ok = true; for (let k = 0; k < run; k++) if (!on(f + k)) { ok = false; break; } if (ok) { st = f / fps; break; } }
     for (let f = fr(b); f > fr(Math.max(a, b - 300)); f--) { let ok = true; for (let k = 0; k < run; k++) if (!on(f - k)) { ok = false; break; } if (ok) { en = (f + 1) / fps; break; } }
     if (!(st != null && en != null && en - st > L * 0.5)) return null;
     const span = [st, en];
-    span.on = (W, f) => best.mask.filter(([off, m]) => Math.abs(W.data[f * fs + off] - m) < 26).length / best.mask.length >= 0.6;
+    span.on = best.on;
     return span;
   }
   // the exact frame: the first frame the logo is on (and stays) / the last frame it's still on
@@ -4885,7 +4906,7 @@ if (NATIVE_APP) (() => {
     if (B) { const n = Math.floor(B.data.length / fs); for (let f = n - 1; f - hold >= 0; f--) { let ok = true; for (let k = 0; k < hold; k++) if (!sp.on(B, f - k)) { ok = false; break; } if (ok) { out[1] = B.t0 + (f + 1) / B.fps; break; } } }
     return out;
   }
-  window.__recutLogoSpan = logoSpan; window.__recutLogoExact = (c, sp) => logoExact(c, sp); // tests
+  window.__recutLogoModel = logoModel; window.__recutLogoSpan = logoSpan; window.__recutLogoExact = (c, sp) => logoExact(c, sp); // tests
   // after recording: find the exact break near each expected episode end and queue one file per episode
   async function vodSplit(card) {
     const v = vod; vod = null;
