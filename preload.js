@@ -73,6 +73,13 @@ contextBridge.exposeInMainWorld('recut', {
     title: id => ipcRenderer.invoke('meta:title', id),
     season: (id, n) => ipcRenderer.invoke('meta:season', id, n)
   },
+  gcal: {
+    status: () => ipcRenderer.invoke('gcal:status'),
+    connect: () => ipcRenderer.invoke('gcal:connect'),
+    sync: items => ipcRenderer.invoke('gcal:sync', items),
+    client: (id, secret) => ipcRenderer.invoke('gcal:client', id, secret),
+    disconnect: () => ipcRenderer.invoke('gcal:disconnect')
+  },
   drive: {
     status: () => ipcRenderer.invoke('drive:status'),
     connect: full => ipcRenderer.invoke('drive:connect', full),

@@ -167,6 +167,13 @@ function setup(getWin, iconDir) {
   /* ---------- Google Drive: saved episodes go up automatically (rclone, scope drive.file) ---------- */
   const sendWin = (ch, ...a) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
   const drive = require('./drive').create({ app, dataFile, readJson, writeJson, send: sendWin, notify: (t, b) => sendWin('bg:notifyReq', t, b) });
+  /* ---------- Google Calendar: scheduled recordings as events in a "Recut" calendar ---------- */
+  const gcal = require('./gcal').create({ app, shell: require('electron').shell, safeStorage, readJson, writeJson, notify: (t, b) => sendWin('bg:notifyReq', t, b) });
+  ipcMain.handle('gcal:status', () => gcal.status());
+  ipcMain.handle('gcal:connect', () => { const w = getWin(); return gcal.connect().finally(() => { if (w && !w.isDestroyed()) { w.show(); w.focus(); } }); });
+  ipcMain.handle('gcal:sync', (_e, items) => gcal.sync(items));
+  ipcMain.handle('gcal:client', (_e, id, secret) => gcal.setClient(id, secret));
+  ipcMain.handle('gcal:disconnect', () => gcal.disconnect());
   ipcMain.handle('drive:status', () => drive.status());
   ipcMain.handle('drive:connect', (_e, full) => drive.connect(!!full));
   ipcMain.handle('drive:folders', (_e, at) => drive.folders(at));
@@ -200,7 +207,7 @@ function setup(getWin, iconDir) {
     tv: { status: tvStat, tune: tvTune, keys: tvKeys, keysLive: tvKeysLive }, epg: { channels: epgChannels, day: epgDay }, drive
   });
 
-  return { hookWindow, show, startHidden: process.argv.includes('--hidden') || process.argv.includes('--wake') };
+  return { hookWindow, show, gcalArgv: argv => gcal.handleArgv(argv), startHidden: process.argv.includes('--hidden') || process.argv.includes('--wake') };
 }
 
 function registerHotkey(getWin) {

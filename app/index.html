@@ -634,6 +634,19 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       </div>
     </div>
     <div class="tvbox">
+      <h4>📅 יומן Google</h4>
+      <p class="tvnote">כל הקלטה מתוזמנת מופיעה ביומן "Recut" ב-Google Calendar שלך, ומתעדכנת או נמחקת יחד איתה. ההתחברות דרך הפרויקט שלך ב-Google Cloud (של Calio).</p>
+      <div class="tvrow">
+        <button class="btn primary" id="gcConnect">התחבר ליומן</button>
+        <button class="btn" id="gcDisconnect" hidden>התנתק</button>
+        <span class="tvnote" id="gcStat" role="status" aria-live="polite"></span>
+      </div>
+      <details><summary>אם Google חוסם את ההתחברות - מזהה מסוג Desktop</summary>
+        <div class="tvrow"><label>Client ID <input type="text" id="gcId" autocomplete="off" style="width:300px" aria-label="Client ID מסוג Desktop"></label></div>
+        <div class="tvrow"><label>Client secret <input type="password" id="gcSecret" autocomplete="off" style="width:220px" aria-label="Client secret"></label> <button class="btn" id="gcSaveId">שמור</button></div>
+      </details>
+    </div>
+    <div class="tvbox">
       <h4>🧹 מקום בדיסק</h4>
       <div class="tvnote" id="dkFree" role="status"></div>
       <label class="tvchk"><input type="checkbox" id="sRawAuto"> למחוק אוטומטית הקלטה גולמית <input type="number" id="sRawDays" min="0" max="60" style="width:64px" aria-label="אחרי כמה ימים"> ימים אחרי ששמרת ממנה פרקים</label>
@@ -3614,7 +3627,41 @@ if (NATIVE_APP) (() => {
     R.bg.next(n ? 'הבא: ' + n.title + ' · ' + dayLabel(n.start) + ' ' + hhmm(n.start) : '');
     R.bg.wakeTimes(store.items.filter(i => i.status === 'pending').map(i => i.start - cfg.padB * 60e3 - 3 * 60e3));
     if ($('tvDlg').open) { renderSched(); renderGuideMarks(); }
+    gcalSoon();
   }
+  // Google Calendar (feature 5): the schedule as events, 10s after the last change
+  var gcalT = 0;
+  const GC_ICON = { pending: '⏺', starting: '⏺', recording: '🔴', done: '✓', failed: '✕', missed: '✕' };
+  function gcalSoon() { if (!R.gcal) return; clearTimeout(gcalT); gcalT = setTimeout(gcalSync, 10000); }
+  async function gcalSync() {
+    try {
+      const st = await R.gcal.status(); if (!st.connected) return;
+      const from = Date.now() - 2 * 86400e3;
+      const items = store.items.filter(i => i.end > from && i.status !== 'cancelled').map(i => ({
+        id: i.id, title: (GC_ICON[i.status] || '⏺') + ' ' + i.title + (i.ch && i.ch !== 'VOD' ? ' · ' + i.ch : ''),
+        desc: 'Recut' + (i.note ? ' - ' + i.note : ''), start: i.start, end: i.end, color: i.status === 'failed' || i.status === 'missed' ? '11' : i.status === 'done' ? '2' : '9'
+      }));
+      const r = await R.gcal.sync(items);
+      if (r && !r.ok && r.err !== 'not connected') $('gcStat').textContent = '⚠️ ' + r.err;
+    } catch (_) {}
+  }
+  async function gcalRender() {
+    if (!R.gcal) return;
+    const st = await R.gcal.status();
+    $('gcConnect').hidden = st.connected; $('gcDisconnect').hidden = !st.connected;
+    $('gcStat').textContent = st.connected ? '✓ מחובר' + (st.email ? ' (' + st.email + ')' : '') : 'לא מחובר';
+  }
+  if (R.gcal) {
+    $('gcConnect').onclick = async () => {
+      $('gcStat').textContent = 'נפתח דפדפן - אשר שם את הגישה ליומן…';
+      const r = await R.gcal.connect();
+      if (r.ok) { await gcalRender(); gcalSync(); }
+      else $('gcStat').textContent = '⚠️ ' + r.err + ' - אם Google כתב שהבקשה חסומה, צריך מזהה מסוג Desktop (למטה).';
+    };
+    $('gcDisconnect').onclick = async () => { await R.gcal.disconnect(); gcalRender(); };
+    $('gcSaveId').onclick = async () => { await R.gcal.client($('gcId').value, $('gcSecret').value); $('gcSecret').value = ''; $('gcStat').textContent = 'נשמר - עכשיו "התחבר ליומן"'; gcalRender(); };
+    gcalRender(); setTimeout(gcalSync, 30000); setInterval(gcalSync, 15 * 60e3);
+  } else { const b = $('gcConnect'); if (b) b.closest('.tvbox').hidden = true; }
   const applyCfg = () => R.bg.settings({ tray: cfg.tray, login: cfg.login, wake: cfg.wake, hotkey: cfg.hotkey });
 
   /* ---------- after a restart: recordings that were cut off ---------- */

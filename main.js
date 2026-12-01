@@ -15,6 +15,7 @@ const bg = require('./background');
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 let mainWin = null, bgApi = null;
 app.on('second-instance', (_e, argv) => {
+  if (bgApi && bgApi.gcalArgv && bgApi.gcalArgv(argv)) return; // Google's sign-in coming back (custom scheme)
   if (argv.includes('--wake')) return; // woken for a recording - stay in the background
   if (bgApi) bgApi.show();
 });
