@@ -1249,7 +1249,10 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
       av1: ['-c:v', 'libsvtav1', '-preset', '8', '-crf', '30', '-pix_fmt', 'yuv420p']
     };
     if (!EDGE[srcCodec || 'h264']) return false;
-    const enc = [...EDGE[srcCodec || 'h264'],
+    // one timescale for all three pieces: an x265 edge gets 1/15360, the copied body keeps the recording's 1/30000, and
+    // the concat then stretched the video to ~2x its length (seen on a saved episode: video 2639s, audio 1354s)
+    const ts = /^(mp4|mov|m4v)$/i.test(ext) ? ['-video_track_timescale', '90000'] : [];
+    const enc = [...EDGE[srcCodec || 'h264'], ...ts,
                  ...(job.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an'])];
     const parts = [];
     if (K1 - job.s > 0.04) {
@@ -1258,7 +1261,7 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
       parts.push('sc_head.' + ext);
     }
     say('⚡ מעתיק את גוף הקטע ללא קידוד...');
-    if (await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-t', (K2 - K1).toFixed(3), '-c', 'copy', '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
+    if (await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-t', (K2 - K1).toFixed(3), '-c', 'copy', ...ts, '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
     parts.push('sc_mid.' + ext);
     if (job.e - K2 > 0.04) {
       say('⚡ מקודד שוליים (סוף, ' + (job.e - K2).toFixed(1) + ' שנ׳)...');
@@ -1267,7 +1270,7 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
     }
     say('⚡ מחבר את החלקים...');
     await ff.writeFile('sc_list.txt', new TextEncoder().encode(parts.map(p => "file '" + p + "'").join('\n') + '\n'));
-    if (await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sc_list.txt', '-c', 'copy', outName])) return false;
+    if (await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sc_list.txt', '-c', 'copy', ...ts, outName])) return false;
     return true;
   } catch (e) {
     return false;

@@ -10,3 +10,4 @@ test/in*.mp4
 test/vod3.mp4
 test/theme3.mp4
 !test/tv-menu.png
+test/ffprobe.exe

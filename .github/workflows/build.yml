@@ -30,6 +30,7 @@ jobs:
           Expand-Archive ff.zip -DestinationPath ff
           New-Item -ItemType Directory -Force resources/ffmpeg | Out-Null
           Get-ChildItem ff -Recurse -Include ffmpeg.exe | Copy-Item -Destination resources/ffmpeg
+          Get-ChildItem ff -Recurse -Include ffprobe.exe | Copy-Item -Destination test
           resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
       - name: rclone (Google Drive upload)
         shell: pwsh
