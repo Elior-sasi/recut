@@ -669,6 +669,9 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="sMorning"> סיכום בוקר: מה הוקלט בלילה ומה נכשל (התראה אחת ב-8:00)</label>
       <label class="tvchk"><input type="checkbox" id="sLibDirs"> לסדר פרקים בתיקיות: "סדרה/עונה 1/" (גם ב-Drive)</label>
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
+      <h4>לוגואים של ערוצים שנלמדו</h4>
+      <p class="tvnote">Recut זוכר את הלוגו שמצא בפרקים ובהקלטות (לכל תוכנית), ומשתמש בו לחיתוך מדויק ולזיהוי פרסומות. אפשר למחוק לוגו שנלמד לא נכון.</p>
+      <ul class="tvlist" id="logoList" aria-label="לוגואים שנלמדו"></ul>
       <p class="tvnote">השכמה משינה דורשת שב-Windows תהיה מופעלת האפשרות "אפשר טיימרים להשכמה" (בהגדרות צריכת החשמל). המחשב לא יתעורר אם הוא כבוי לגמרי.</p>
     </div>
   </div>
@@ -2565,7 +2568,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       if (card.grayFrames && window.__recutLogoModel) {
         status('🔎 מחפש את הלוגו של הערוץ…');
         const G = await card.grayFrames();
-        const M = G && window.__recutLogoModel(G, 0, dur, 0.6);
+        const nm = (card.querySelector('.fname') || {}).value || '';
+        const M = G && window.__recutLogoModel(G, 0, dur, 0.6, nm);
+        if (M && !M.known && nm && window.__recutLogoMem) window.__recutLogoMem.remember(nm, M);
         if (M) cov = (a, b) => { const f0 = M.fr(a), f1 = M.fr(b); if (f1 - f0 < 2) return null; let on = 0; for (let f = f0; f < f1; f++) if (M.on(G, f)) on++; return on / (f1 - f0); };
       }
       const plan = planParts(findBreaks(blacks, sils), sched, cov);
@@ -4856,12 +4861,41 @@ if (NATIVE_APP) (() => {
 
   // the channel's logo (a corner mark that stays through most of the episode): the episode is where the logo is.
   // Elior: "הפרק מתחיל כשהלוגו של הערוץ מתחיל, וזה לא רק בבורוטו". Returns [start, end] or null (no logo found).
-  function logoModel(G, a, b, minStable = 0.8) {
+  // logos learned per programme (Elior: "שיזכור לבד כל לוגו שהוא מוצא"): { key: { mask, name, at } }
+  const logoKey = name => String(name || '').replace(/\s*\((מקור|\d[^)]*)\)\s*$/, '').split(/ - /)[0].replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const logoMem = () => LS.get('recutLogos', {});
+  function logoRemember(name, model) {
+    const k = logoKey(name); if (!k || !model) return;
+    const m = logoMem(); m[k] = { mask: model.mask, name: String(name).split(/ - /)[0].trim(), at: Date.now() }; LS.set('recutLogos', m); renderLogos();
+  }
+  function renderLogos() {
+    const ul = document.getElementById('logoList'); if (!ul) return;
+    const m = logoMem(); ul.innerHTML = '';
+    const ks = Object.keys(m);
+    if (!ks.length) { const li = document.createElement('li'); li.textContent = 'עוד לא נלמדו לוגואים.'; ul.appendChild(li); return; }
+    for (const k of ks) {
+      const li = document.createElement('li');
+      li.textContent = m[k].name + ' · ' + new Date(m[k].at).toLocaleDateString('he-IL') + ' ';
+      const b = document.createElement('button'); b.className = 'btn small'; b.textContent = 'מחק'; b.setAttribute('aria-label', 'למחוק את הלוגו שנלמד של ' + m[k].name);
+      b.onclick = () => { const mm = logoMem(); delete mm[k]; LS.set('recutLogos', mm); renderLogos(); };
+      li.appendChild(b); ul.appendChild(li);
+    }
+  }
+  setTimeout(renderLogos, 0);
+  window.__recutLogoMem = { key: logoKey, remember: (n, m) => logoRemember(n, m), get: () => logoMem() };
+  function logoModel(G, a, b, minStable = 0.8, name) {
     const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
     const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
     const L = b - a; if (L < 120) return null;
     const mids = []; for (let t = a + L * 0.2; t < b - L * 0.2; t += Math.max(4, L / 60)) mids.push(fr(t));
     if (mids.length < 12) return null;
+    // a logo learned before for this programme: use it when it shows in this recording at all
+    const known = name ? logoMem()[logoKey(name)] : null;
+    if (known && known.mask && known.mask.length >= 12) {
+      const kb = { mask: known.mask, known: true };
+      kb.on = (W, f) => kb.mask.filter(([off, m]) => Math.abs(W.data[f * fs + off] - m) < 26).length / kb.mask.length >= 0.6;
+      if (mids.filter(f => kb.on(G, f)).length / mids.length >= 0.3) { kb.fr = fr; kb.fs = fs; return kb; }
+    }
     const cw = 40, ch = 24, corners = [[0, 0], [w - cw, 0], [0, h - ch], [w - cw, h - ch]];
     let best = null;
     for (const [x0, y0] of corners) {
@@ -4884,11 +4918,11 @@ if (NATIVE_APP) (() => {
     best.fr = fr; best.fs = fs;
     return best;
   }
-  function logoSpan(G, a, b) {
+  function logoSpan(G, a, b, name) {
     const { data, w, h, fps } = G, fs = w * h, n = Math.floor(data.length / fs);
     const fr = t => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
     const L = b - a;
-    const best = logoModel(G, a, b); if (!best) return null;
+    const best = logoModel(G, a, b, 0.8, name); if (!best) return null;
     const on = f => best.on(G, f);
     const run = 3; // 1.5s in a row
     let st = null, en = null;
@@ -4896,7 +4930,7 @@ if (NATIVE_APP) (() => {
     for (let f = fr(b); f > fr(Math.max(a, b - 300)); f--) { let ok = true; for (let k = 0; k < run; k++) if (!on(f - k)) { ok = false; break; } if (ok) { en = (f + 1) / fps; break; } }
     if (!(st != null && en != null && en - st > L * 0.5)) return null;
     const span = [st, en];
-    span.on = best.on;
+    span.on = best.on; span.model = best;
     return span;
   }
   // the exact frame: the first frame the logo is on (and stays) / the last frame it's still on
@@ -4994,7 +5028,8 @@ if (NATIVE_APP) (() => {
     { const G = await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
       let hits = 0;
       if (G) for (const ep of eps) {
-        const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5)); if (!sp) continue;
+        const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5), v.name); if (!sp) continue;
+        if (!sp.model.known) logoRemember(v.name, sp.model);
         const ex = card.grayWindow ? await logoExact(card, sp) : sp; // no margin: no tails (Elior)
         // the logo only fine-tunes the borders found without it: a logo that shows up long after the player started
         // (after the opening song, on some channels) or goes long before the end (credits without it) is not a border

@@ -94,7 +94,13 @@ app.whenReady().then(() => setTimeout(async () => {
     const G2 = { data: d2, w, h, fps }, M = window.__recutLogoModel(G2, 0, 300, 0.6);
     const cov = (a, b) => { let on = 0; for (let f = M.fr(a); f < M.fr(b); f++) if (M.on(G2, f)) on++; return on / (M.fr(b) - M.fr(a)); };
     const adOk = M && cov(100, 160) < 0.15 && cov(20, 90) > 0.6;
-    return sp.map(x => Math.round(x)).join(',') + '|' + ex.map(x => x.toFixed(1)).join(',') + (adOk ? '|ads' : '|noads');
+    // learned logo: remembered from the clean recording, found again where it shows only ~40% of the time
+    window.__recutLogoMem.remember('ברוטו - עונה 1 פרק 27', window.__recutLogoModel(G2, 0, 300, 0.6));
+    const d3 = new Uint8Array(data); for (let f = 0; f < 600; f++) if (Math.floor(f / 7) % 5 > 1) for (let y = 4; y < 16; y++) for (let x = 128; x < 152; x++) d3[f * w * h + y * w + x] = 90;
+    const G3 = { data: d3, w, h, fps };
+    const fresh = window.__recutLogoModel(G3, 0, 300, 0.6), known = window.__recutLogoModel(G3, 0, 300, 0.6, 'ברוטו - עונה 1 פרק 28 (מקור)');
+    const memOk = !fresh && known && known.known && window.__recutLogoMem.key('ברוטו - עונה 1 פרק 28 (מקור)') === 'ברוטו';
+    return sp.map(x => Math.round(x)).join(',') + '|' + ex.map(x => x.toFixed(1)).join(',') + (adOk ? '|ads' : '|noads') + (memOk ? '|mem' : '|nomem');
   })()`);
   res.ui = await win.webContents.executeJavaScript(`(async () => {
     const B = (x1, y1, x2, y2) => '[' + x1 + ',' + y1 + '][' + x2 + ',' + y2 + ']';
@@ -226,7 +232,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const secs = res.q.map(x => parseFloat(x.split(' ').pop()));
   const ok = JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));
