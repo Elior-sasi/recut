@@ -113,7 +113,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:ui', async (_e, host) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };
-    try { return await adb().uiTree(t.host); } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+    try { const r = await adb().uiTree(t.host); if (r) delete r.xml; return r; } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
   // series / season / episode names: TMDB through Unwatch's server (the key stays there, not in this public app)
   const META = 'https://unwatch-one.vercel.app/api/';
@@ -130,7 +130,22 @@ function setup(getWin, iconDir) {
   // ADB: connect once (the TV asks to allow it), then tune opens the app by package through ADB
   ipcMain.handle('tv:audioOut', async (_e, set) => { const t = tvList()[0]; if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' }; try { return await adb().audioOut(t.host, set); } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:pullApk', async (_e, pkg) => { const t = tvList()[0]; if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' }; try { return await adb().pullApk(t.host, String(pkg || 'il.co.stingtv.atv'), app.getPath('downloads')); } catch (e) { return { ok: false, err: String(e.message || e) }; } });
-  ipcMain.handle('tv:adbProbe', async (_e, host) => { const t = (host && tvList().find(x => x.host === host)) || tvList()[0]; return t ? adb().probe(t.host) : { ok: false, err: 'הסטרימר עוד לא מחובר' }; });
+  // "בדיקת ADB": also kept as a file (userData/adb-diag, last 60) so a screen's UI tree can be studied later (mapping a new app)
+  ipcMain.handle('tv:adbProbe', async (_e, host) => {
+    const t = (host && tvList().find(x => x.host === host)) || tvList()[0];
+    if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' };
+    const r = await adb().probe(t.host);
+    try {
+      const dir = path.join(app.getPath('userData'), 'adb-diag'); fs.mkdirSync(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const xml = r.ui && r.ui.xml; if (r.ui) delete r.ui.xml;
+      fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.json'), JSON.stringify({ focus: r.focus, media: r.media, ui: r.ui }, null, 1));
+      if (xml) fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.xml'), xml);
+      if (r.png) fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.png'), Buffer.from(r.png, 'base64'));
+      const old = fs.readdirSync(dir).filter(f => /^diag-/.test(f)).sort(); for (const f of old.slice(0, Math.max(0, old.length - 120))) fs.unlinkSync(path.join(dir, f));
+    } catch (_) {}
+    return r;
+  });
   ipcMain.handle('tv:adb', async (_e, host, on) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' };

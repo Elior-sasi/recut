@@ -120,7 +120,7 @@ module.exports.create = ({ dataFile }) => {
       if (!text && !desc && !focused) continue;
       nodes.push({ text, desc, id: at(n, 'resource-id').replace(/^.*:id\//, ''), cls: at(n, 'class').replace(/^.*\./, ''), focused, bounds: at(n, 'bounds') });
     }
-    return { ok: true, count: (xml.match(/<node /g) || []).length, nodes };
+    return { ok: true, count: (xml.match(/<node /g) || []).length, nodes, xml: xml.slice(0, 600000) };
   }
   // copy an installed app's APK(s) off the streamer (for checking which links/screens the installed version has)
   async function pullApk(host, pkg, dir) {
