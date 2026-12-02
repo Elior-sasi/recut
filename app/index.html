@@ -524,6 +524,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="vCutOpen"> להוריד את שיר הפתיחה מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vCutEnd"> להוריד את כתוביות הסיום מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vAutoSave" checked> לשמור כל פרק אוטומטית לתיקיית השמירה בסוף</label>
+      <label class="tvchk"><input type="checkbox" id="vCrop"> ✂️ להסיר שוליים שחורים (למשל סדרה ב-4:3) - נזכר לכל סדרה</label>
       <div class="tvrow">
         <span>לתזמן:</span>
         <button class="btn" id="vQNight" type="button">🌙 הלילה 02:00</button>
@@ -1508,6 +1509,44 @@ function buildConcatArgs(job, inName, outName, venc) {
   return args;
 }
 
+// Elior 2.12: black bars found over the whole part, not one frame - 24 frames spread over it (cropdetect on each), dark frames
+// skipped (their box is small), the lit area most frames agree on (a dark scene only shrinks a box, a logo in a bar shows in few
+// frames), snapped to a known ratio (4:3 → 1440×1080) and centred; null = no bars worth a re-encode
+async function smartCrop(ff, inName, s, e, say) {
+  let W = 0, H = 0, got = null;
+  const boxes = [], n = 24, span = Math.max(1, (e || 0) - (s || 0));
+  ffLogHook = m => { const d = /Video:.*?\b(\d{3,5})x(\d{3,5})\b/.exec(m); if (d && !W) { W = +d[1]; H = +d[2]; } const r = /crop=(\d+):(\d+):(\d+):(\d+)/.exec(m); if (r) got = r.slice(1).map(Number); };
+  try {
+    for (let i = 0; i < n; i++) {
+      const t = (s || 0) + span * (i + 0.5) / n; got = null;
+      say('🔍 מזהה שוליים שחורים… ' + (i + 1) + '/' + n);
+      try { await ff.exec(['-ss', t.toFixed(2), '-i', inName, '-frames:v', '3', '-vf', 'cropdetect=limit=24:round=2:reset=0', '-an', '-f', 'null', '-']); } catch (_) {}
+      if (got) boxes.push(got);
+    }
+  } finally { ffLogHook = null; }
+  return cropFromBoxes(boxes, W, H);
+}
+function cropFromBoxes(boxes, W, H) {
+  if (!W || !H) return null;
+  const ok = boxes.filter(([w, h]) => w > 0 && h > 0 && w * h > W * H * 0.3);
+  if (ok.length < 4) return null;
+  const q = (arr, p) => { const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.round(p * (a.length - 1)))]; };
+  const x1 = q(ok.map(b => b[2]), 0.2), y1 = q(ok.map(b => b[3]), 0.2), x2 = q(ok.map(b => b[2] + b[0]), 0.8), y2 = q(ok.map(b => b[3] + b[1]), 0.8);
+  let w = x2 - x1, h = y2 - y1, ratio = '';
+  if (w >= W * 0.97 && h >= H * 0.97) return null; // no bars
+  const side = h >= H * 0.95, top = w >= W * 0.95; // bars only at the sides (4:3 in 16:9) / only top+bottom
+  for (const [a, b, nm] of [[4, 3, '4:3'], [16, 9, '16:9'], [3, 2, '3:2'], [21, 9, '21:9'], [2.39, 1, '2.39:1'], [1.85, 1, '1.85:1']]) {
+    if (!top && Math.abs(w / h - a / b) / (a / b) < 0.035) { h = side ? H : h; w = h * a / b; ratio = nm; break; } // side bars: snap the width (1438 → 1440); top/bottom bars keep what was found
+  }
+  if (side) h = H; if (top) w = W;
+  w = Math.min(W, Math.round(w / 2) * 2); h = Math.min(H, Math.round(h / 2) * 2);
+  const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  const x = Math.max(0, Math.min(W - w, Math.round((cx - w / 2) / 2) * 2)), y = Math.max(0, Math.min(H - h, Math.round((cy - h / 2) / 2) * 2));
+  if (w >= W - 8 && h >= H - 8) return null;
+  return { w, h, x, y, ratio };
+}
+window.__recutCropFromBoxes = cropFromBoxes;
+
 // job: {blob, inExt, hasAudio, s, e, segs?, fmt, precise, vf}
 async function processTrim(job, ui) {
   const say = (ui && ui.status) ? ui.status : (() => {});
@@ -1531,14 +1570,9 @@ async function processTrim(job, ui) {
       const { a, b } = job.crop;
       cropF = `crop=w='min(iw,ih*${a}/${b})':h='min(ih,iw*${b}/${a})'`;
     } else if (job.crop.type === 'auto') {
-      say('🔍 מזהה פסים שחורים...');
-      let det = null;
-      ffLogHook = m => { const r = /crop=(\d+):(\d+):(\d+):(\d+)/.exec(m); if (r) det = r.slice(1).map(Number); };
-      const mid = Math.max(job.s, (job.s + job.e) / 2 - 5);
-      await ff.exec(['-ss', mid.toFixed(2), '-i', inName, '-t', '10', '-vf', 'cropdetect=24:2:1', '-an', '-f', 'null', '-']);
-      ffLogHook = null;
-      if (det && det[0] > 0 && det[1] > 0) cropF = `crop=${det[0]}:${det[1]}:${det[2]}:${det[3]}`;
-      else say('לא זוהו פסים שחורים — ממשיך בלי Crop');
+      const b = await smartCrop(ff, inName, job.segs ? job.segs[0][0] : job.s, job.segs ? job.segs[job.segs.length - 1][1] : job.e, say);
+      if (b) { cropF = `crop=${b.w}:${b.h}:${b.x}:${b.y}`; say('✂️ שוליים שחורים: התמונה ' + b.w + '×' + b.h + (b.ratio ? ' (' + b.ratio + ')' : '')); }
+      else say('לא נמצאו שוליים שחורים - נשמר כמו שהוא');
     }
     if (cropF) effVf = effVf ? cropF + ',' + effVf : cropF;
   }
@@ -2552,7 +2586,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   cropBox.style.display = 'none';
   cropBox.innerHTML = '<div class="chd hnw"></div><div class="chd hne"></div><div class="chd hsw"></div><div class="chd hse"></div>';
   vwrapEl.appendChild(cropBox);
-  let cropRect = null, cropRatio = null;
+  let cropRect = null, cropRatio = null, cropMoved = false;
   const clampN = (n, a, b) => Math.max(a, Math.min(b, n));
   const videoRect = () => { // displayed content box (object-fit: contain)
     const r = v.getBoundingClientRect();
@@ -2601,7 +2635,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     } catch (_) { return null; }
   };
   cropSel.onchange = () => {
-    const cs = cropSel.value;
+    const cs = cropSel.value; cropMoved = false;
     cropRatio = null;
     const W = v.videoWidth || 1920, H = v.videoHeight || 1080;
     if (cs === 'none') cropRect = null;
@@ -2652,13 +2686,14 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
         if (y + h > H) { h = H - y; w = h * cropRatio.a / cropRatio.b; }
       }
     }
-    cropRect = { x, y, w, h };
+    cropRect = { x, y, w, h }; cropMoved = true;
     renderCrop(); updateCropLabel();
   });
   const cropDragEnd = () => { cdrag = null; };
   cropBox.addEventListener('pointerup', cropDragEnd);
   cropBox.addEventListener('pointercancel', cropDragEnd);
   const cropJob = () => {
+    if (cropSel.value === 'auto' && !cropMoved) return { type: 'auto' }; // the smart detection over the whole part, at save
     if (!cropRect) return null;
     const W = v.videoWidth || 1e9, H = v.videoHeight || 1e9;
     if (cropRect.x < 2 && cropRect.y < 2 && cropRect.w > W - 4 && cropRect.h > H - 4) return null; // full frame
@@ -5594,7 +5629,7 @@ if (NATIVE_APP) (() => {
   const epsLabel = eps => runsOf(eps, Infinity).map(r => r.length > 1 ? r[0] + '-' + r[r.length - 1] : String(r[0])).join(', ');
   const vodParams = () => ({
     name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
-    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || ''
+    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || '', crop: $('vCrop').checked
   });
   $('vStart').onclick = () => startVod(vodParams(), null);
   /* ---------- VOD picker: search TMDB (series + films), pick season/episodes, check what STING+ really has ---------- */
@@ -5717,6 +5752,7 @@ if (NATIVE_APP) (() => {
     if (rt) $('vLen').value = rt;
     $('vAi').checked = true; $('vRemote').checked = true;
     $('vSvc').value = VP.svc || '';
+    $('vCrop').checked = !!cropMem()[U.loose(VP.hit.title)]; // remembered for this series
     return true;
   }
   $('vpRec').onclick = () => {
@@ -5861,6 +5897,11 @@ if (NATIVE_APP) (() => {
   window.__recutHaveEp = haveEp;
 
   let vodNav = null; // the search for the first episode, while it runs (before the recording)
+  // Elior 2.12: "remove black bars" chosen before recording, remembered per series (localStorage recutCropOf) - scheduled,
+  // followed and phone runs use the remembered choice when they don't say
+  const cropMem = () => LS.get('recutCropOf', {});
+  const cropOf = (name, P) => { const m = cropMem(), k = U.loose(name || ''); if (P && typeof P.crop === 'boolean') { if (P.crop) m[k] = 1; else delete m[k]; LS.set('recutCropOf', m); return P.crop; } return !!m[k]; };
+  $('vName').addEventListener('change', () => { $('vCrop').checked = !!cropMem()[U.loose($('vName').value)]; });
   async function startVod(P, item) {
     if (vod) { // another series is running: wait for it (Elior: 57 after 27-28) - checked again every 3 min
       if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.end = Math.max(item.end || 0, item.start + 60e3); item.note = 'ממתין לסיום הסדרה שרצה'; save(); } else vStat('⚠️ כבר רצה הקלטת סדרה');
@@ -5968,7 +6009,7 @@ if (NATIVE_APP) (() => {
       v_navigated = true;
     }
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
-      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: svc !== 'ftv' && (adbNav || !!window.__recutAdbOn), ftv: svc === 'ftv' && adbNav }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
+      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, crop: cropOf(name, P), item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: svc !== 'ftv' && (adbNav || !!window.__recutAdbOn), ftv: svc === 'ftv' && adbNav }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
     // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
     if (adbNav) { vod.seen[0] = { S, E: E0 }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
@@ -6627,7 +6668,7 @@ if (NATIVE_APP) (() => {
       const multi = segs && segs.length > 1;
       try { (window.__recutExpect = window.__recutExpect || {})[epKey(v.name, nums[i][0], nums[i][1])] = Math.round(v.L); } catch (_) {}
       try { const st = (v.stopsRaw || []).filter(([x]) => x >= a && x < b).map(([x, y]) => [x - a, Math.min(y, b) - a]); if (st.length) (window.__recutStalls = window.__recutStalls || {})[epKey(v.name, nums[i][0], nums[i][1])] = st; } catch (_) {}
-      addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
+      addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: v.crop ? { type: 'auto' } : null, stretch: 0, mode: 'smart', precise: false, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
     if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
     try { // Elior 2.12: this recording is deleted once every episode from it is saved, checked and in Drive
@@ -8162,7 +8203,7 @@ if (NATIVE_APP) (() => {
       if (name.length < 2) return { ok: false, err: 'חסר שם סדרה' };
       if (!eps.length) return { ok: false, err: 'חסרים פרקים, למשל 1-5' };
       if (!window.__recutVodStart) return { ok: false, err: 'לא זמין' };
-      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true });
+      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined });
       return { ok: true, msg: 'מתחיל: ' + name + ' עונה ' + (+a.S || 1) };
     },
     // the VOD picker on the phone: TMDB search / title / season, and what STING+ really has (ADB)
@@ -8194,7 +8235,7 @@ if (NATIVE_APP) (() => {
       const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '')) : [];
       if (name.length < 2 || !eps.length) return { ok: false, err: 'חסרים שם ופרקים' };
       if (!window.__recutSchedVod) return { ok: false, err: 'לא זמין' };
-      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true }, +a.when);
+      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined }, +a.when);
     },
     // type into STING+'s search keyboard (open on the TV) from the phone
     async uiType(a) {

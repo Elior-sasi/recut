@@ -248,6 +248,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
       <div id="vdSeasons" class="vdchips" role="group" aria-label="עונות"></div>
       <p id="vdChk" class="m" role="status" aria-live="polite" style="margin:6px 0"></p>
       <ul id="vdEps" class="vdeps" aria-label="פרקים"></ul>
+      <label id="vdCropL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0"><input type="checkbox" id="vdCrop" style="width:24px;height:24px"> ✂️ להסיר שוליים שחורים (למשל 4:3)</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
         <button id="vdGo" class="primary" style="flex:1">הקלט</button>
         <button id="vdSting" style="flex:1;white-space:nowrap">בדוק ב-<bdi>STING+</bdi></button>
@@ -891,7 +892,7 @@ async function vdOpen(h) {
   const movie = h.media === 'movie';
   okReset($('vdGo')); delete $('vdGo').dataset.lbl; $('vdGo').removeAttribute('aria-label');
   $('vdAll').hidden = movie; $('vdFollow').hidden = movie; $('vdGo').textContent = movie ? 'הקלט את הסרט' : 'הקלט';
-  $('vdWhen').hidden = movie; $('vdWhenL').hidden = movie; if (!movie) vdWhenFill();
+  $('vdWhen').hidden = movie; $('vdWhenL').hidden = movie; $('vdCropL').hidden = movie; $('vdCrop').checked = false; if (!movie) vdWhenFill();
   if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + VD.runtime + ' דקות'; return; }
   for (const sn of (d.ok ? d.seasons : [])) { const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.onclick = () => vdSeason(sn.n); $('vdSeasons').appendChild(b); }
   if (d.ok && d.seasons.length) vdSeason(d.seasons[0].n);
@@ -939,7 +940,7 @@ $('vdGo').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodStart', { name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps) });
+  const r = await cmd('vodStart', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps) }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn(b, '✓ ' + (r.msg || 'מתחיל'));
 };
 $('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast('מעקב עובד על סדרות'); return; } const ch = vdChosen(); cmd('vpFollow', { title: VD.hit.title, tmdb: VD.hit.tmdb, S: VD.S, poster: VD.hit.poster, fromEp: ch.length ? ch[0] : 1 }); };
@@ -949,7 +950,7 @@ $('vdSched').onclick = async () => {
   const t = $('vdDay').value ? new Date($('vdDay').value + 'T' + $('vdH').value + ':' + $('vdM').value).getTime() : NaN;
   if (!isFinite(t)) { toast('בחר מועד'); $('vdDay').focus(); return; }
   if (t < Date.now()) { toast('המועד הזה כבר עבר'); $('vdH').focus(); return; }
-  const r = await cmd('vodSched', { name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t });
+  const r = await cmd('vodSched', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn($('vdSched'), '✓ ' + (r.msg || 'תוזמן'));
 };
 { let lastSave = 0; const v = $('vid');
