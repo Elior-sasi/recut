@@ -427,7 +427,7 @@ const api = async (path, opts = {}) => {
 const post = async (path, body) => (await api(path, { method: 'POST', body: JSON.stringify(body) })).json();
 let toastT = 0;
 const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3500); };
-const cmd = async (c, args) => { try { const r = await post('cmd', { cmd: c, args }); toast(r.ok ? (r.msg || 'בוצע') : (r.err || 'לא הצליח')); refresh(); return r; } catch (e) { toast(e.message); } };
+const cmd = async (c, args) => { try { const r = await post('cmd', { cmd: c, args }); toast(r.ok ? (r.msg || 'בוצע') : (r.err || 'לא הצליח')); refresh(); setTimeout(refresh, 600); return r; } catch (e) { toast(e.message); } }; // again shortly after: a start / stop takes a moment on the computer (Elior 3.12)
 // our own confirm, in the app's language and look
 function ask(msg, yes) {
   return new Promise(res => {

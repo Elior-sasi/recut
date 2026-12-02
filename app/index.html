@@ -7611,6 +7611,15 @@ if (NATIVE_APP) (() => {
   const previewSrc = () => sources.find(x => x.recording() && x.kind === 'hdmi') || sources.find(x => x.recording()) || sources.find(x => x.kind === 'hdmi' && x.hasSignal && x.hasSignal());
   if (R.remote) {
     setInterval(() => { if (cfg.remote) R.remote.state(remoteState()); }, 2500);
+    // Elior 3.12: the phone showed a start / stop only 1-5s later - a change in what's recording (or a series' episode / a
+    // scheduled item's status) is sent at once; the 2.5s round stays as the fallback
+    let lastSig = '';
+    window.__recutRemotePush = () => { try { if (cfg.remote) R.remote.state(remoteState()); } catch (_) {} };
+    setInterval(() => {
+      if (!cfg.remote) return;
+      const sig = sources.map(x => x.recording() ? 1 : 0).join('') + '|' + (vod ? vod.live.length + ':' + !!vod.pause : '-') + '|' + store.items.filter(i => i.status === 'recording' || i.status === 'starting').map(i => i.id + i.status).join();
+      if (sig !== lastSig) { lastSig = sig; window.__recutRemotePush(); }
+    }, 300);
     let frameIv = null;
     R.remote.onWantFrame(on => {
       clearInterval(frameIv); frameIv = null;
@@ -7659,6 +7668,7 @@ if (NATIVE_APP) (() => {
         else res = { ok: false, err: 'פקודה לא מוכרת' };
       } catch (e) { res = { ok: false, err: e.message || String(e) }; }
       R.remote.reply(id, res);
+      setTimeout(() => window.__recutRemotePush && window.__recutRemotePush(), 50); // the phone's refresh right after its command sees the new state
     });
   }
 
