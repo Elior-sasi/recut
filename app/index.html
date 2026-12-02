@@ -38,8 +38,10 @@ h1 small{color:var(--dim);font-weight:400;font-size:11px;margin-inline-start:8px
 .btn.primary:hover:not(:disabled){background:linear-gradient(180deg,#54a5f7,#2f83da)}
 .btn.ghost{background:transparent}
 .btn.small{padding:4px 9px;font-size:12px}
-.btn.recstop{width:40px;height:40px;border-radius:50%;background:#3a3a3d;border:2px solid var(--red);color:var(--red);font-size:15px;line-height:1}
-.btn.recstop.on{background:var(--red);color:#fff;border-color:var(--red)}
+.btn.recstop{width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;background:transparent;border:3px solid #f2f2f2;display:inline-flex;align-items:center;justify-content:center}
+.btn.recstop::before{content:"";width:36px;height:36px;border-radius:50%;background:#e5484d;transition:all .15s}
+.btn.recstop.on::before{width:22px;height:22px;border-radius:5px}
+@media (prefers-reduced-motion: reduce){.btn.recstop::before{transition:none}}
 #grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:12px;padding:12px}
 /* one source (or one clip) on screen: use the whole width, and keep the controls visible without scrolling */
 #grid:not(:has(> .card ~ .card)) > .card .vwrap > video{max-height:calc(100vh - 320px);object-fit:contain}
@@ -261,10 +263,12 @@ h1 b{color:var(--txt)}
 .btn:hover:not(:disabled){background:#2a2a2d;border-color:rgba(237,237,237,.16);box-shadow:none}
 .btn:active:not(:disabled){transform:scale(.98)}
 .btn.primary,#paneGuide .btn.primary{background:#ededed;border-color:transparent;color:#141415;font-weight:500}
+.btn.queued,.btn.primary.queued{background:#173a24;color:#8fe0a8;border:2px solid #3fa064}
+.btn.primary.queued:hover:not(:disabled){background:#1d4a2e}
 .btn.primary:hover:not(:disabled){background:#d9d9dc}
 .btn.small{min-height:32px;padding:0 10px}
-.btn.recstop{background:var(--raised);border:1px solid var(--line);color:var(--red);min-height:0}
-.btn.recstop.on{background:var(--red);color:#fff}
+.btn.recstop{background:transparent;border:3px solid #f2f2f2;min-height:52px;padding:0}
+.btn.recstop:hover:not(:disabled){background:rgba(255,255,255,.08);border-color:#fff}
 .btn:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ededed;outline-offset:2px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:none}
 .chead{background:var(--panel2);border-bottom:1px solid var(--line)}
@@ -1804,7 +1808,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       ${hasAudio ? '<div class="vmeter" aria-hidden="true"><i><b></b><s></s></i><i><b></b><s></s></i></div>' : ''}
     </div>
     <div class="row">
-      <button class="btn recstop" title="הקלט / עצור">●</button>
+      <button class="btn recstop" title="הקלט" aria-label="הקלט"></button>
       <span class="timer">00:00:00</span>
       <span class="cdline">ההקלטה תסתיים בעוד: <b class="cdv">—</b></span>
       <span class="mini sinkst" style="color:var(--green)"></span>
@@ -1999,7 +2003,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       previewCD();
       overlay.style.display = 'none';
       liveBadge.style.display = 'none';
-      recBtn.textContent = '●'; recBtn.classList.remove('on');
+      recBtn.classList.remove('on'); recBtn.title = 'הקלט'; recBtn.setAttribute('aria-label', 'הקלט');
       sinkSt.textContent = '';
       const recSec = Math.max(0, (Date.now() - t0) / 1000);
       const mtype = mr.mimeType;
@@ -2060,7 +2064,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     timerEl.classList.add('on');
     overlay.style.display = 'flex';
     liveBadge.style.display = '';
-    recBtn.textContent = '■'; recBtn.classList.add('on');
+    recBtn.classList.add('on'); recBtn.title = 'עצור'; recBtn.setAttribute('aria-label', 'עצור את ההקלטה');
     tick = setInterval(() => {
       const s = Math.floor((Date.now() - t0) / 1000);
       const limit = autoSecs();
@@ -4274,12 +4278,35 @@ if (NATIVE_APP) (() => {
     const title = String(o.title || '').trim().slice(0, 100);
     if (title.length < 2) return { ok: false, err: 'כתוב שם של תוכנית' };
     const len = Math.max(5, Math.min(240, +o.len || 60)), now = Date.now();
+    // Elior 2.12: a second press doesn't add it twice (the button looked unchanged, so it was pressed again)
+    const same = store.items.find(i => i.type === 'catchup' && i.byName && ['pending', 'starting', 'recording'].includes(i.status) && norm(i.title) === norm(title) && String(i.which || '') === String(o.which || '').trim());
+    if (same) return { ok: true, dup: true, id: same.id, when: queuedWhen(same), msg: 'כבר בתור: "' + title + '" ' + queuedWhen(same) };
     const t = Math.max(now, ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
-    store.items.push({ id: uid(), type: 'catchup', byName: true, title, which: String(o.which || '').trim().slice(0, 80), ch: String(o.ch || '').trim().slice(0, 60), chId: 'byname', num: null,
+    const nid = uid();
+    store.items.push({ id: nid, type: 'catchup', byName: true, title, which: String(o.which || '').trim().slice(0, 80), ch: String(o.ch || '').trim().slice(0, 60), chId: 'byname', num: null,
       air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending', movie: !!o.movie, year: o.year || '' });
     save();
-    return { ok: true, msg: 'בתור: "' + title + '" ' + (o.movie ? 'מ-VOD' : 'מהצפייה החוזרת') + (ready.ai && ready.tv ? '' : ' (ממתין לסטרימר ולניווט החכם)') };
+    const qi = store.items.find(i => i.id === nid);
+    return { ok: true, id: nid, when: queuedWhen(qi), msg: 'בתור: "' + title + '" ' + (o.movie ? 'מ-VOD' : 'מהצפייה החוזרת') + ' · ' + queuedWhen(qi) + (ready.tv && (ready.ai || window.__recutAdbOn) ? '' : ' (ממתין לסטרימר)') };
   }
+  // when a queued item will run, in words ("מתחיל עכשיו" / "אחרי ההקלטה הנוכחית" / "ב-14:05")
+  function queuedWhen(it) {
+    if (!it) return '';
+    if (it.status === 'starting' || it.status === 'recording') return 'רץ עכשיו';
+    const busy = catchRun || vod || sources.some(x => x.recording && x.recording());
+    if (it.start - Date.now() > 90e3) return 'ב-' + hhmm(it.start);
+    return busy ? 'אחרי ההקלטה הנוכחית' : 'מתחיל עוד רגע';
+  }
+  // cancel a queued item (the "בטל" next to a "✓ בתור" button): pending = removed, a catch-up already searching = stopped
+  function cancelQueued(id) {
+    const it = store.items.find(i => i.id === id);
+    if (!it) return { ok: false, err: 'כבר לא בתור' };
+    if (it.status === 'pending') { store.items = store.items.filter(i => i !== it); save(); return { ok: true, msg: 'בוטל: ' + it.title }; }
+    if (it.status === 'starting' && it.type === 'catchup') { it.abort = true; it.note = 'עוצר…'; save(); return { ok: true, msg: 'עוצר: ' + it.title }; }
+    if (it.status === 'recording') { const ctl = sources.find(x => x.recording()); if (ctl) ctl.stop(); return { ok: true, msg: 'ההקלטה נעצרה: ' + it.title }; }
+    return { ok: false, err: 'כבר לא בתור' };
+  }
+  window.__recutCancelQueued = cancelQueued;
   // a scheduled broadcast that didn't make it: try the replay later
   const BACKUP_CARDS = new Map(); // item id → the clip card of a backup recording (dropped when catch-up gets the whole airing)
   function retryCatchup(it, force) {
@@ -4406,7 +4433,19 @@ if (NATIVE_APP) (() => {
       if (r && r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא' + (it.svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
       // Elior 2.12: when ADB's search didn't find it, the AI only wandered through the menus (30 steps back and forth, the TV
       // moving by itself) and never found it either - stop with "not found" instead (cfg.aiFallback brings it back)
-      else if (cfg.aiFallback !== true) return fail('לא נמצא ב-STING+' + (ftvTried ? ' / FREE TV' : '') + ': ' + ((r && r.err) || 'לא נמצא'));
+      else if (cfg.aiFallback !== true) {
+        // Elior 2.12: not found → try again in STING+ itself: at once with the app restarted, then once more 20 min later
+        const why = 'לא נמצא ב-STING+' + (ftvTried ? ' / FREE TV' : '') + ': ' + ((r && r.err) || 'לא נמצא');
+        it.navTries = (it.navTries || 0) + 1;
+        if (it.navTries <= 2 && !it.abort) {
+          catchRun = null; it.status = 'pending';
+          it.start = Date.now() + (it.navTries === 1 ? 5e3 : 20 * 60e3); it.end = Math.max(it.end, it.start + 60e3);
+          it.note = why + (it.navTries === 1 ? ' - מפעיל את STING+ מחדש ומנסה שוב' : ' - ינסה שוב ב-' + hhmm(it.start)); save();
+          if (it.navTries === 1) await R.tv.restartApp(stingApp(), host).catch(() => {});
+          return;
+        }
+        return fail(why + ' (אחרי 3 ניסיונות)');
+      }
       else {
         it.note = ((r && r.err) || 'לא נמצא') + ' - עובר לניווט AI'; save();
         if (ftvTried && order[order.length - 1] === 'ftv') await openSting(host); // the AI works in STING+
@@ -5411,7 +5450,7 @@ if (NATIVE_APP) (() => {
     if (h.media === 'movie') {
       const rt = VP.detail && VP.detail.runtime;
       $('vpMeta').textContent = 'סרט' + (h.year ? ' · ' + h.year : '') + (rt ? ' · ' + rt + ' דקות' : '');
-      $('vpAll').hidden = true; $('vpRec').textContent = '⏺ הקלט את הסרט';
+      $('vpAll').hidden = true; vpRecReset();
       return;
     }
     $('vpAll').hidden = false;
@@ -5450,7 +5489,7 @@ if (NATIVE_APP) (() => {
     cbUpdate();
   }
   const vpChosen = () => [...$('vpEps').querySelectorAll('input:checked')].map(c => +c.dataset.e).sort((a, b) => a - b);
-  function cbUpdate() { const n = vpChosen().length; if (VP.hit && VP.hit.media !== 'movie') $('vpRec').textContent = n ? '⏺ הקלט ' + (n === 1 ? 'פרק אחד' : n + ' פרקים') : '⏺ הקלט'; }
+  function cbUpdate() { const n = vpChosen().length; if (VP.hit && VP.hit.media !== 'movie') { const b = $('vpRec'); delete b.dataset.qid; b.classList.remove('queued'); b.removeAttribute('aria-label'); } if (VP.hit && VP.hit.media !== 'movie') $('vpRec').textContent = n ? '⏺ הקלט ' + (n === 1 ? 'פרק אחד' : n + ' פרקים') : '⏺ הקלט'; }
   $('vpEps').addEventListener('change', cbUpdate);
   $('vpAll').onclick = () => { const all = [...$('vpEps').querySelectorAll('input:not(:disabled)')]; const on = all.some(c => !c.checked); all.forEach(c => { c.checked = on; }); cbUpdate(); };
   $('vpSting').onclick = async () => {
@@ -5501,11 +5540,24 @@ if (NATIVE_APP) (() => {
   $('vpRec').onclick = () => {
     if (!VP.hit) return;
     if (VP.hit.media === 'movie') {
+      const b = $('vpRec');
+      if (b.dataset.qid) { const c = cancelQueued(b.dataset.qid); vpRecReset(); $('vpCheck').textContent = c.ok ? '↩ ' + c.msg : '⚠️ ' + c.err; return; }
       const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year });
-      $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err; return;
+      $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err;
+      if (r.ok) vpRecQueued(r); return;
     }
     if (vpFill()) startVod(vodParams(), null);
   };
+  // Elior 2.12: the button itself says it's queued (green "✓ בתור · when"); pressing it again cancels - no double queueing
+  function vpRecQueued(r) {
+    const b = $('vpRec'); b.dataset.qid = r.id; b.classList.add('queued');
+    b.textContent = '✓ בתור · ' + (r.when || '') + ' - לחץ לביטול'; b.setAttribute('aria-label', 'נוסף לתור ' + (r.when || '') + '. לחץ כדי לבטל');
+  }
+  function vpRecReset() {
+    const b = $('vpRec'); delete b.dataset.qid; b.classList.remove('queued'); b.removeAttribute('aria-label');
+    b.textContent = VP.hit && VP.hit.media === 'movie' ? '⏺ הקלט את הסרט' : '⏺ הקלט';
+  }
+  window.__recutVpRecReset = vpRecReset;
   $('vpFollow').onclick = () => {
     if (!VP.hit || VP.hit.media === 'movie') { $('vpCheck').textContent = 'מעקב עובד על סדרות'; return; }
     const chosen = vpChosen();
@@ -5557,10 +5609,18 @@ if (NATIVE_APP) (() => {
     const r = await schedVod(P, t);
     if (!r.ok) { vStat('⚠️ ' + r.err); if (/מועד/.test(r.err)) $('vTime').focus(); return; }
     vStat('⏰ ' + r.msg + '. אפשר לסגור את החלון - Recut ימשיך ליד השעון.');
+    return r;
   }
-  $('vSched').onclick = () => schedWhen(+$('vDay').value + (+$('vTime').value) * 60e3);
-  $('vQNight').onclick = () => { const d = new Date(); d.setHours(2, 0, 0, 0); if (+d < Date.now() + 60e3) d.setDate(d.getDate() + 1); schedWhen(+d); };
-  $('vQFree').onclick = () => schedWhen('free');
+  // the pressed button says it worked (green "✓ תוזמן · when"), for a few seconds (Elior 2.12)
+  const pressedOk = (b, txt) => {
+    if (!b) return; if (!b.dataset.lbl) b.dataset.lbl = b.textContent;
+    b.textContent = txt; b.classList.add('queued'); clearTimeout(b._qt);
+    b._qt = setTimeout(() => { b.textContent = b.dataset.lbl; b.classList.remove('queued'); }, 6000);
+  };
+  const schedBtn = async (b, t) => { const r = await schedWhen(t); if (r && r.ok) pressedOk(b, '✓ ' + r.msg); };
+  $('vSched').onclick = () => schedBtn($('vSched'), +$('vDay').value + (+$('vTime').value) * 60e3);
+  $('vQNight').onclick = () => { const d = new Date(); d.setHours(2, 0, 0, 0); if (+d < Date.now() + 60e3) d.setDate(d.getDate() + 1); schedBtn($('vQNight'), +d); };
+  $('vQFree').onclick = () => schedBtn($('vQFree'), 'free');
   window.__recutFreeSlot = P => freeSlot(P);
   async function schedVod(P, t) {
     if (!isFinite(t) || t < Date.now() + 60e3) return { ok: false, err: 'בחר מועד עתידי' };
@@ -5568,6 +5628,9 @@ if (NATIVE_APP) (() => {
     const adbOn = !!(st0 && st0.list && st0.list.some(x => x.adb));
     if (!(st0 && st0.paired) || !(adbOn || (await R.ai.status()))) return { ok: false, err: 'הקלטה מתוזמנת מ-VOD צריכה סטרימר מחובר, וגם ADB או ניווט AI (לשוניות "סטרימר" ו"הגדרות")' };
     P.ai = true; P.remote = true;
+    // the same series + episodes already waiting: not twice (Elior 2.12 - a button that didn't change got pressed again)
+    const same = !P.allowDup && store.items.find(i => i.type === 'vod' && i.status === 'pending' && i.vod && norm(i.vod.name) === norm(P.name) && +i.vod.S === +P.S && (i.vod.eps || []).join() === (P.eps || []).join());
+    if (same) return { ok: true, dup: true, id: same.id, at: same.start, msg: 'כבר מתוזמן ל-' + dayLabel(same.start) + ' ' + hhmm(same.start) };
     store.items.push({ id: uid(), type: 'vod', title: P.name + ' - עונה ' + P.S + ' פרקים ' + epsLabel(P.eps), ch: 'VOD', chId: 'vod', start: t, end: t + P.eps.length * P.L * 1300 + runsOf(P.eps).length * 120e3, status: 'pending', vod: P, cardLabel: P.card || undefined });
     save();
     return { ok: true, at: t, msg: 'תוזמן ל-' + dayLabel(t) + ' ' + hhmm(t) };
@@ -5664,7 +5727,20 @@ if (NATIVE_APP) (() => {
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
       if (r && r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
       else if (P.svc === 'ftv') { fail(errs.join(' · ')); return; }
-      else if (cfg.aiFallback !== true) { fail('לא נמצא: ' + errs.join(' · ')); return; } // Elior 2.12: no AI wandering when ADB didn't find it
+      else if (cfg.aiFallback !== true) { // Elior 2.12: no AI wandering - again in STING+ itself: at once (app restarted), then in 20 min
+        P.navTries = (P.navTries || 0) + 1;
+        if (P.navTries === 1 && !navCtl.abort) {
+          vStat('🔁 לא נמצא (' + errs.join(' · ') + ') - מפעיל את STING+ מחדש ומנסה שוב…');
+          await R.tv.restartApp(stingApp(), host).catch(() => {}); navDone();
+          setTimeout(() => startVod(P, item), 3000); return;
+        }
+        if (P.navTries === 2 && item && !navCtl.abort) {
+          item.status = 'pending'; item.start = Date.now() + 20 * 60e3; item.end = Math.max(item.end || 0, item.start + 60e3);
+          item.note = 'לא נמצא (' + errs.join(' · ') + ') - ינסה שוב ב-' + hhmm(item.start); item.vod = P; save(); navDone();
+          vStat('⏳ ' + item.note); return;
+        }
+        fail('לא נמצא אחרי ' + P.navTries + ' ניסיונות: ' + errs.join(' · ')); return;
+      }
       else vStat('ℹ️ ' + errs.join(' · ') + ' - עובר לניווט AI');
     }
     if (P.ai && !v_navigated) {
@@ -7150,9 +7226,8 @@ if (NATIVE_APP) (() => {
           await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
           res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
         } else if (c === 'cancel') {
-          const it = store.items.find(i => i.id === a.id);
-          if (!it || it.status !== 'pending') res = { ok: false, err: 'כבר לא ממתין' };
-          else { store.items = store.items.filter(i => i !== it); save(); res.msg = 'בוטל'; }
+          const r2 = cancelQueued(a.id);
+          if (!r2.ok) res = { ok: false, err: r2.err === 'כבר לא בתור' ? 'כבר לא ממתין' : r2.err }; else res.msg = r2.msg.startsWith('בוטל') ? 'בוטל' : r2.msg;
         } else if (c === 'record') {
           const ch = a.ch || {}, p = a.p || {};
           if (store.items.some(i => i.chId === ch.id && Math.abs(i.start - p.start) < 60e3 && i.type !== 'catchup' && ['pending', 'starting', 'recording'].includes(i.status))) res.msg = 'כבר מתוזמן';
