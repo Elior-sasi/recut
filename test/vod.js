@@ -329,6 +329,16 @@ app.whenReady().then(() => setTimeout(async () => {
     window.__recutUiSim = null;
     return out;
   })()`, true);
+  // scheduling a series "when the computer is free": after a pending recording that would overlap it
+  res.free = await win.webContents.executeJavaScript(`(() => {
+    const T = window.__recutTest, items = T.schedItems(), now = Date.now();
+    const keep = items.splice(0);
+    items.push({ id: 'fx', title: 'x', status: 'pending', start: now + 10 * 60e3, end: now + 40 * 60e3, chId: 'x' });
+    const a = window.__recutFreeSlot({ eps: [1, 2], L: 600 });
+    items.splice(0); const b = window.__recutFreeSlot({ eps: [1, 2], L: 600 }); items.push(...keep);
+    const days = document.getElementById('vDay').options.length, times = document.getElementById('vTime').options.length;
+    return [a > now + 40 * 60e3, b < now + 3 * 60e3, days, times, /^היום · /.test(document.getElementById('vDay').options[0].textContent)].join(',');
+  })()`);
   if (process.env.SHOT) {
     await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
     await wait(1800); fs.writeFileSync(require('path').join(__dirname, 'vod-bar.png'), (await win.webContents.capturePage({ x: 0, y: 0, width: 1400, height: 170 })).toPNG());
@@ -343,7 +353,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5)
-    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12';
+    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

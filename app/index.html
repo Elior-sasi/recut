@@ -506,7 +506,13 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="vCutEnd"> להוריד את כתוביות הסיום מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vAutoSave" checked> לשמור כל פרק אוטומטית לתיקיית השמירה בסוף</label>
       <div class="tvrow">
-        <label>או לתזמן ל- <input type="datetime-local" id="vWhen" aria-label="מועד להקלטת הסדרה"></label>
+        <span>לתזמן:</span>
+        <button class="btn" id="vQNight" type="button">🌙 הלילה 02:00</button>
+        <button class="btn" id="vQFree" type="button">⏳ כשהמחשב פנוי</button>
+      </div>
+      <div class="tvrow">
+        <label>או ב- <select id="vDay" aria-label="באיזה יום להקליט"></select></label>
+        <label>בשעה <select id="vTime" dir="ltr" aria-label="באיזו שעה להקליט"></select></label>
         <button class="btn" id="vSched">⏰ תזמן</button>
       </div>
       <p class="tvnote">בהקלטה מתוזמנת Recut מעיר את המחשב ואת הסטרימר בזמן שבחרת, פותח את הסדרה בניווט AI (צריך סטרימר מחובר ו-AI מותקן) ומקליט את כל הפרקים.</p>
@@ -5197,18 +5203,52 @@ if (NATIVE_APP) (() => {
   $('vpSchedBtn').onclick = () => {
     if (!VP.hit) return;
     if (VP.hit.media === 'movie') { $('vpCheck').textContent = 'סרט נכנס לתור ההקלטות מיד - לחץ "הקלט את הסרט".'; return; }
-    if (vpFill()) { $('vWhen').focus(); $('vWhen').scrollIntoView({ block: 'center' }); $('vpCheck').textContent = 'בחר מועד למטה ולחץ "תזמן".'; }
+    if (vpFill()) { $('vQNight').focus(); $('vQNight').scrollIntoView({ block: 'center' }); $('vpCheck').textContent = 'בחר מתי למטה: הלילה, כשהמחשב פנוי, או יום ושעה.'; }
   };
 
-  $('vSched').onclick = async () => {
+  // when to record (Elior 2.12, design ג): quick buttons + a Hebrew day / time pair instead of the browser's date field
+  const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  function fillWhen() {
+    const keepD = $('vDay').value, keepT = $('vTime').value;
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    $('vDay').innerHTML = '';
+    for (let i = 0; i < 8; i++) {
+      const d = new Date(d0); d.setDate(d0.getDate() + i);
+      const o = document.createElement('option'); o.value = String(+d);
+      o.textContent = (i === 0 ? 'היום · ' : i === 1 ? 'מחר · ' : '') + HEB_DAYS[d.getDay()] + ' ' + d.getDate() + '.' + (d.getMonth() + 1);
+      $('vDay').appendChild(o);
+    }
+    if (keepD && [...$('vDay').options].some(o => o.value === keepD)) $('vDay').value = keepD;
+    if (!$('vTime').options.length) for (let m = 0; m < 1440; m += 30) { const o = document.createElement('option'); o.value = String(m); o.textContent = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); $('vTime').appendChild(o); }
+    if (keepT) $('vTime').value = keepT;
+    else { const n = new Date(); $('vTime').value = String((Math.ceil((n.getHours() * 60 + n.getMinutes()) / 30) * 30 + 30) % 1440); if (+$('vTime').value < n.getHours() * 60 + n.getMinutes()) $('vDay').selectedIndex = 1; }
+  }
+  fillWhen(); setInterval(fillWhen, 30 * 60e3);
+  const vodLenMs = P => P.eps.length * P.L * 1300 + runsOf(P.eps).length * 120e3;
+  // the first moment from now that's clear of other pending recordings for the whole series
+  function freeSlot(P) {
+    const need = vodLenMs(P);
+    let t = Date.now() + 2 * 60e3;
+    for (let i = 0; i < 50; i++) {
+      const hit = store.items.filter(x => x.status === 'pending' || x.status === 'recording' || x.status === 'starting').find(x => x.start - cfg.padB * 60e3 < t + need && (x.end || x.start) + cfg.padA * 60e3 > t);
+      if (!hit) return t;
+      t = (hit.end || hit.start) + (cfg.padA + 3) * 60e3;
+    }
+    return t;
+  }
+  async function schedWhen(t) {
     const P = vodParams();
     if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     if (!P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
-    const t = $('vWhen').value ? new Date($('vWhen').value).getTime() : NaN;
+    if (t === 'free') t = freeSlot(P);
     const r = await schedVod(P, t);
-    if (!r.ok) { vStat('⚠️ ' + r.err); if (/מועד/.test(r.err)) $('vWhen').focus(); return; }
+    if (!r.ok) { vStat('⚠️ ' + r.err); if (/מועד/.test(r.err)) $('vTime').focus(); return; }
     vStat('⏰ ' + r.msg + '. אפשר לסגור את החלון - Recut ימשיך ליד השעון.');
-  };
+  }
+  $('vSched').onclick = () => schedWhen(+$('vDay').value + (+$('vTime').value) * 60e3);
+  $('vQNight').onclick = () => { const d = new Date(); d.setHours(2, 0, 0, 0); if (+d < Date.now() + 60e3) d.setDate(d.getDate() + 1); schedWhen(+d); };
+  $('vQFree').onclick = () => schedWhen('free');
+  window.__recutFreeSlot = P => freeSlot(P);
   async function schedVod(P, t) {
     if (!isFinite(t) || t < Date.now() + 60e3) return { ok: false, err: 'בחר מועד עתידי' };
     const st0 = await R.tv.status();
