@@ -4799,13 +4799,29 @@ if (NATIVE_APP) (() => {
       const rows = Math.round((tk.b.cy - fk.b.cy) / 102), cols = Math.round((tk.b.cx - fk.b.cx) / 100);
       return [...Array(Math.abs(rows)).fill(rows > 0 ? 'down' : 'up'), ...Array(Math.abs(cols)).fill(cols > 0 ? 'right' : 'left')];
     };
-    const chars = [...String(text)].filter(ch => keyFor(u, ch)); // not on this keyboard (punctuation): skipped
-    const base = boxText(u);
+    let chars = [...String(text)].filter(ch => keyFor(u, ch)); // not on this keyboard (punctuation): skipped
+    let base = boxText(u);
     const goal = base == null ? null : base + chars.join('');
-    let i = 0, fixes = 0, spaceAt = -1;
+    let i = 0, fixes = 0, spaceAt = -1, lastOk = null, rescues = 0;
+    // the focus up in the menu shows that item's page (seen live 2.12: the gear = settings, the keyboard gone) - back to the
+    // magnifier, OK, DOWN onto the keyboard
+    const rescue = async () => {
+      const glyph = n => n.id === 'widget_main_hub_menu_item_text' && !/[֐-׿A-Za-z0-9]/.test(n.text);
+      const mag = uu => uu.nodes.filter(glyph).sort((a, b) => b.b.cx - a.b.cx)[0];
+      let uu = await uiRead(host); if (!uu || !uu.focus || uu.focus.b.cy > 170 || !mag(uu)) return null;
+      if (R.tv && R.tv.trace) R.tv.trace('uiType: the focus went up to the menu - back to the search');
+      if (!(await uiMoveTo(host, mag, 8))) return null;
+      uu = await uiRead(host); if (uu && !uu.nodes.some(isKey)) { await uiKeys(['ok'], host); await U.sleep(1500); uu = await uiRead(host); }
+      if (!uu || !uu.nodes.some(isKey)) return null;
+      await uiKeys(['down'], host); await U.sleep(500); uu = await uiRead(host);
+      return uu && uu.nodes.some(isKey) ? uu : null;
+    };
     for (let step = 0; step < chars.length * 3 + 12; step++) {
+      if (!u.nodes.some(isKey) && rescues < 4) { rescues++; const r = await rescue(); if (r) { u = r; uiType.back = null; } }
       // where the box stands: known from the read (a wrong letter = ⌫ first), else counted
-      const cur = goal == null ? null : boxText(u);
+      let cur = goal == null ? null : boxText(u);
+      // the box lost what was typed before this call (after a rescue): type the whole goal again
+      if (cur != null && base && cur.length < base.length && base.startsWith(cur)) { chars = [...goal.slice(cur.length)]; base = cur; i = 0; }
       if (cur != null) {
         if (cur === goal) return true;
         if (!goal.startsWith(cur)) {
@@ -4841,7 +4857,10 @@ if (NATIVE_APP) (() => {
         }
       }
       if (fk) {
-        const mv = [...pre, ...pathTo(fk, keyFor(u, ch) || tk)];
+        let mv = [...pre, ...pathTo(fk, keyFor(u, ch) || tk)];
+        // STING+ moved the focus by itself since our last OK (2.12 live: onto ⌫ after a letter - the arrows planned from there
+        // went up into the menu → settings): one step, then look again
+        if (!pre.length && lastOk && fk.bounds !== lastOk) mv = mv.slice(0, 1);
         // UP can leave the keyboard for STING+'s menu (2.12 live: OK landed on the gear → settings, twice) - when the way has an UP,
         // check where the focus is before OK (the focus may also have jumped onto a suggestion after the read)
         // 2.12 live, twice more: even without an UP the OK landed off the keyboard (STING+ moves the focus by itself after a letter) -
@@ -4850,9 +4869,9 @@ if (NATIVE_APP) (() => {
           if (mv.length) { await fast(mv); await U.sleep(300); }
           const cu = await uiRead(host);
           const ck = cu && cu.nodes.find(n => n.focused && isKey(n));
-          if (!cu || !cu.nodes.some(isKey)) { uiType.failed = 'המקלדת נעלמה'; return false; }
-          if (!ck || ck.text !== (keyFor(cu, ch) || {}).text) { u = cu; if (pre.length) uiType.back = null; continue; } // not there: plan again from where it is
-          await fast(['ok']);
+          if (!cu || !cu.nodes.some(isKey)) { if (cu && rescues < 4) { u = cu; lastOk = null; continue; } uiType.failed = 'המקלדת נעלמה'; return false; }
+          if (!ck || ck.text !== (keyFor(cu, ch) || {}).text || (ch === ' ' || ch === '\b') && ck.bounds !== (keyFor(cu, ch) || {}).bounds) { u = cu; if (ck && ck.bounds !== fk.bounds) lastOk = ck.bounds; if (pre.length) uiType.back = null; continue; } // not there: plan again from where it is (an arrow that changed nothing: one step at a time again)
+          await fast(['ok']); lastOk = ck.bounds;
           spaceAt = ch === ' ' ? i : -1;
         }
         await U.sleep(700); // let STING+ move the focus onto its suggestion before the next read
@@ -4864,7 +4883,7 @@ if (NATIVE_APP) (() => {
       if (cur == null) i++;
       const nu = await uiRead(host);
       if (!nu) return false;
-      if (!nu.nodes.some(isKey)) { uiType.back = null; uiType.failed = 'המקלדת נעלמה'; return false; } // left the search screen: stop pressing keys
+      if (!nu.nodes.some(isKey)) { uiType.back = null; if (rescues < 4) { u = nu; lastOk = null; continue; } uiType.failed = 'המקלדת נעלמה'; return false; } // left the search screen: stop pressing keys (after up to 2 rescues)
       u = nu;
       // STING+ suggests titles while typing: stop as soon as the wanted one shows
       if (early) { const hit = early(nu); if (hit) return { hit }; }

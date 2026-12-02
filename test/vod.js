@@ -124,7 +124,7 @@ app.whenReady().then(() => setTimeout(async () => {
     const SYN = { 1: 'ברוטו מגיע לאקדמיה הראשונה', 2: 'מפגש עם הנינג׳ות הזקנים בכפר', 3: 'שיעור ראשון בזריקת כוכבים', 4: 'שרדה מגלה סוד על אביו של ברוטו בלילה', 5: 'מבחן הסיום מתקרב והלחץ עולה', 6: 'קרב גדול בשער הכפר בבוקר' };
     const menu = ['ראשי', 'ערוצים', 'ישראלי', 'סרטים', 'סדרות', 'דוקו', 'ילדים', 'CatchUp', '⌕', '⚙'];
     const menuX = i => 1600 - i * 150;
-    let EPS = 6, gi = 0, jump = false, drop = 0, fi = 0, trimSp = false;
+    let EPS = 6, gi = 0, jump = false, drop = 0, fi = 0, trimSp = false, bsJump = false, swallow = 0;
     // mapped live 2.12: "חיפוש" → a results page with a VOD row of films; OK → the film's page ("מערבון, 2010, 106 דקות", "לצפייה" focused)
     const FILMS = [['אומץ אמיתי', 106, 2010], ['חבורת המערב הפרוע (מדובב)', 98, 1990], ['חבורת המערב הפרוע (מדובב)', 92, 2021], ['חבורת המערב הפרוע (מתורגם)', 92, 2021], ['אקדוחנים צעירים', 102, 1988], ['סרט בתשלום', 100, 2020, true], ['סרט שנקנה', 95, 2019, true, true]];
     const sim = {
@@ -206,7 +206,8 @@ app.whenReady().then(() => setTimeout(async () => {
           if (screen === 'series0') { if (k === 'back') screen = 'hub'; continue; }
           if (screen === 'hub') { if (k === 'left') menuI = Math.min(menu.length - 1, menuI + 1); if (k === 'right') menuI = Math.max(0, menuI - 1); if (k === 'ok' && menu[menuI] === '⌕') { screen = 'search'; fr = -1; } continue; }
           if (screen === 'search') {
-            if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } continue; }
+            if (swallow > 0) { swallow--; continue; } // seen live 2.12: the first arrow after STING+ moved the focus is lost
+            if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } if (k === 'left' || k === 'right') { menuI = menu.indexOf('⌕') + (k === 'left' ? 1 : -1); screen = 'hub'; } continue; } // the menu shows the focused item's page
             if (fr === 4) { if (k === 'up') { fr = 2.5; fc = 0; } continue; } // seen live: the focus jumps onto a suggestion; UP = the buttons
             if (drop > 0 && /left|right/.test(k) && --drop === 0) continue; // one arrow lost on the way
             if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
@@ -214,7 +215,7 @@ app.whenReady().then(() => setTimeout(async () => {
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = fr === 0 || (fr === 2 && fc === 0) ? -1 : fr - 1; // seen live 2.12: UP from row 1 and from ⌫ = the menu's magnifier
             if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }
-            if (k === 'ok') { const ch = rows[fr][fc]; if (ch === '⌫') typed = typed.slice(0, -1); else typed += ch === '␣' ? ' ' : ch; if (jump && ch !== '⌫') fr = 4; }
+            if (k === 'ok') { const ch = rows[fr][fc]; if (ch === '⌫') typed = typed.slice(0, -1); else typed += ch === '␣' ? ' ' : ch; if (jump && ch !== '⌫') fr = 4; if (bsJump && ch !== '⌫' && ch !== '␣') { fr = 2; fc = 0; swallow = 2; } }
             continue;
           }
           if (screen === 'filmres') { if (k === 'left') fi = Math.min(FILMS.length - 1, fi + 1); if (k === 'right') fi = Math.max(0, fi - 1); if (k === 'ok') screen = 'filmpage'; if (k === 'back') screen = 'search'; continue; }
@@ -275,11 +276,16 @@ app.whenReady().then(() => setTimeout(async () => {
       out.yes = (yy.ok && yy.ep === 2 ? 'ok' : (yy.err || 'ep ' + yy.ep)) + '|' + (sim.reads - rd0 < (out.spellReads || 999) ? 'shorter' : 'longer');
       localStorage.removeItem('recutYesNames');
       // faster typing (Elior 2.12): the focus jumps onto a suggestion after every letter, and one arrow gets lost - still typed right
-      screen = 'search'; typed = ''; fr = 0; fc = 0; jump = true; drop = 3; trimSp = true; // live 1.181: a trailing space isn't shown in the box
+      screen = 'search'; typed = ''; fr = 0; fc = 0; jump = true; drop = 3; // (live 2.12 trace: the box does show a trailing space - "חבורת _")
       const reads0 = sim.reads;
       const tt = await window.__recutUi.type('h', 'החברים שלי');
       out.fast = (tt ? 'ok' : 'fail') + '|' + typed + '|' + (sim.reads - reads0);
       jump = false; drop = 0;
+      // live 2.12: after a letter STING+ put the focus on ⌫ and the next arrow was lost - UP went to the menu (= its pages): rescued
+      screen = 'search'; typed = 'חבורת '; fr = 0; fc = 0; bsJump = true; menuI = 0;
+      const tj = await window.__recutUi.type('h', 'המערב');
+      out.bsJump = (tj ? 'ok' : 'fail') + '|' + typed + '|' + screen;
+      bsJump = false; swallow = 0;
       // a film (mapped live 2.12): results page → the VOD tile → its page; the 2021 one is wanted, the 1990 one is skipped by its year
       screen = 'series0'; typed = ''; fr = 0; fc = 0; jump = true; drop = 2; menuI = 0;
       const fm = await window.__recutUi.find('h', 'חבורת המערב הפרוע', '', () => {}, { movie: true, year: 2021 });
@@ -484,7 +490,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('NAMES', names);
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bsJump === 'ok|חבורת המערב|search' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
