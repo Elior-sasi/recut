@@ -4796,10 +4796,22 @@ if (NATIVE_APP) (() => {
     let u = await uiRead(host);
     if (!u || !ed(u)) return { ok: false, err: 'מסך החיפוש של FREE TV לא נפתח' };
     if (!ed(u).focused) await uiMoveTo(host, ed, 6);
-    await uiKeys(['ok'], host); await U.sleep(1200); // the TV's own keyboard opens
-    note('מקליד "' + title + '"…');
-    if (window.__recutUiSim) window.__recutUiSim.text(title); else await R.tv.text(title, host);
-    await U.sleep(3000);
+    // seen live 2.12: the text only lands when the remote connection was open as the keyboard came up (it announces the field)
+    if (!window.__recutUiSim && R.tv.imeArm) await R.tv.imeArm(host);
+    const typedOk = uu => { const e = uu && ed(uu); return !!e && U.loose(e.text).includes(U.loose(title).slice(0, 4)); };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) { // close the keyboard (or, if it wasn't open, the search) and open it again
+        await uiKeys(['back'], host); await U.sleep(1200);
+        let uu = await uiRead(host);
+        if (!uu || !ed(uu)) { if (!(await ftvMenu(host, 'חיפוש'))) break; uu = await uiRead(host); }
+        if (uu && ed(uu) && !ed(uu).focused) await uiMoveTo(host, ed, 6);
+      }
+      await uiKeys(['ok'], host); await U.sleep(2500); // the TV's own keyboard opens
+      note('מקליד "' + title + '"…');
+      if (window.__recutUiSim) window.__recutUiSim.text(title); else await R.tv.text(title, host);
+      await U.sleep(3000);
+      if (typedOk(await uiRead(host))) break;
+    }
     const rowRe = opt.movie ? /סרטים/ : /סדרות|תכניות|תוכניות/;
     const rowOf = (uu, n) => uu.nodes.filter(r => r.id === 'oneLineTitle' && r.b.y1 < n.b.y1).sort((a, b) => b.b.y1 - a.b.y1)[0];
     const pick = uu => {

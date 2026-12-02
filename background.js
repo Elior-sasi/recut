@@ -108,6 +108,8 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
   ipcMain.handle('tv:keys', (_e, keys, host) => tvKeysLive(keys, host));
   ipcMain.handle('tv:text', (_e, text, host) => tvText(text, host));
+  // open the live remote before a text box's keyboard opens, so its announcement (field counters) is heard (FREE TV, 2.12)
+  ipcMain.handle('tv:imeArm', async (_e, host) => { try { hookIme(); await liveRemote(host); return { ok: true }; } catch (e) { return { ok: false, err: String(e && e.message || e) }; } });
   ipcMain.handle('tv:keysLive', (_e, keys, host) => tvKeysLive(keys, host));
   // the streamer's on-screen UI through ADB (texts, ids, bounds, which element has focus)
   // STING+ pre-roll ads (Elior 2.12, "הטבח"): the ad is not DRM - ADB's screenshot shows it; the programme itself is black there
