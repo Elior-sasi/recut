@@ -5170,7 +5170,8 @@ if (NATIVE_APP) (() => {
       // Elior 2.12 live (trace): typing on after the suggestion showed is where STING+ moved the focus by itself and the keys
       // ended in the menu - the free-text search of what's typed so far already lists the title in its VOD row; the whole name
       // is typed only when it isn't there (opt.whole)
-      if (sp.startsWith(done) && sp.length > done.length && !opt.whole) { partial = done; note('מחפש לפי "' + done + '"…'); }
+      if (sp.startsWith(done) && sp.length > done.length && !opt.whole && U.loose(done).replace(/ /g, '').length >= Math.max(4, Math.ceil(U.loose(sp).replace(/ /g, '').length * 0.5))) { partial = done; // 3.12 live: "ב" alone (suggested after one letter) brought a page without the VOD row
+        note('מחפש לפי "' + done + '"…'); }
       else if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); if (!(await uiType(host, sp.slice(done.length)))) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (' + uiType.failed + ')' : '') }; }
       else if (!sp.startsWith(done)) { // typed "בו" but STING+ says "ברוטו": clear the box ("נקה") and type its own spelling (Elior 2.12)
         note('מתקן ל-"' + sp + '"…');
@@ -5205,6 +5206,8 @@ if (NATIVE_APP) (() => {
       } else if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
     }
     await uiKeys(['ok'], host); await U.sleep(2500);
+    // the results page fills in a few seconds (3.12 live: read at once = 2 nodes, taken for "no VOD row")
+    for (let w = 0; w < 6; w++) { const uw = await uiRead(host); if (uw && (uw.nodes.some(n => n.id === 'widget_horizontal_container_title' || n.id === 'widget_actionmenu_content_info_title') || uw.nodes.length > 12)) break; await U.sleep(1500); }
     // a film: its page is the target (the watch button has the focus); its length from the info line. Mapped live 2.12: "חיפוש"
     // opens the free-text results page (a "VOD" row of films, "אומץ אמיתי / 106 דקות") - not the film's page; the VOD row below opens it
     const filmPage = uu => uu && uu.nodes.some(n => n.id === 'widget_actionmenu_content_info_title') && uu.nodes.some(n => n.id === 'widget_actionmenu_action_text' && /לצפייה/.test(n.text || ''));
