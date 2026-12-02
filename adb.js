@@ -102,7 +102,9 @@ module.exports.create = ({ dataFile }) => {
     const msShort = ms.split('\n').filter(l => /package=|state=|metadata|description=|active=|PlaybackState|position|duration|title/i.test(l)).slice(0, 60).join('\n');
     // the on-screen UI tree (texts + which element has focus) - if the app uses normal Android views
     const ui = await uiTree(host);
-    return { ok: true, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus, ui };
+    const au = (await run(['-s', t, 'shell', 'dumpsys', 'audio'], 10000)).out;
+    const audio = au.split('\n').filter(l => /AudioPlaybackConfiguration|piid:/.test(l)).slice(0, 40).join('\n');
+    return { ok: true, audio, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus, ui };
   }
   // the streamer's screen as PNG: under STING+'s DRM the programme is black here, its ads and pages are not (Elior 2.12)
   async function shot(host) {
@@ -166,5 +168,35 @@ module.exports.create = ({ dataFile }) => {
     for (const k of ANIM) { const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', k], 10000)).out.trim(); out.push(v === 'null' || v === '' ? 1 : +v); }
     return { ok: true, value: out };
   }
-  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut, shot, anim };
+  // is a media player playing right now? (idea from ah4c's audioPiids: `dumpsys audio` lists every player with its state,
+  // also while DRM keeps the screenshot black) - optionally only the players of one app (its uid)
+  const uidOf = new Map();
+  async function playing(host, pkg) {
+    const t = target(host);
+    if ((await run(['-s', t, 'get-state'], 4000)).out.trim() !== 'device') { const c = await connect(host); if (!c.ok) return c; }
+    let uid = null;
+    if (pkg && /^[a-z][\w]*(\.[\w]+)+$/i.test(pkg)) {
+      if (!uidOf.has(pkg)) { const m = /uid:(\d+)/.exec((await run(['-s', t, 'shell', 'cmd', 'package', 'list', 'packages', '-U', pkg], 8000)).out); uidOf.set(pkg, m ? m[1] : null); }
+      uid = uidOf.get(pkg);
+    }
+    const r = await run(['-s', t, 'shell', 'dumpsys', 'audio'], 10000);
+    if (r.code) return { ok: false, err: r.out.trim().slice(0, 160) };
+    return Object.assign({ ok: true }, parsePlayers(r.out, uid));
+  }
+  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut, shot, anim, playing };
 };
+// the media players in `dumpsys audio` (AudioPlaybackConfiguration lines): started = sound is being played now
+function parsePlayers(dump, uid) {
+  const players = [];
+  for (const line of String(dump || '').split('\n')) {
+    if (!/AudioPlaybackConfiguration|piid:/.test(line) || !/state:/.test(line)) continue;
+    const st = (/state:(\w+)/.exec(line) || [])[1] || '';
+    const u = (/u\/pid:(\d+)/.exec(line) || [])[1] || '';
+    const media = /USAGE_MEDIA|CONTENT_TYPE_MOVIE|CONTENT_TYPE_MUSIC/.test(line);
+    if (!media) continue;
+    if (uid && u && u !== String(uid)) continue;
+    players.push({ piid: (/piid:(\d+)/.exec(line) || [])[1] || '', state: st, uid: u });
+  }
+  return { playing: players.some(p => p.state === 'started'), players: players.length, paused: players.some(p => p.state === 'paused') };
+}
+module.exports.parsePlayers = parsePlayers;

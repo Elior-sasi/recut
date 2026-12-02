@@ -124,6 +124,12 @@ function setup(getWin, iconDir) {
       return { ok: true, luma: sum / n, lit: sum / n > 18 && lit / n > 0.08 };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // is the streamer playing? (`dumpsys audio`, players of the given app only) - a signal that works under DRM too
+  ipcMain.handle('tv:playing', async (_e, host, pkg) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };
+    try { return await adb().playing(t.host, pkg ? String(pkg) : ''); } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('tv:ui', async (_e, host) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };
@@ -160,7 +166,7 @@ function setup(getWin, iconDir) {
       const dir = path.join(app.getPath('userData'), 'adb-diag'); fs.mkdirSync(dir, { recursive: true });
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       const xml = r.ui && r.ui.xml; if (r.ui) delete r.ui.xml;
-      fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.json'), JSON.stringify({ focus: r.focus, media: r.media, ui: r.ui }, null, 1));
+      fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.json'), JSON.stringify({ focus: r.focus, media: r.media, audio: r.audio, ui: r.ui }, null, 1));
       if (xml) fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.xml'), xml);
       if (r.png) fs.writeFileSync(path.join(dir, 'diag-' + stamp + '.png'), Buffer.from(r.png, 'base64'));
       const old = fs.readdirSync(dir).filter(f => /^diag-/.test(f)).sort(); for (const f of old.slice(0, Math.max(0, old.length - 120))) fs.unlinkSync(path.join(dir, f));

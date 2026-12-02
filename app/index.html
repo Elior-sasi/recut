@@ -1946,6 +1946,12 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       sinkSt.textContent = '';
       const recSec = Math.max(0, (Date.now() - t0) / 1000);
       const mtype = mr.mimeType;
+      const fm = ctl.fpsMon;
+      if (fm && fm.low >= 30) {
+        const why = 'קצב פריימים נמוך מכרטיס הלכידה במשך ' + Math.round(fm.low) + ' שנ\' (עד ' + Math.round(fm.worst) + ' מתוך ' + Math.round(fps) + ' fps)';
+        try { const log = JSON.parse(localStorage.getItem('recutChecks') || '[]'); log.push({ name: recOpts.name || label, t: Date.now(), ok: false, why }); localStorage.setItem('recutChecks', JSON.stringify(log.slice(-80))); } catch (_) {}
+        try { if (window.__recutNotify) window.__recutNotify('Recut - פריימים חסרים בהקלטה', (recOpts.name || label) + ': ' + why); } catch (_) {}
+      }
       if (sink) {
         const s2 = sink; sink = null;
         finalizing++; // joining the parts into one file: an update restart here would cut it off
@@ -1979,6 +1985,18 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       else if (recOpts.onDone) recOpts.onDone(null, recSec);
     };
     mr.start(1000);
+    // frames the capture card really delivered (track.stats, as the fps badge): a long drop below 90% is logged after the recording
+    const fpsMon = { low: 0, worst: null }; let fLast = null, fT = 0;
+    const fpsIv = setInterval(() => {
+      if (!recording()) { clearInterval(fpsIv); return; }
+      try {
+        const s3 = vt.stats; if (!s3 || s3.totalFrames == null) return;
+        const now = performance.now();
+        if (fLast != null && now > fT) { const real = (s3.totalFrames - fLast) * 1000 / (now - fT); if (real < fps * 0.9) { fpsMon.low += (now - fT) / 1000; fpsMon.worst = fpsMon.worst == null ? real : Math.min(fpsMon.worst, real); } }
+        fLast = s3.totalFrames; fT = now;
+      } catch (_) {}
+    }, 5000);
+    ctl.fpsMon = fpsMon;
     activeRecs++; keepAwake(true); // never let the system sleep mid-recording
     setRecIcon(true);
     t0 = Date.now();
@@ -2067,6 +2085,11 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     card.remove();
   };
   vt.addEventListener('ended', () => {
+    // a capture card that drops out mid-recording (USB): say so - a scheduled broadcast reconnects and goes on (see begin)
+    if (recording()) {
+      ctl.cutAt = Date.now();
+      try { if (window.__recutNotify) window.__recutNotify('Recut - כרטיס הלכידה התנתק באמצע הקלטה', (recOpts.name || label) + (recOpts.reconnect ? ': מנסה לחבר אותו מחדש ולהמשיך להקליט' : ': ההקלטה נעצרה - מה שהוקלט עד עכשיו נשמר')); } catch (_) {}
+    }
     if (recording()) mr.stop();
     recBtn.disabled = true;
     const ix = sources.indexOf(ctl); if (ix >= 0) sources.splice(ix, 1);
@@ -3746,27 +3769,111 @@ if (NATIVE_APP) (() => {
       notify('Recut - אין אות HDMI', it.title + ': מקליט בכל זאת - בדוק שהסטרימר והטלוויזיה דולקים');
     }
     const started = Date.now();
-    const stopAfter = Math.max(60, (it.end + cfg.padA * 60e3 - started) / 1000);
+    const endAt = it.end + cfg.padA * 60e3;
+    const stopAfter = Math.max(60, (endAt - started) / 1000);
     const padBReal = Math.max(0, (it.start - started) / 1000);
     it.status = 'recording'; it.note = ''; save();
-    notify('Recut - מתחיל להקליט', it.title + ' (עד ' + hhmm(it.end + cfg.padA * 60e3) + ')');
-    await ctl.start({
-      name: it.title, stopAfter,
-      onDone: async (card, recSec) => {
-        it.status = recSec > 30 ? 'done' : 'failed'; it.recSec = Math.round(recSec);
-        if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
-        else if (it.badTune) { // recorded, but maybe not the channel: the whole airing again from catch-up; this one is a backup
-          it.backupRaw = window.__recutLastRaw || ''; BACKUP_CARDS.set(it.id, card);
-          retryCatchup(it, true); save();
-        }
-        save();
-        notify('Recut - ההקלטה הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
-        if (card && cfg.ads && card.scanAds) {
-          const plan = await card.scanAds({ padB: padBReal, padA: cfg.padA * 60 });
-          if (plan) notify('Recut - הפרק מוכן לבדיקה', it.title + ': הקטעים לשמירה מסומנים בירוק בעורך');
+    notify('Recut - מתחיל להקליט', it.title + ' (עד ' + hhmm(endAt) + ')');
+    const finish = async (card, recSec) => {
+      it.status = recSec > 30 ? 'done' : 'failed'; it.recSec = Math.round(recSec);
+      if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
+      else if (it.badTune) { // recorded, but maybe not the channel: the whole airing again from catch-up; this one is a backup
+        it.backupRaw = window.__recutLastRaw || ''; BACKUP_CARDS.set(it.id, card);
+        retryCatchup(it, true); save();
+      }
+      save();
+      notify('Recut - ההקלטה הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
+      if (card && cfg.ads && card.scanAds) {
+        const plan = await card.scanAds({ padB: padBReal, padA: cfg.padA * 60 });
+        if (plan) notify('Recut - הפרק מוכן לבדיקה', it.title + ': הקטעים לשמירה מסומנים בירוק בעורך');
+      }
+    };
+    // the capture card dropped out (USB) before the end: open it again as soon as it's back, record the rest, join the pieces
+    // (Mimir / ah4c keep capturing when the source comes back)
+    const pieces = [];
+    const onPiece = async (card, recSec, c) => {
+      if (card) pieces.push({ card, sec: recSec });
+      if (c.cutAt && endAt - Date.now() > 30e3) {
+        it.note = 'כרטיס הלכידה התנתק ב-' + hhmm(c.cutAt) + ' - ממשיך להקליט כשיחזור'; save();
+        let c2 = null;
+        while (!c2 && endAt - Date.now() > 30e3) { await U.sleep(3000); try { c2 = await freeCard(lbl || it.cardLabel || undefined); } catch (_) {} }
+        if (c2) {
+          it.gaps = (it.gaps || 0) + 1;
+          it.note = 'כרטיס הלכידה התנתק ב-' + hhmm(c.cutAt) + ' וחזר ב-' + hhmm(Date.now()) + ' - חסר קטע קצר באמצע'; save();
+          notify('Recut - כרטיס הלכידה חזר', it.title + ': ממשיך להקליט עד ' + hhmm(endAt));
+          await waitSignal(c2, 10000);
+          await c2.start({ name: it.title + ' (המשך)', reconnect: true, stopAfter: Math.max(30, (endAt - Date.now()) / 1000), onDone: (cd, s2) => onPiece(cd, s2, c2) });
+          liveGuard(it, c2);
+          return;
         }
       }
-    });
+      let card0 = pieces.length ? pieces[0].card : null;
+      const total = pieces.length ? pieces.reduce((a, p) => a + p.sec, 0) : recSec;
+      if (pieces.length > 1) { const j = await joinPieces(pieces, it.title, total); if (j) card0 = j; else it.note = (it.note ? it.note + ' · ' : '') + 'החלקים נשארו נפרדים (החיבור נכשל)'; }
+      finish(card0, total);
+    };
+    await ctl.start({ name: it.title, stopAfter, reconnect: true, onDone: (card, recSec) => onPiece(card, recSec, ctl) });
+    liveGuard(it, ctl);
+  }
+  // the recorded pieces of one broadcast → one file (stream copy, main ff:join); the pieces and their cards go away
+  async function joinPieces(pieces, title, total) {
+    try {
+      if (!R.join || !outDir) return null;
+      const files = [];
+      for (const p of pieces) {
+        const raw = p.card.clipRaw; if (!raw) return null;
+        const f = await (await outDir.getFileHandle(raw)).getFile();
+        const dp = await diskPathOf(f, raw); if (!dp) return null;
+        files.push({ dp, raw });
+      }
+      const ext = (files[0].raw.split('.').pop() || 'mp4').toLowerCase();
+      const outName = await freeName(sanitize(title) + '.' + ext);
+      const dir = files[0].dp.slice(0, files[0].dp.length - files[0].raw.length);
+      const r = await R.join(files.map(f => f.dp), dir + outName);
+      if (!r || !r.ok) return null;
+      for (const p of pieces) { try { p.card.dropQuiet(); } catch (_) {} }
+      for (const f of files) { try { await outDir.removeEntry(f.raw); } catch (_) {} }
+      const file = await (await outDir.getFileHandle(outName)).getFile();
+      try { if (window.__recutRawDone) window.__recutRawDone(outName, file.size); } catch (_) {}
+      window.__recutLastRaw = outName;
+      return await addClipCard(file, ext === 'webm' ? 'video/webm' : 'video/mp4', 30, title, true, total, sanitize(title), { raw: outName });
+    } catch (_) { return null; }
+  }
+  // a live broadcast that got stuck (Elior: ideas from LeanCapture / ah4c / APITuner): a frozen or black picture with no sound
+  // for a minute → with ADB the TV app is restarted and the channel tuned again (twice at most), else one warning
+  function liveGuard(it, c) {
+    const video = c.card && c.card.querySelector('video'); if (!video) return;
+    const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    let ac = null, an = null, buf = null;
+    try { const st = video.srcObject; if (st && st.getAudioTracks().length) { ac = new AudioContext(); an = ac.createAnalyser(); an.fftSize = 1024; ac.createMediaStreamSource(st).connect(an); buf = new Float32Array(an.fftSize); } } catch (_) {}
+    let prev = null, badFrom = 0, tries = 0, lastTry = 0, told = false, busy = false;
+    const host = tvHostFor(c.deviceLabel || it.cardLabel || '');
+    const iv = setInterval(async () => {
+      if (!c.recording()) { clearInterval(iv); try { ac && ac.close(); } catch (_) {} return; }
+      if (busy) return;
+      let cur = null, luma = 128;
+      try { cx.drawImage(video, 0, 0, 32, 18); const d = cx.getImageData(0, 0, 32, 18).data; cur = new Uint8Array(d.length / 4); let sm = 0; for (let i = 0, j = 0; i < d.length; i += 4, j++) { cur[j] = (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; sm += cur[j]; } luma = sm / cur.length; } catch (_) {}
+      let peak = 0; if (an) { an.getFloatTimeDomainData(buf); for (const x of buf) peak = Math.max(peak, Math.abs(x)); }
+      let moved = 1; if (cur && prev) { let m = 0; for (let i = 0; i < cur.length; i++) if (Math.abs(cur[i] - prev[i]) > 10) m++; moved = m / cur.length; }
+      prev = cur;
+      const bad = (luma < 16 || moved < 0.04) && (!an || peak < 0.003);
+      if (!bad) { badFrom = 0; return; }
+      if (!badFrom) { badFrom = Date.now(); return; }
+      if (Date.now() - badFrom < 60e3 || Date.now() - lastTry < 4 * 60e3) return;
+      busy = true; lastTry = Date.now(); badFrom = 0;
+      try {
+        const what = 'השידור נתקע (תמונה ' + (luma < 16 ? 'שחורה' : 'קפואה') + ' ושקט דקה)';
+        const num = it.num || chNums[it.chId];
+        if (window.__recutAdbOn && cfg.tune && num && tries < 2) {
+          if ((await playingNow(host, stingApp())) === true) return; // the player says it plays: leave it
+          tries++; it.note = what + ' - מכוון שוב את הערוץ (' + tries + ')'; save();
+          notify('Recut - השידור נתקע', it.title + ': מפעיל מחדש את אפליקציית הטלוויזיה ומכוון שוב לערוץ ' + num);
+          await R.tv.restartApp(stingApp(), host).catch(() => {}); await U.sleep(8000);
+          await tune(it);
+        } else if (!told) { told = true; it.note = what; save(); notify('Recut - השידור נתקע', it.title + ': ' + what + ' - בדוק את הסטרימר'); }
+      } finally { busy = false; }
+    }, 2000);
   }
   // a VOD series and a scheduled broadcast on the same (only) card: pause the series for the broadcast,
   // then go back to it once the in-between recording is over
@@ -3817,6 +3924,11 @@ if (NATIVE_APP) (() => {
         const a = await R.tv.currentApp(host).catch(() => null);
         if (!a || !a.ok) probs.push('הסטרימר לא עונה (כבוי? לא ברשת?)');
         if (st.list && st.list.length && !st.list.some(t => t.adb) && (it.type === 'catchup' || it.type === 'vod') && !(await R.ai.status())) probs.push('אין ADB ואין ניווט AI - לא אוכל לפתוח את התוכנית');
+        else if ((it.type === 'catchup' || it.type === 'vod') && window.__recutAdbOn && !(vod || catchRun || followBusy || sources.some(x => x.recording && x.recording()))) {
+          const sv = it.type === 'vod' ? svcOrder((it.vod && it.vod.name) || it.title, it.vod && it.vod.svc)[0] : isFreeCh(it) ? 'ftv' : 'sting';
+          const pr = await appCheck(sv, host).catch(() => null);
+          if (pr) probs.push(pr);
+        }
       }
     } catch (_) {}
     try {
@@ -3835,6 +3947,20 @@ if (NATIVE_APP) (() => {
       it.note = '⚠️ ' + probs.join(' · '); save();
       notify('Recut - בעיה לפני הקלטה ב-' + hhmm(it.start), it.title + ': ' + probs.join('; '));
     }
+  }
+  // the TV app itself (FastChannels' Stream Audit checks each source for real): opens, and isn't asking to sign in / showing an error
+  async function appCheck(sv, host) {
+    const ftv = sv === 'ftv', pkg = ftv ? FTV_PKG : stingApp(), name = ftv ? 'FREE TV' : 'STING+';
+    if (ftv) await ftvStart(host);
+    else { const appLink = LS.get('recutTvApp', ''); if (appLink) await R.tv.tune({ host, appLink }); else await R.tv.restartApp(pkg, host).catch(() => {}); }
+    await U.sleep(9000);
+    const front = await R.tv.currentApp(host).catch(() => null);
+    if (front && front.ok && front.app && front.app !== pkg) return name + ' לא נפתחה בסטרימר';
+    const u = await uiRead(host); if (!u) return null;
+    const txt = u.nodes.map(n => (n.text || '') + ' ' + (n.desc || '')).join(' | ');
+    if (/התחבר(?:ות)?\s+(?:לחשבון|מחדש)|הזן\s+(?:את\s+)?(?:שם המשתמש|הסיסמה|הקוד)|סיסמה|sign in|log ?in/i.test(txt)) return name + ' מבקשת להתחבר לחשבון';
+    if (/שגיאה|אין חיבור לאינטרנט|נסה שוב מאוחר יותר|\berror\b/i.test(txt)) return name + ' מציגה שגיאה';
+    return null;
   }
   /* ---------- morning summary: what was recorded overnight, what failed ---------- */
   function morningSummary(now) {
@@ -3861,24 +3987,37 @@ if (NATIVE_APP) (() => {
     let at = Date.now() + 2 * 60e3, found = 0;
     try {
       const appLink = LS.get('recutTvApp', '');
-      if (appLink) { await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); }
+      let inApp = '';
+      // STING+ or FREE TV (Elior 2.12): the title's own service first (svcOrder: remembered / free channel), then the other one
+      const listIn = async (sv, title, S) => {
+        if (sv === 'ftv') { if (inApp !== 'ftv') { await ftvStart(undefined); inApp = 'ftv'; } return ftvFind(undefined, title, 'עונה ' + S, () => {}, { list: true }).catch(e => ({ ok: false, err: e.message })); }
+        if (inApp !== 'sting') { if (appLink) { await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); } inApp = 'sting'; }
+        return uiFindByName(undefined, title, 'עונה ' + S, () => {}, { list: true }).catch(e => ({ ok: false, err: e.message }));
+      };
       for (const f of store.follow) {
-        let r = await uiFindByName(undefined, f.title, 'עונה ' + f.S, () => {}, { list: true });
+        let r = null, svc = 'sting'; const errs = [];
+        for (const sv of svcOrder(f.title, f.svc)) {
+          r = await listIn(sv, f.title, f.S);
+          if (r && r.ok && r.list && r.list.length) { svc = sv; break; }
+          errs.push((sv === 'ftv' ? 'FREE TV: ' : 'STING+: ') + ((r && r.err) || 'אין פרקים'));
+        }
+        if (!(r && r.ok && r.list && r.list.length)) r = { ok: false, err: errs.join(' · ') };
+        else svcRemember(f.title, svc);
         let S = f.S;
         let fresh = [];
         if (r.ok) for (const x of r.list) if (!(await haveEp(f.title, S, x.ep)) && x.ep >= (f.fromEp || 1)) fresh.push(x);
         if (r.ok && !fresh.length && f.tmdb) { // the season is complete here: a next season?
           const d = await R.meta.titleKey('tv:' + f.tmdb).catch(() => null);
           if (d && d.ok && (d.t.seasons || []).some(x => x.n === S + 1)) {
-            const r2 = await uiFindByName(undefined, f.title, 'עונה ' + (S + 1), () => {}, { list: true });
+            const r2 = await listIn(svc, f.title, S + 1);
             if (r2.ok && r2.list.length) { S = S + 1; f.S = S; f.fromEp = 1; for (const x of r2.list) if (!(await haveEp(f.title, S, x.ep))) fresh.push(x); }
           }
         }
         f.lastCheck = Date.now();
-        f.note = !r.ok ? r.err : fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים';
+        f.note = !r.ok ? r.err : (fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : '');
         if (fresh.length) {
           const eps = fresh.map(x => x.ep).sort((a, b) => a - b), L = (fresh[0].min || 45) * 60;
-          const P = { name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true };
+          const P = { name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, svc };
           const sr = await schedVod(P, at);
           if (sr.ok) { found += eps.length; at += eps.length * L * 1300 + 5 * 60e3; notify('Recut - פרקים חדשים', f.title + ': עונה ' + S + ' פרקים ' + epsLabel(eps) + ' - יוקלטו ב-' + hhmm(sr.at || at)); }
         }
@@ -4289,6 +4428,22 @@ if (NATIVE_APP) (() => {
     if (!r || !r.ok) return null;
     const nodes = r.nodes.map(n => Object.assign({}, n, { b: U.box(n.bounds) })).filter(n => n.b);
     return { nodes, focus: nodes.find(n => n.focused) || null };
+  }
+  // is the app's player playing? (`dumpsys audio`, idea from ah4c; works while DRM keeps screenshots black). An app is
+  // trusted only after it was seen "started" while its episode visibly played - an app that never reports stays unused
+  async function tvPlaying(host, pkg) {
+    if (window.__recutUiSim || !window.__recutAdbOn || !R.tv.playing) return null;
+    const r = await R.tv.playing(host, pkg).catch(() => null);
+    return r && r.ok ? r : null;
+  }
+  async function learnPlaying(host, pkg) {
+    const r = await tvPlaying(host, pkg);
+    if (r && r.playing) { const t = LS.get('recutAudioTrust', {}); if (!t[pkg]) { t[pkg] = Date.now(); LS.set('recutAudioTrust', t); } }
+    return r;
+  }
+  async function playingNow(host, pkg) {
+    if (!LS.get('recutAudioTrust', {})[pkg]) return null;
+    const r = await tvPlaying(host, pkg); return r ? r.playing : null;
   }
   const uiKeys = (keys, host) => !keys.length ? Promise.resolve({ ok: true }) : window.__recutUiSim ? Promise.resolve(window.__recutUiSim.keys(keys)) : (R.tv.keysLive || R.tv.keys)(keys, host);
   // move the focus onto a node: arrows toward it, checking the focus after each step
@@ -5419,25 +5574,39 @@ if (NATIVE_APP) (() => {
       vStat('▶ מפעיל את הפרק ב-FREE TV…');
       await ftvAnim(host, true);
       ftvReady = await ftvReadyAtStart(host, false);
+      if (!ftvReady && !navCtl.abort) { // one more try: FREE TV from its home, the episode again
+        vStat('🔁 הנגן של FREE TV לא נפתח כמו שצריך - פותח את הפרק שוב…');
+        await ftvStart(host);
+        const r2 = await ftvFind(host, name, 'עונה ' + S + ' פרק ' + E0, m => navNote('FREE TV: ' + m), { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
+        if (r2 && r2.ok) ftvReady = await ftvReadyAtStart(host, false);
+      }
       if (!ftvReady) vStat('⚠️ הנגן של FREE TV לא נעצר ב-00:00 - מקליט בכל זאת');
       v_navigated = false; vod.pressed = true; vod.waitPlay = false;
     } else if (adbNav) {
       vStat('▶ מפעיל את הפרק…');
       await R.tv.key('ok', host); await U.sleep(2500); await uiPressWatch(host);
-      const started = await waitPlayback(ctl, host, 90000);
+      let started = await waitPlayback(ctl, host, 90000);
+      if (!started && (await playingNow(host, stingApp())) === true) started = true;
+      if (!started && !navCtl.abort) { // one more try before recording a stuck screen (APITuner relaunches when playback never starts)
+        vStat('🔁 הפרק לא התחיל להתנגן - פותח אותו שוב…');
+        await R.tv.key('back', host); await U.sleep(2000);
+        const r2 = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote, { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
+        if (r2 && r2.ok) { await R.tv.key('ok', host); await U.sleep(2500); await uiPressWatch(host); started = await waitPlayback(ctl, host, 60000); }
+      }
+      if (started) learnPlaying(host, stingApp()).catch(() => {});
       if (started) { // the sound path is alive? (else fix it now, before the episode is recorded silent)
         const vs = ctl.card && ctl.card.querySelector('video');
         await U.sleep(3000);
         if (await cardIsMute(vs && vs.srcObject, 3000)) { vStat('🔊 אין סאונד מהסטרימר - מאתחל אותו…'); await fixStreamerSound(); }
       }
-      if (!started) vStat('⚠️ הפרק לא התחיל להתנגן תוך דקה וחצי - מקליט בכל זאת');
+      if (!started) { vStat('⚠️ הפרק לא התחיל להתנגן גם בניסיון השני - מקליט בכל זאת'); notify('Recut - הפרק לא התחיל להתנגן', name + ' ' + fmtEp(S, E0) + ': מקליט בכל זאת - בדוק את הסטרימר'); }
       vod.waitPlay = !started; v_navigated = false; vod.pressed = true; // already pressed
       if (started) vod.playAts = { 0: 2 }; // the file starts after the loading black at the very beginning
     }
     const recT0 = Date.now();
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
     if (vod && vod.ftv) vod.t0 = recT0; // FREE TV: times count from the file's start
-    if (ftvReady && vod) { await U.sleep(1200); const okAt = Date.now(); await ftvGo(host); (vod.playAts = vod.playAts || {})[0] = (okAt - recT0) / 1000 + 0.3; vod.seen[0] = { S, E: E0 }; }
+    if (ftvReady && vod) { await U.sleep(1200); const okAt = Date.now(); await ftvGo(host); (vod.playAts = vod.playAts || {})[0] = (okAt - recT0) / 1000 + 0.3; vod.seen[0] = { S, E: E0 }; setTimeout(() => learnPlaying(host, FTV_PKG).catch(() => {}), 8000); }
     else if (adbNav && vod && !vod.waitPlay && !vod.ftv) adWatch(vod, 0, recT0);
     if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } }, 1200); // starts the episode that was found (STING+: then "לצפייה")
     else if (useRemote && !vod.pressed) setTimeout(() => R.tv.key('play', host), 1500);

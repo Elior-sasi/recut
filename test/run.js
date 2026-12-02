@@ -152,6 +152,21 @@ app.whenReady().then(() => setTimeout(async () => {
   try { fs.unlinkSync(TL); } catch (_) {}
   console.log('TAIL', tail);
   if (tail !== '82|75|6|true|true,true,false|true|75') bad.push('tail ' + tail);
+  // a broadcast recorded in two pieces (the capture card dropped out): joined into one file, stream copy
+  const J = path.join(require('os').tmpdir(), 'recut-join-' + Date.now());
+  for (const k of ['a', 'b']) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', J + k + '.mp4']);
+  const join = await win.webContents.executeJavaScript(`(async () => {
+    const r = await window.recut.join([${JSON.stringify(J + 'a.mp4')}, ${JSON.stringify(J + 'b.mp4')}], ${JSON.stringify(J + 'j.mp4')});
+    const c = await window.recut.check(${JSON.stringify(J + 'j.mp4')});
+    const bad = await window.recut.join([${JSON.stringify(J + 'a.mp4')}], ${JSON.stringify(J + 'x.mp4')});
+    return [r.ok, Math.round(c.dur), bad.ok].join('|');
+  })()`).catch(e => 'ERR ' + e.message);
+  for (const k of ['a', 'b', 'j']) try { fs.unlinkSync(J + k + '.mp4'); } catch (_) {}
+  const pp = require('../adb.js').parsePlayers;
+  const dump = '  AudioPlaybackConfiguration piid:79 deviceId:2 type:android.media.AudioTrack u/pid:10123/4567 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MOVIE\n  AudioPlaybackConfiguration piid:15 type:android.media.SoundPool u/pid:1000/9 state:started attr:AudioAttributes: usage=USAGE_ASSISTANCE_SONIFICATION content=CONTENT_TYPE_SONIFICATION';
+  const pl = [pp(dump, '10123').playing, pp(dump, '999').playing, pp(dump.replace('state:started', 'state:paused'), '10123').paused].join();
+  console.log('JOIN', join, pl);
+  if (join !== 'true|8|false' || pl !== 'true,false,true') bad.push('join ' + join + ' players ' + pl);
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
   if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');

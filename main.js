@@ -204,6 +204,22 @@ function setupIpc() {
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
   // cut a saved file at t seconds (stream copy, in place) - only when the result is long enough
+  // pieces of one broadcast recorded on both sides of a capture card that dropped out (Elior 2.12): joined into one file,
+  // stream copy, in the same folder; the pieces stay until the page deletes them
+  ipcMain.handle('ff:join', async (_e, files, out) => {
+    try {
+      const vid = /\.(mp4|m4v|mov|mkv|webm)$/i;
+      if (!Array.isArray(files) || files.length < 2 || !vid.test(out) || !files.every(f => vid.test(f) && fs.existsSync(f))) return { ok: false, err: 'bad' };
+      const dir = path.dirname(out); if (!files.every(f => path.dirname(f) === dir) || fs.existsSync(out)) return { ok: false, err: 'bad' };
+      const list = path.join(WORK, 'join-' + Date.now() + '.txt');
+      fs.writeFileSync(list, files.map(f => "file '" + f.replace(/'/g, "'\\''") + "'").join('\n'));
+      const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0', '-c', 'copy', '-movflags', '+faststart', out], { windowsHide: true }); p.on('close', c => res(c)); p.on('error', () => res(1)); });
+      try { fs.unlinkSync(list); } catch (_) {}
+      const sum = files.reduce((a, f) => a + fs.statSync(f).size, 0);
+      if (code !== 0 || !fs.existsSync(out) || fs.statSync(out).size < sum * 0.9) { try { fs.unlinkSync(out); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
+      return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('ff:trimEnd', async (_e, file, t) => {
     try {
       if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 60)) return { ok: false, err: 'bad' };
