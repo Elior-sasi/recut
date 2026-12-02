@@ -79,13 +79,26 @@ video{width:100%;aspect-ratio:16/9;background:#000;display:block}
 .tlwrap::-webkit-scrollbar{height:8px}
 .tlwrap::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
 .tl{position:relative;height:56px;width:100%;background:#161616;border:1px solid var(--deep);border-radius:3px;direction:ltr;background-repeat:no-repeat}
-.tl .sel{position:absolute;top:0;bottom:0;background:rgba(45,140,235,.25);border-inline:2px solid var(--acc);pointer-events:none}
+.tl{overflow:hidden}
+/* Elior 2.12, design ג: what is kept = lit with a yellow frame and two thick handles, the rest darkened; the playhead = white line */
+.tl .sel{position:absolute;top:0;bottom:0;border-top:3px solid #f5c518;border-bottom:3px solid #f5c518;box-sizing:border-box;box-shadow:0 0 0 9999px rgba(0,0,0,.58);pointer-events:none;z-index:1}
+.tl .sel::before,.tl .sel::after{content:"";position:absolute;top:-3px;bottom:-3px;width:12px;background:#f5c518 linear-gradient(#111,#111) center/2px 40% no-repeat;border-radius:3px}
+.tl .sel::before{left:0}.tl .sel::after{right:0}
+.tl.edge-hover{cursor:ew-resize}
+.tparts{display:flex;position:relative;height:30px;margin-top:3px;direction:ltr}
+.tparts:empty{display:none}
+.tpart{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;background:#3b3b44;color:#f2f2f2;border:0;border-left:2px solid #141416;font:inherit;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;cursor:pointer;direction:rtl;min-height:30px}
+.tpart:hover{background:#4a4a55}.tpart[aria-pressed=true]{background:#2f7d4f}
+.tpart:focus-visible{outline:2px solid #f5c518;outline-offset:-2px}
+@media (prefers-reduced-motion:no-preference){.tpart{transition:background .12s}}
 .tl input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer}
-.tl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:3px;height:56px;background:var(--acc);box-shadow:0 0 4px #000}
+.tl input[type=range]{z-index:2}
+.tl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:3px;height:56px;background:#fff;box-shadow:0 0 0 1px #000,0 0 4px #000}
 .mini{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dim)}
 .autoval{width:52px;background:var(--deep);border:1px solid var(--line);color:var(--txt);border-radius:3px;padding:4px 4px;font-size:12.5px;direction:ltr;text-align:center}
 .autoval:focus{outline:none;border-color:var(--acc)}
 .alabel{font-size:12px;color:var(--txt)}
+.tpick{display:inline-flex;align-items:center;gap:2px}.tpick select{min-height:32px;font-size:14px;padding:2px 4px}.tpick select:disabled{opacity:.45}
 .cdline{font-size:12px;color:var(--dim)}
 .cdline b{color:var(--txt);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;font-weight:600}
 .vmeter{position:absolute;inset-inline-end:6px;top:8px;bottom:8px;display:flex;gap:2px;z-index:2;pointer-events:none;direction:ltr}
@@ -422,9 +435,9 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <h4>הקלטה ידנית</h4>
       <div class="tvrow">
         <label>שם <input type="text" id="mName" placeholder="למשל: הכוכב הבא" aria-label="שם ההקלטה"></label>
-        <label>תאריך <input type="date" id="mDate" aria-label="תאריך"></label>
-        <label>מ- <input type="time" id="mStart" aria-label="שעת התחלה"></label>
-        <label>עד <input type="time" id="mEnd" aria-label="שעת סיום"></label>
+        <label>יום <select id="mDate" aria-label="באיזה יום"></select></label>
+        <span class="mini" style="font-size:inherit;color:inherit">מ- <span id="mStartP"></span></span>
+        <span class="mini" style="font-size:inherit;color:inherit">עד <span id="mEndP"></span></span>
         <label>ערוץ בסטרימר <input type="number" id="mNum" min="0" max="9999" aria-label="מספר ערוץ בסטרימר (לא חובה)"></label>
         <button class="btn primary" id="mAdd">➕ תזמן</button>
       </div>
@@ -887,6 +900,30 @@ if (NATIVE_APP) {
 /* ---------- helpers ---------- */
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const pad = (n, w = 2) => String(n).padStart(w, '0');
+/* Elior 2.12: day / hour / minute lists instead of the browser's date and time fields (like the VOD form) */
+const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const ymdOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+function fillDays(sel, n = 8) { // values "YYYY-MM-DD": היום / מחר / יום שלישי · 4.12
+  const keep = sel.value, d0 = new Date(); d0.setHours(12, 0, 0, 0); sel.innerHTML = '';
+  for (let i = 0; i < n; i++) {
+    const d = new Date(d0.getTime() + i * 864e5), o = document.createElement('option');
+    o.value = ymdOf(d); o.textContent = (i === 0 ? 'היום' : i === 1 ? 'מחר' : 'יום ' + HEB_DAYS[d.getDay()]) + ' · ' + d.getDate() + '.' + (d.getMonth() + 1);
+    sel.appendChild(o);
+  }
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+// an hour list + a minute list (every 5 minutes); `none` = the first hour option, e.g. "ללא" (an optional end) - value ''
+function timePick(cls, label, none) {
+  let h = none ? '<option value="">' + none + '</option>' : '', m = '';
+  for (let i = 0; i < 24; i++) h += '<option value="' + pad(i) + '">' + pad(i) + '</option>';
+  for (let i = 0; i < 60; i += 5) m += '<option value="' + pad(i) + '">' + pad(i) + '</option>';
+  return '<span class="tpick ' + cls + '" role="group" aria-label="' + label + '" dir="ltr"><select class="tph" aria-label="' + label + ' - שעה">' + h + '</select><span aria-hidden="true">:</span><select class="tpm" aria-label="' + label + ' - דקות">' + m + '</select></span>';
+}
+const tpVal = el => { const h = el.querySelector('.tph').value; return h === '' ? '' : h + ':' + el.querySelector('.tpm').value; };
+function tpSet(el, hhmm) { const [h, m] = String(hhmm || '').split(':'); el.querySelector('.tph').value = h == null ? '' : pad(+h); el.querySelector('.tpm').value = pad(Math.floor((+m || 0) / 5) * 5); el.querySelector('.tpm').disabled = el.querySelector('.tph').value === ''; }
+// the next round 5 minutes (+ a few minutes so it isn't already passing)
+const nextSlot = (plusMin = 5) => { const d = new Date(Date.now() + plusMin * 60e3); d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0); return d; };
+document.addEventListener('change', e => { const t = e.target; if (t && t.classList && t.classList.contains('tph')) { const m = t.parentNode.querySelector('.tpm'); if (m) m.disabled = t.value === ''; } });
 const fmtTime = t => {
   if (!isFinite(t) || t < 0) t = 0;
   return `${pad(Math.floor(t / 60))}:${pad(Math.floor(t % 60))}.${pad(Math.floor((t % 1) * 1000), 3)}`;
@@ -1823,8 +1860,8 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     </div>
     <div class="row" title="ההקלטה תתחיל ותיעצר אוטומטית בשעות שנבחרו (חלון הסטודיו חייב להישאר פתוח)">
       <span class="alabel">🕒 להקליט בשעה מסוימת:</span>
-      <label class="mini">שעת התחלה <input type="time" class="schedt autoval" style="width:auto" aria-label="שעת התחלה של ההקלטה"></label>
-      <label class="mini">שעת סיום (לא חובה) <input type="time" class="schede autoval" style="width:auto" aria-label="שעת סיום של ההקלטה, לא חובה"></label>
+      <span class="mini">שעת התחלה ${timePick('schedt', 'שעת התחלה של ההקלטה', '--')}</span>
+      <span class="mini">שעת סיום ${timePick('schede', 'שעת סיום של ההקלטה, לא חובה', 'ללא')}</span>
       <button class="btn small schedgo">הפעל תזמון</button>
       <span class="mini" style="color:var(--dim)">היום, או מחר אם השעה כבר עברה. להקלטת תוכנית מהלוח - "לוח שידורים והקלטות".</span>
     </div>
@@ -2097,7 +2134,8 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   sources.push(ctl);
 
   /* scheduled recording — VCR style, with start + end times */
-  const schedT = card.querySelector('.schedt'), schedE = card.querySelector('.schede');
+  const tpObj = e => { tpSet(e, ''); return { get value() { return tpVal(e); } }; }; // the old fields' .value, "HH:MM" or ''
+  const schedT = tpObj(card.querySelector('.schedt')), schedE = tpObj(card.querySelector('.schede'));
   const schedBtn = card.querySelector('.schedgo'), schedSt = card.querySelector('.schedst');
   const schedRow = card.querySelector('.schedstrow');
   const secsBetween = (t1, t2) => {
@@ -2408,7 +2446,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
         <select class="zoom"><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
       </label>
     </div>
-    <div class="tlwrap"><div class="tl"><div class="sel"></div><input type="range" min="0" max="0" step="0.001" value="0"></div></div>
+    <div class="tlwrap"><div class="tl"><div class="sel"></div><input type="range" min="0" max="0" step="0.001" value="0"></div><div class="tparts" role="group" aria-label="פרקים בהקלטה - לחיצה בוחרת פרק"></div></div>
     <div class="tinfo"></div>
     <div class="hint">קיצורים: רווח = נגן/השהה · ← → = פריים · Shift+← → = שנייה · I / O = נקודות חיתוך · Home/End = קצוות · F = מסך מלא</div>
     <div class="row">
@@ -2684,6 +2722,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   const updateSel = () => {
     sel.style.left = (inPt / dur * 100) + '%';
     sel.style.width = (Math.max(0, outPt - inPt) / dur * 100) + '%';
+    markPartSel();
   };
   const updateInfo = () => {
     tinfo.innerHTML = '';
@@ -2699,9 +2738,11 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     add('משך:', fmtTime(dur));
     add('התחלה:', fmtTime(inPt));
     add('סוף:', fmtTime(outPt));
-    add('נבחר:', (outPt - inPt).toFixed(2) + 's');
+    add('אורך:', fmtTime(Math.max(0, outPt - inPt)));
     tinfo.lastChild.remove(); // trailing separator
   };
+  // the episode in the band whose borders the handles sit on (green)
+  function markPartSel() { card.querySelectorAll('.tpart').forEach(b => b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.a - inPt) < 0.3 && Math.abs(+b.dataset.b - outPt) < 0.3))); }
   updateSel(); updateInfo();
 
   function keepPlayheadVisible(center) {
@@ -2746,7 +2787,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   card.querySelector('.fs').onclick = goFS;
 
   const zoomSel = card.querySelector('.zoom');
-  zoomSel.onchange = () => { tl.style.width = (+zoomSel.value * 100) + '%'; keepPlayheadVisible(true); };
+  zoomSel.onchange = () => { tl.style.width = (+zoomSel.value * 100) + '%'; const tp = card.querySelector('.tparts'); if (tp) tp.style.width = tl.style.width; keepPlayheadVisible(true); };
 
   const stepTo = d => { v.pause(); segStop = -1; v.currentTime = Math.max(0, Math.min(dur, v.currentTime + d)); };
   card.addEventListener('keydown', e => {
@@ -2803,15 +2844,32 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     const r = tl.getBoundingClientRect();
     return Math.max(0, Math.min(dur, (ev.clientX - r.left) / r.width * dur));
   };
-  tl.addEventListener('pointerdown', ev => { dragSel = { x0: ev.clientX, t0: posToTime(ev), active: false }; });
+  // the handle under the pointer (12px wide yellow bars at the selection's edges), if any
+  const edgeAt = ev => {
+    const r = tl.getBoundingClientRect(), x = ev.clientX - r.left, px = t => t / dur * r.width;
+    if (!(outPt - inPt > 0 && (inPt > 0.01 || outPt < dur - 0.01))) return null;
+    const dIn = Math.abs(x - px(inPt) - 6), dOut = Math.abs(x - px(outPt) + 6);
+    if (Math.min(dIn, dOut) > 12) return null;
+    return dIn <= dOut ? 'in' : 'out';
+  };
+  tl.addEventListener('pointerdown', ev => {
+    const e = edgeAt(ev);
+    if (e) { ev.preventDefault(); ev.stopPropagation(); try { tl.setPointerCapture(ev.pointerId); } catch (_) {} dragSel = { edge: e, active: true }; return; }
+    dragSel = { x0: ev.clientX, t0: posToTime(ev), active: false };
+  }, true);
   tl.addEventListener('pointermove', ev => {
-    if (!dragSel) return;
+    if (!dragSel) { tl.classList.toggle('edge-hover', !!edgeAt(ev)); return; }
+    if (dragSel.edge) {
+      const t = posToTime(ev);
+      if (dragSel.edge === 'in') inPt = Math.min(t, outPt - 0.05); else outPt = Math.max(t, inPt + 0.05);
+      v.currentTime = dragSel.edge === 'in' ? inPt : outPt; markPartSel(); updateSel(); updateInfo(); return;
+    }
     if (!dragSel.active && Math.abs(ev.clientX - dragSel.x0) > 6) dragSel.active = true;
     if (dragSel.active) {
       const t = posToTime(ev);
       inPt = Math.min(dragSel.t0, t);
       outPt = Math.max(dragSel.t0, t);
-      updateSel(); updateInfo();
+      markPartSel(); updateSel(); updateInfo();
     }
   });
   const endDrag = () => { dragSel = null; };
@@ -2867,11 +2925,12 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     for (const sg of r.segs || []) if (ok(sg[0]) && ok(sg[1]) && sg[1] > sg[0]) segments.push([sg[0], Math.min(sg[1], dur)]);
     if (r.name) fnameIn.value = r.name;
     renderSegs(); updateSel(); updateInfo();
+    if (r.parts && r.parts.eps) setTimeout(() => { if (card.markParts) { card.markParts(r.parts.eps, r.parts.labels, true); updateSel(); } }, 0); // the episode band comes back too
   }
   if (clipRaw) {
     let lastJ = '';
     const persist = () => {
-      const st = { id: clipId, raw: clipRaw, label: srcLabel, mime, fps, hasAudio, recSec, name: fnameIn.value, inPt, outPt, segs: segments.map(x => [...x]) };
+      const st = { id: clipId, raw: clipRaw, label: srcLabel, mime, fps, hasAudio, recSec, name: fnameIn.value, inPt, outPt, segs: segments.map(x => [...x]), parts: card.partsData || null };
       const j = JSON.stringify(st); if (j === lastJ) return; lastJ = j;
       clipStore.put(Object.assign(st, { t: Date.now() }));
     };
@@ -3108,8 +3167,33 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
     } catch (_) { return null; }
   };
   // show the episode parts on the timeline (blue ticks)
-  card.markParts = eps => {
+  card.markParts = (eps, labels, quiet) => {
     tl.querySelectorAll('.admk').forEach(m => m.remove());
+    // Elior 2.12, design ג: a band of episodes under the timeline - a click puts the handles on that episode's borders
+    const band = card.querySelector('.tparts');
+    card.partsData = { eps: eps.map(x => [x[0], x[1]]), labels: labels || null };
+    if (band) {
+      band.innerHTML = ''; band.style.width = tl.style.width || '';
+      eps.forEach(([a, b], i) => {
+        const bt = document.createElement('button');
+        bt.type = 'button'; bt.className = 'tpart'; bt.dataset.a = a; bt.dataset.b = b;
+        const nm = (labels && labels[i]) || ('פרק ' + (i + 1));
+        bt.textContent = nm + ' · ' + fmtTime(b - a).replace(/\.\d+$/, '');
+        bt.setAttribute('aria-pressed', 'false'); bt.setAttribute('aria-label', nm + ', ' + fmtTime(b - a).replace(/\.\d+$/, '') + ' - בחר את הפרק');
+        bt.style.left = (a / dur * 100) + '%'; bt.style.width = ((b - a) / dur * 100) + '%';
+        bt.onclick = () => { inPt = a; outPt = b; v.currentTime = a; markPartSel(); updateSel(); updateInfo(); status('נבחר: ' + nm + ' (' + fmtTime(a) + ' - ' + fmtTime(b) + ')', 'ok'); };
+        band.appendChild(bt);
+      });
+      if (eps.length && eps[eps.length - 1][1] < dur - 30) { // what's after the last episode (a cut one, the app's page)
+        const a = eps[eps.length - 1][1], bt = document.createElement('button');
+        bt.type = 'button'; bt.className = 'tpart'; bt.textContent = 'שאר ההקלטה'; bt.setAttribute('aria-pressed', 'false');
+        bt.style.left = (a / dur * 100) + '%'; bt.style.width = ((dur - a) / dur * 100) + '%'; bt.dataset.a = a; bt.dataset.b = dur;
+        bt.onclick = () => { inPt = a; outPt = dur; v.currentTime = a; markPartSel(); updateSel(); updateInfo(); };
+        band.appendChild(bt);
+      }
+      markPartSel();
+    }
+    if (band) { if (!quiet) status('📼 ' + eps.length + ' פרקים נשלחו לרשימת הפרקים - לחיצה על פרק בפס שמתחת לציר בוחרת אותו', 'ok'); return; }
     eps.slice(0, -1).forEach(([, b]) => { const mk = document.createElement('div'); mk.className = 'admk'; mk.title = 'סוף פרק ב-' + fmtTime(b); mk.style.left = (b / dur * 100) + '%'; mk.style.width = '0.4%'; mk.style.background = '#4d8dff'; tl.appendChild(mk); });
     status('📼 ' + eps.length + ' פרקים נשלחו לרשימת הפרקים (הקווים הכחולים = גבולות בין פרקים)', 'ok');
   };
@@ -6551,7 +6635,7 @@ if (NATIVE_APP) (() => {
       const keys = nums.slice(0, eps.length).map(([S2, E2]) => epKey(v.name, S2, E2));
       if (raw && window.__recutRawDelReg) window.__recutRawDelReg(raw, keys);
     } catch (_) {}
-    card.markParts(eps);
+    card.markParts(eps, nums.slice(0, eps.length).map(([, E2]) => 'פרק ' + E2));
     vStat('✅ ' + eps.length + ' פרקים מוכנים ברשימת הפרקים' + (opens ? ' (גבולות לפי שיר הפתיחה)' : '') + ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
     notify('Recut - הסדרה הוקלטה', v.name + ': ' + eps.length + ' פרקים');
     if ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir) document.getElementById('qsaveall').click();
@@ -6986,9 +7070,16 @@ if (NATIVE_APP) (() => {
       act.appendChild(b); row.append(t, n, act); rb.appendChild(row);
     }
   }
-  { const d = new Date(); $('mDate').value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  { // Elior 2.12: lists, not the browser's date / time fields
+    $('mStartP').innerHTML = timePick('mStart', 'שעת התחלה'); $('mEndP').innerHTML = timePick('mEnd', 'שעת סיום');
+    fillDays($('mDate'));
+    const a = nextSlot(5), b = new Date(a.getTime() + 3600e3);
+    tpSet($('mStartP').firstChild, pad(a.getHours()) + ':' + pad(a.getMinutes())); tpSet($('mEndP').firstChild, pad(b.getHours()) + ':' + pad(b.getMinutes()));
+    if (ymdOf(a) !== ymdOf(new Date())) $('mDate').selectedIndex = 1;
+    $('tabSched') && $('tabSched').addEventListener('click', () => fillDays($('mDate'))); // a new day: the list moves on
+  }
   $('mAdd').onclick = () => {
-    const name = $('mName').value.trim(), dt = $('mDate').value, a = $('mStart').value, b = $('mEnd').value;
+    const name = $('mName').value.trim(), dt = $('mDate').value, a = tpVal($('mStartP').firstChild), b = tpVal($('mEndP').firstChild);
     if (!name || !dt || !a || !b) { showErr('⚠️ למלא שם, תאריך, שעת התחלה ושעת סיום'); return; }
     const start = new Date(dt + 'T' + a).getTime();
     let end = new Date(dt + 'T' + b).getTime();

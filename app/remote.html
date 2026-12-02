@@ -254,8 +254,8 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
         <button id="vdAll" type="button">סמן הכל</button>
         <button id="vdFollow" type="button" style="flex-basis:100%">⭐ עקוב - להקליט כל פרק חדש</button>
       </div>
-      <label class="s" for="vdWhen" style="display:block;margin:4px 0">או לתזמן ל-</label>
-      <div style="display:flex;gap:8px"><input id="vdWhen" class="field" type="datetime-local"><button id="vdSched">תזמן</button></div>
+      <div class="s" id="vdWhenL" style="margin:4px 0">או לתזמן ל-</div>
+      <div id="vdWhen" role="group" aria-labelledby="vdWhenL" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="vdDay" class="field" aria-label="יום" style="flex:2 1 150px"></select><span dir="ltr" style="display:flex;gap:4px;align-items:center;flex:1 1 140px"><select id="vdH" class="field" aria-label="שעה" style="min-width:64px"></select><span aria-hidden="true">:</span><select id="vdM" class="field" aria-label="דקות" style="min-width:64px"></select></span><button id="vdSched">תזמן</button></div>
     </div>
   </details>
   <div id="gList" hidden></div>
@@ -391,6 +391,19 @@ const iconBtn = (name, label, cls, aria) => { const b = el('button', cls || '');
 fillIcons(document);
 
 const pad2 = n => String(n).padStart(2, '0');
+// Elior 2.12: day / hour / minute lists instead of the browser's date-time field (like the computer's VOD form)
+function vdWhenFill() {
+  const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'], d0 = new Date(); d0.setHours(12, 0, 0, 0);
+  const keep = $('vdDay').value; $('vdDay').innerHTML = '';
+  for (let i = 0; i < 8; i++) { const d = new Date(d0.getTime() + i * 864e5), o = document.createElement('option'); o.value = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); o.textContent = (i === 0 ? 'היום' : i === 1 ? 'מחר' : 'יום ' + days[d.getDay()]) + ' · ' + d.getDate() + '.' + (d.getMonth() + 1); $('vdDay').appendChild(o); }
+  if (keep && [...$('vdDay').options].some(o => o.value === keep)) $('vdDay').value = keep;
+  if (!$('vdH').options.length) {
+    for (let i = 0; i < 24; i++) $('vdH').insertAdjacentHTML('beforeend', '<option value="' + pad2(i) + '">' + pad2(i) + '</option>');
+    for (let i = 0; i < 60; i += 5) $('vdM').insertAdjacentHTML('beforeend', '<option value="' + pad2(i) + '">' + pad2(i) + '</option>');
+    const n = new Date(Date.now() + 10 * 60e3); n.setMinutes(Math.ceil(n.getMinutes() / 5) * 5, 0, 0);
+    $('vdH').value = pad2(n.getHours()); $('vdM').value = pad2(n.getMinutes()); if (n.getDate() !== new Date().getDate()) $('vdDay').selectedIndex = 1;
+  }
+}
 const hhmm = t => { const d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 const dayLabel = t => { const d = new Date(t), n = new Date(); const k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
   return k === 0 ? 'היום' : k === 1 ? 'מחר' : k === -1 ? 'אתמול' : ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][d.getDay()] + ' ' + d.getDate() + '.' + (d.getMonth() + 1); };
@@ -878,7 +891,7 @@ async function vdOpen(h) {
   const movie = h.media === 'movie';
   okReset($('vdGo')); delete $('vdGo').dataset.lbl; $('vdGo').removeAttribute('aria-label');
   $('vdAll').hidden = movie; $('vdFollow').hidden = movie; $('vdGo').textContent = movie ? 'הקלט את הסרט' : 'הקלט';
-  $('vdWhen').parentNode.hidden = movie; $('vdWhen').parentNode.previousElementSibling.hidden = movie;
+  $('vdWhen').hidden = movie; $('vdWhenL').hidden = movie; if (!movie) vdWhenFill();
   if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + VD.runtime + ' דקות'; return; }
   for (const sn of (d.ok ? d.seasons : [])) { const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.onclick = () => vdSeason(sn.n); $('vdSeasons').appendChild(b); }
   if (d.ok && d.seasons.length) vdSeason(d.seasons[0].n);
@@ -933,8 +946,9 @@ $('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast
 $('vdSched').onclick = async () => {
   if (!VD.hit) return;
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const t = $('vdWhen').value ? new Date($('vdWhen').value).getTime() : NaN;
-  if (!isFinite(t)) { toast('בחר מועד'); $('vdWhen').focus(); return; }
+  const t = $('vdDay').value ? new Date($('vdDay').value + 'T' + $('vdH').value + ':' + $('vdM').value).getTime() : NaN;
+  if (!isFinite(t)) { toast('בחר מועד'); $('vdDay').focus(); return; }
+  if (t < Date.now()) { toast('המועד הזה כבר עבר'); $('vdH').focus(); return; }
   const r = await cmd('vodSched', { name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t });
   if (r && r.ok) okBtn($('vdSched'), '✓ ' + (r.msg || 'תוזמן'));
 };
