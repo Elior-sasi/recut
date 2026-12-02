@@ -116,9 +116,11 @@ app.whenReady().then(() => setTimeout(async () => {
     const SYN = { 1: 'ברוטו מגיע לאקדמיה הראשונה', 2: 'מפגש עם הנינג׳ות הזקנים בכפר', 3: 'שיעור ראשון בזריקת כוכבים', 4: 'שרדה מגלה סוד על אביו של ברוטו בלילה', 5: 'מבחן הסיום מתקרב והלחץ עולה', 6: 'קרב גדול בשער הכפר בבוקר' };
     const menu = ['ראשי', 'ערוצים', 'ישראלי', 'סרטים', 'סדרות', 'דוקו', 'ילדים', 'CatchUp', '⌕', '⚙'];
     const menuX = i => 1600 - i * 150;
-    let EPS = 6, gi = 0;
+    let EPS = 6, gi = 0, jump = false, drop = 0;
     const sim = {
+      reads: 0,
       ui() {
+        this.reads++;
         const nodes = [];
         const hub = () => menu.forEach((m, i) => nodes.push({ text: m, id: 'widget_main_hub_menu_item_text', bounds: B(menuX(i) - 50, 74, menuX(i) + 50, 123), focused: (screen === 'hub' && menuI === i) || (screen === 'search' && fr === -1 && m === '⌕') }));
         if (screen === 'hub') hub();
@@ -130,6 +132,7 @@ app.whenReady().then(() => setTimeout(async () => {
           nodes.push({ text: 'נקה', id: 'widget_notification_action_text', bounds: B(587, 574, 722, 614), focused: fr === 2.5 && fc === 1 });
           if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
           if (fr === 3) nodes.find(n => n.id === 'res_title').focused = true;
+          if (fr === 4) nodes.push({ text: typed + ' (טקסט חופשי)', id: 'widget_suggestion_text', bounds: B(1300, 700, 1770, 740), focused: true });
         }
         if (screen === 'vodres') { // seen live: the focus box overlaps the row title
           nodes.push({ text: '', id: '', cls: 'FrameLayout', bounds: B(1307, 209, 1849, 517), focused: true });
@@ -175,12 +178,14 @@ app.whenReady().then(() => setTimeout(async () => {
           if (screen === 'hub') { if (k === 'left') menuI = Math.min(menu.length - 1, menuI + 1); if (k === 'right') menuI = Math.max(0, menuI - 1); if (k === 'ok' && menu[menuI] === '⌕') { screen = 'search'; fr = -1; } continue; }
           if (screen === 'search') {
             if (fr === -1) { if (k === 'down') { fr = 0; fc = 0; } continue; }
+            if (fr === 4) { if (k === 'up') { fr = 2.5; fc = 0; } continue; } // seen live: the focus jumps onto a suggestion; UP = the buttons
+            if (drop > 0 && /left|right/.test(k) && --drop === 0) continue; // one arrow lost on the way
             if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
             if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) screen = 'vodres'; continue; }
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = Math.max(0, fr - 1);
             if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }
-            if (k === 'ok') { const ch = rows[fr][fc]; if (ch === '⌫') typed = typed.slice(0, -1); else typed += ch === '␣' ? ' ' : ch; }
+            if (k === 'ok') { const ch = rows[fr][fc]; if (ch === '⌫') typed = typed.slice(0, -1); else typed += ch === '␣' ? ' ' : ch; if (jump && ch !== '⌫') fr = 4; }
             continue;
           }
           if (screen === 'vodres') { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'back') screen = 'search'; continue; }
@@ -227,6 +232,22 @@ app.whenReady().then(() => setTimeout(async () => {
             const g4 = await window.__recutUi.find('h', 'בורוטו', 'עונה 1 פרק 28');
       out.grid += '|' + (g4.ok && g4.ep === 28 && typed === '' ? 'direct' : (g4.err || 'ep ' + g4.ep + ' typed ' + typed));
       EPS = 6;
+      // faster typing (Elior 2.12): the focus jumps onto a suggestion after every letter, and one arrow gets lost - still typed right
+      screen = 'search'; typed = ''; fr = 0; fc = 0; jump = true; drop = 3;
+      const reads0 = sim.reads;
+      const tt = await window.__recutUi.type('h', 'החברים שלי');
+      out.fast = (tt ? 'ok' : 'fail') + '|' + typed + '|' + (sim.reads - reads0);
+      jump = false; drop = 0;
+      // the film button follows its queued item: queued → searching → recording ("עצור") → recorded; "בטל" is its own link
+      {
+        const q = window.__recutQueueByName({ title: 'סרט בדיקה', len: 90, movie: true });
+        const it = window.__recutStore().items.find(i => i.id === q.id), b = document.getElementById('vpRec'), x = document.getElementById('vpRecX');
+        window.__recutVpRecQueued(q); const s1 = b.textContent.slice(0, 6) + '/' + x.hidden;
+        it.status = 'recording'; window.__recutVpRecLive(); const s2 = b.textContent + '/' + x.textContent;
+        it.status = 'done'; window.__recutVpRecLive(); const s3 = b.textContent + '/' + x.hidden;
+        window.__recutStore().items = window.__recutStore().items.filter(i => i !== it); window.__recutVpRecReset();
+        out.filmBtn = [s1, s2, s3].join('|');
+      }
       out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
     } catch (e) { out.err = String(e.stack || e); }
@@ -402,7 +423,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('NAMES', names);
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5)
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);

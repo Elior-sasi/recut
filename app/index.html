@@ -263,6 +263,7 @@ h1 b{color:var(--txt)}
 .btn:hover:not(:disabled){background:#2a2a2d;border-color:rgba(237,237,237,.16);box-shadow:none}
 .btn:active:not(:disabled){transform:scale(.98)}
 .btn.primary,#paneGuide .btn.primary{background:#ededed;border-color:transparent;color:#141415;font-weight:500}
+.linkbtn{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;min-height:44px;min-width:44px;padding:0 10px;cursor:pointer}.linkbtn:focus-visible{outline:2px solid #8fe0a8;outline-offset:2px}
 .btn.queued,.btn.primary.queued{background:#173a24;color:#8fe0a8;border:2px solid #3fa064}
 .btn.primary.queued:hover:not(:disabled){background:#1d4a2e}
 .btn.primary:hover:not(:disabled){background:#d9d9dc}
@@ -474,6 +475,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
             <ul id="vpEps" class="vpeps" aria-label="פרקים"></ul>
             <div class="tvrow">
               <button class="btn primary" id="vpRec">⏺ הקלט</button>
+              <button class="linkbtn" id="vpRecX" type="button" hidden>בטל</button>
               <button class="btn" id="vpSchedBtn">⏰ תזמן…</button>
               <button class="btn" id="vpSting">🔄 בדוק ב-STING+</button>
               <button class="btn" id="vpFtv">🔄 בדוק ב-FREE TV</button>
@@ -4648,34 +4650,70 @@ if (NATIVE_APP) (() => {
   async function uiType(host, text, early) {
     let u = await uiRead(host);
     if (!u || !u.nodes.some(isKey)) return false;
-    // enter the keyboard from the magnifier (the menu row); anywhere else uiMoveTo finds its way
+    // enter the keyboard from the magnifier (the menu row); anywhere else the focus is found below
     if (!u.focus || u.focus.b.y2 < 200) { await uiKeys(['down'], host); await U.sleep(500); u = (await uiRead(host)) || u; }
     const keyFor = (uu, ch) => {
       const keys = uu.nodes.filter(isKey);
-      if (ch === ' ') { const row3 = keys.filter(k => /\d/.test(k.text)).map(k => k.b.cy)[0]; const r = keys.filter(k => Math.abs(k.b.cy - row3) < 20).sort((a, b) => b.b.cx - a.b.cx); return r[1] || null; }
+      if (ch === ' ' || ch === '\b') { const row3 = keys.filter(k => /\d/.test(k.text)).map(k => k.b.cy)[0]; const r = keys.filter(k => Math.abs(k.b.cy - row3) < 20).sort((a, b) => b.b.cx - a.b.cx); return r[ch === ' ' ? 1 : 0] || null; } // the 2nd key from the right of the digits row = space, the 1st = ⌫
       return keys.find(k => k.text === ch) || null;
     };
-    for (const ch of [...String(text)]) {
-      if (!keyFor(u, ch)) continue; // not on this keyboard (punctuation): skip
-      // the keyboard is a fixed grid: send the whole path at once, check with one read (each read takes ~2s)
-      let got = null;
-      const fk = u && u.focus && u.nodes.find(n => n.focused && isKey(n)), tk = keyFor(u, ch);
-      if (fk && tk) {
-        const rows = Math.round((tk.b.cy - fk.b.cy) / 102), cols = Math.round((tk.b.cx - fk.b.cx) / 100);
-        const path = [...Array(Math.abs(rows)).fill(rows > 0 ? 'down' : 'up'), ...Array(Math.abs(cols)).fill(cols > 0 ? 'right' : 'left')];
-        if (path.length) { await uiKeys(path, host); await U.sleep(300); }
-        const nu = await uiRead(host);
-        const nk = nu && nu.focus && nu.nodes.find(n => n.focused && isKey(n));
-        if (nk && nk.text === tk.text) got = nu; else u = nu || u;
+    // the text in the search box as it is (trailing spaces kept); null when STING+ doesn't show the field
+    const boxText = uu => { const st = uu && uu.nodes.find(n => n.id === 'widget_search_text'); return st ? String(st.text || '').replace(/_+$/, '') : null; };
+    // Elior 2.12 ("much faster"): one screen read per letter (each read ~2s) - the arrows + OK go out together in one ADB call,
+    // and the read after it shows the box (did the letter land?), the suggestions and where the focus is now
+    const fast = ks => !ks.length ? Promise.resolve() : (!window.__recutUiSim && R.tv.keysFast) ? R.tv.keysFast(ks, host, 70) : uiKeys(ks, host);
+    const pathTo = (fk, tk) => {
+      const rows = Math.round((tk.b.cy - fk.b.cy) / 102), cols = Math.round((tk.b.cx - fk.b.cx) / 100);
+      return [...Array(Math.abs(rows)).fill(rows > 0 ? 'down' : 'up'), ...Array(Math.abs(cols)).fill(cols > 0 ? 'right' : 'left')];
+    };
+    const chars = [...String(text)].filter(ch => keyFor(u, ch)); // not on this keyboard (punctuation): skipped
+    const base = boxText(u);
+    const goal = base == null ? null : base + chars.join('');
+    let i = 0, fixes = 0;
+    for (let step = 0; step < chars.length * 3 + 12; step++) {
+      // where the box stands: known from the read (a wrong letter = ⌫ first), else counted
+      const cur = goal == null ? null : boxText(u);
+      if (cur != null) {
+        if (cur === goal) return true;
+        if (!goal.startsWith(cur)) {
+          if (++fixes > 6) { uiType.failed = '⌫'; return false; }
+          const fk = u.nodes.find(n => n.focused && isKey(n)), dk = keyFor(u, '\b');
+          if (fk && dk) await fast([...pathTo(fk, dk), 'ok']);
+          else { const got = await uiMoveTo(host, uu => keyFor(uu, '\b'), 25); if (!got) { uiType.failed = '⌫'; return false; } await uiKeys(['ok'], host); }
+          await U.sleep(350); u = (await uiRead(host)) || u; uiType.back = null; continue;
+        }
+        i = cur.length - base.length;
       }
-      if (!got) got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
-      if (!got) { uiType.failed = ch; return false; }
-      await uiKeys(['ok'], host); await U.sleep(600);
-      // STING+ suggests titles while typing (and may jump the focus onto the first one): stop as soon as the wanted one shows
-      if (early) { const nu = await uiRead(host); if (nu) { const hit = early(nu); if (hit) return { hit }; u = nu; continue; } }
-      u = got;
+      if (i >= chars.length) return true;
+      const ch = chars[i], tk = keyFor(u, ch);
+      let fk = u.focus && u.nodes.find(n => n.focused && isKey(n)), pre = [];
+      if (!fk && u.focus) {
+        // STING+ moved the focus onto a suggestion (seen live): back to the keyboard - learnt once (how many UPs, onto which key)
+        const bk = uiType.back;
+        if (bk && keyFor(u, bk.key)) { pre = Array(bk.ups).fill('up'); fk = keyFor(u, bk.key); }
+        else {
+          let uu = u, ups = 0;
+          while (ups < 6 && uu && !(uu.focus && uu.nodes.find(n => n.focused && isKey(n)))) { await uiKeys(['up'], host); ups++; await U.sleep(350); uu = await uiRead(host); }
+          const k = uu && uu.nodes.find(n => n.focused && isKey(n));
+          if (k) { uiType.back = { ups, key: k.text }; u = uu; fk = k; }
+        }
+      }
+      if (fk) {
+        await fast([...pre, ...pathTo(fk, keyFor(u, ch) || tk), 'ok']);
+        await U.sleep(cur == null ? 600 : 350);
+      } else {
+        const got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
+        if (!got) { uiType.failed = ch; return false; }
+        await uiKeys(['ok'], host); await U.sleep(600);
+      }
+      if (cur == null) i++;
+      const nu = await uiRead(host);
+      if (!nu) return false;
+      u = nu;
+      // STING+ suggests titles while typing: stop as soon as the wanted one shows
+      if (early) { const hit = early(nu); if (hit) return { hit }; }
     }
-    return true;
+    return goal == null ? true : boxText(u) === goal;
   }
   const epNum = t => { const m = /פרק\s*(\d+)/.exec(t || ''); return m ? +m[1] : null; };
   // the episode tile under the focus (its title + "פרק N | 23 דקות")
@@ -5548,7 +5586,7 @@ if (NATIVE_APP) (() => {
     if (!VP.hit) return;
     if (VP.hit.media === 'movie') {
       const b = $('vpRec');
-      if (b.dataset.qid) { const c = cancelQueued(b.dataset.qid); vpRecReset(); $('vpCheck').textContent = c.ok ? '↩ ' + c.msg : '⚠️ ' + c.err; return; }
+      if (b.dataset.qid) { $('vpCheck').textContent = 'כבר בתור - לביטול לחץ "' + $('vpRecX').textContent + '" שליד הכפתור'; return; } // Elior's mockup: cancel is its own link, a second press does nothing
       const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year });
       $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err;
       if (r.ok) vpRecQueued(r); return;
@@ -5556,15 +5594,38 @@ if (NATIVE_APP) (() => {
     if (vpFill()) startVod(vodParams(), null);
   };
   // Elior 2.12: the button itself says it's queued (green "✓ בתור · when"); pressing it again cancels - no double queueing
+  // Elior 2.12 (his mockup): green "✓ בתור · when" + a separate "בטל" link, and the button follows the item live:
+  // searching → recording ("עצור") → recorded / failed - also when it starts at once (nothing before it in the queue)
+  let vpRecIv = null;
+  function vpRecLive() {
+    const b = $('vpRec'), x = $('vpRecX'), id = b.dataset.qid;
+    if (!id) { clearInterval(vpRecIv); vpRecIv = null; return; }
+    const it = store.items.find(i => i.id === id);
+    if (!it) { vpRecReset(); return; }
+    const note = String(it.note || '').replace(/^FREE TV: /, '').slice(0, 40);
+    const st = it.status, txt = st === 'pending' ? '✓ בתור · ' + queuedWhen(it) : st === 'starting' ? '⏳ מחפש את הסרט' + (note ? ' · ' + note : '…') : st === 'recording' ? '● מקליט עכשיו' : st === 'done' ? '✓ הוקלט' : '✕ לא הוקלט' + (note ? ' · ' + note : '');
+    if (b.textContent !== txt) { b.textContent = txt; b.setAttribute('aria-label', txt); }
+    b.classList.toggle('queued', st !== 'failed' && st !== 'missed');
+    x.hidden = !['pending', 'starting', 'recording'].includes(st);
+    x.textContent = st === 'recording' ? 'עצור' : 'בטל';
+    x.setAttribute('aria-label', (st === 'recording' ? 'עצור את ההקלטה של ' : 'בטל את ההקלטה של ') + it.title);
+    if (x.hidden) { clearInterval(vpRecIv); vpRecIv = null; }
+  }
   function vpRecQueued(r) {
     const b = $('vpRec'); b.dataset.qid = r.id; b.classList.add('queued');
-    b.textContent = '✓ בתור · ' + (r.when || '') + ' - לחץ לביטול'; b.setAttribute('aria-label', 'נוסף לתור ' + (r.when || '') + '. לחץ כדי לבטל');
+    vpRecLive(); clearInterval(vpRecIv); vpRecIv = setInterval(vpRecLive, 2000);
   }
+  $('vpRecX').onclick = () => {
+    const id = $('vpRec').dataset.qid; if (!id) return;
+    const c = cancelQueued(id); vpRecReset(); $('vpCheck').textContent = c.ok ? '↩ ' + c.msg : '⚠️ ' + c.err; $('vpRec').focus();
+  };
   function vpRecReset() {
+    clearInterval(vpRecIv); vpRecIv = null; $('vpRecX').hidden = true;
     const b = $('vpRec'); delete b.dataset.qid; b.classList.remove('queued'); b.removeAttribute('aria-label');
     b.textContent = VP.hit && VP.hit.media === 'movie' ? '⏺ הקלט את הסרט' : '⏺ הקלט';
   }
   window.__recutVpRecReset = vpRecReset;
+  window.__recutVpRecQueued = vpRecQueued; window.__recutVpRecLive = vpRecLive; window.__recutQueueByName = o => queueCatchByName(o); window.__recutStore = () => store; // tests
   $('vpFollow').onclick = () => {
     if (!VP.hit || VP.hit.media === 'movie') { $('vpCheck').textContent = 'מעקב עובד על סדרות'; return; }
     const chosen = vpChosen();
