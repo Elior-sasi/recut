@@ -5174,21 +5174,27 @@ if (NATIVE_APP) (() => {
         let prefGone = !dubRe;
         // the check button (Elior 2.12: the choice only for films that have both versions): which versions the row has
         let versions = null;
-        if (opt.movie && opt.versions) { const seen = new Set(); await uiRowWalk(host, /^\s*VOD\s*$/i, x => { if (!x.paid && named(x)) seen.add(x.title); return false; }); versions = [...seen]; }
-        for (let k = 0; k < 5; k++) {
-          const base = t => !tried.has(t.title + '|' + t.info) && !t.paid && named(t);
-          let t = !prefGone ? await uiRowWalk(host, /^\s*VOD\s*$/i, x => base(x) && dubRe.test(x.title)) : null;
-          if (!t) { prefGone = true; t = await uiRowWalk(host, /^\s*VOD\s*$/i, base); }
-          if (!t) {
-            const paidOnly = !tried.size && await uiRowWalk(host, /^\s*VOD\s*$/i, x => x.paid && named(x));
-            return { ok: false, err: paidOnly ? '"' + title + '" נמצא רק בתשלום (לא הקלטתי)' : 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size && opt.year ? ' (משנה ' + opt.year + ')' : '') };
-          }
+        if (opt.movie && opt.versions) { const seen = new Set(); await uiRowWalk(host, /^\s*VOD\s*$/i, x => { if (named(x)) seen.add(x.title); return false; }); versions = [...seen]; }
+        // a "בתשלום" tile (mapped live 2.12: its page offers "רכישה ל 48 שעות ₪ 24.90", focused) may be one Elior bought - its page then
+        // has "לצפייה". Free tiles first; a paid one is opened only to look, and left with BACK when it's the purchase page - never bought
+        let paidSeen = false;
+        for (let k = 0; k < 6; k++) {
+          const base = t => !tried.has(t.title + '|' + t.info) && named(t);
+          const order = [...(!prefGone ? [x => base(x) && dubRe.test(x.title) && !x.paid, x => base(x) && dubRe.test(x.title)] : []), x => base(x) && !x.paid, base];
+          let t = null;
+          for (let j = 0; j < order.length && !t; j++) { t = await uiRowWalk(host, /^\s*VOD\s*$/i, order[j]); if (!t && j === 1 && !prefGone) prefGone = true; }
+          if (!t && dubRe) prefGone = true;
+          if (!t) return { ok: false, err: paidSeen ? '"' + title + '" נמצא רק בתשלום ולא נקנה - לא הקלטתי (לא קונה לבד)' : 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size && opt.year ? ' (משנה ' + opt.year + ')' : '') };
           tried.add(t.title + '|' + t.info);
           await uiKeys(['ok'], host); await U.sleep(2500);
           if (!opt.movie) break;
           // the film's page: "מערבון, 2010, 106 דקות" - another film with the same name (a remake) → back, the next tile
           const u = await uiRead(host);
-          if (!filmPage(u)) return { ok: false, err: 'דף הסרט לא נפתח' };
+          if (!filmPage(u)) {
+            const buy = u && u.nodes.some(n => /widget_actionmenu/.test(n.id) && /רכישה|השכרה|₪/.test(n.text || ''));
+            if (buy) { paidSeen = true; note('"' + t.title + '" בתשלום ולא נקנה - לא נוגע, חוזר…'); await uiKeys(['back'], host); await U.sleep(1800); continue; }
+            return { ok: false, err: 'דף הסרט לא נפתח' };
+          }
           const sub = ((u.nodes.find(n => n.id === 'widget_actionmenu_content_info_sub_action_title') || {}).text) || '';
           const yr = (/\b(19|20)\d\d\b/.exec(sub) || [])[0];
           if (opt.year && yr && Math.abs(+yr - +opt.year) > 1) { note('זה מ-' + yr + ', לא מ-' + opt.year + ' - בודק את הבא…'); await uiKeys(['back'], host); await U.sleep(1800); continue; }
