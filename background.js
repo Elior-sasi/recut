@@ -110,6 +110,18 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:text', (_e, text, host) => tvText(text, host));
   ipcMain.handle('tv:keysLive', (_e, keys, host) => tvKeysLive(keys, host));
   // the streamer's on-screen UI through ADB (texts, ids, bounds, which element has focus)
+  // STING+ pre-roll ads (Elior 2.12, "הטבח"): the ad is not DRM - ADB's screenshot shows it; the programme itself is black there
+  ipcMain.handle('tv:adLit', async (_e, host) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t || !t.adb) return { ok: false };
+    try {
+      const png = await adb().shot(t.host); if (!png || png.length < 100) return { ok: false };
+      const bmp = nativeImage.createFromBuffer(png).resize({ width: 64, height: 36 }).toBitmap(); // BGRA
+      let sum = 0, lit = 0; const n = bmp.length / 4;
+      for (let i = 0; i < bmp.length; i += 4) { const y = (bmp[i + 2] * 3 + bmp[i + 1] * 6 + bmp[i]) / 10; sum += y; if (y > 40) lit++; }
+      return { ok: true, luma: sum / n, lit: sum / n > 18 && lit / n > 0.08 };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('tv:ui', async (_e, host) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };

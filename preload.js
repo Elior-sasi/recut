@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('recut', {
     text: (t, host) => ipcRenderer.invoke('tv:text', t, host),
     keysLive: (k, host) => ipcRenderer.invoke('tv:keysLive', k, host),
     ui: host => ipcRenderer.invoke('tv:ui', host),
+    adLit: host => ipcRenderer.invoke('tv:adLit', host),
     status: () => ipcRenderer.invoke('tv:status'),
     currentApp: host => ipcRenderer.invoke('tv:currentApp', host),
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),

@@ -104,6 +104,12 @@ module.exports.create = ({ dataFile }) => {
     const ui = await uiTree(host);
     return { ok: true, png: png && png.length > 100 ? png.toString('base64') : null, media: msShort || ms.slice(0, 3000), focus, ui };
   }
+  // the streamer's screen as PNG: under STING+'s DRM the programme is black here, its ads and pages are not (Elior 2.12)
+  async function shot(host) {
+    const t = target(host);
+    if ((await run(['-s', t, 'get-state'], 4000)).out.trim() !== 'device') { const c = await connect(host); if (!c.ok) return null; }
+    return new Promise(res => execFile(exe(), ['-s', t, 'exec-out', 'screencap', '-p'], { windowsHide: true, timeout: 8000, encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => res(e ? null : out)));
+  }
   // uiautomator dump → [{text, desc, id, cls, focused, bounds}] (only nodes with something to say)
   async function uiTree(host) {
     const t = target(host);
@@ -150,5 +156,5 @@ module.exports.create = ({ dataFile }) => {
     const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', 'encoded_surround_output'], 10000)).out.trim();
     return { ok: true, value: v };
   }
-  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut };
+  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut, shot };
 };

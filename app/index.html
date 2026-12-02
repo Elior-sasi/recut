@@ -5084,7 +5084,9 @@ if (NATIVE_APP) (() => {
       vod.waitPlay = !started; v_navigated = false; vod.pressed = true; // already pressed
       if (started) vod.playAts = { 0: 2 }; // the file starts after the loading black at the very beginning
     }
+    const recT0 = Date.now();
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
+    if (adbNav && vod && !vod.waitPlay) adWatch(vod, 0, recT0);
     if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } }, 1200); // starts the episode that was found (STING+: then "לצפייה")
     else if (useRemote && !vod.pressed) setTimeout(() => R.tv.key('play', host), 1500);
     vodWatch();
@@ -5172,6 +5174,24 @@ if (NATIVE_APP) (() => {
   showPaused();
 
   // before recording: wait for the player's black/loading screen (a STING+ episode begins); re-presses if a key didn't land
+  // STING+ pre-roll ads (Elior 2.12, "הטבח"): ADB's screenshot shows the ad (not DRM) and is black for the programme -
+  // so the episode starts where the lit screen ended. Runs beside the recording; moves the episode's start (playAts)
+  async function adWatch(v, idx, base) {
+    if (!R.tv.adLit || !v.host) return;
+    const t0 = Date.now(); let seen = false, lastLit = 0;
+    while (Date.now() - t0 < 240000 && vod === v && !v.stopped) {
+      const r = await R.tv.adLit(v.host).catch(() => null);
+      if (!r || !r.ok) return;
+      const now = Date.now();
+      if (r.lit) { if (!seen) vStat('📺 פרסומת לפני הפרק - לא תיכנס לקובץ'); seen = true; lastLit = now; }
+      else if (seen && now - lastLit > 2500) {
+        (v.playAts = v.playAts || {})[idx] = Math.max(0, (lastLit + 600 - base) / 1000);
+        v.adCut = (v.adCut || 0) + 1; try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + idx) + ': פרסומת עד ' + Math.round((lastLit - base) / 1000) + ' שנ\' - הפרק מתחיל אחריה'); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
+        return;
+      } else if (!seen && now - t0 > 15000) return; // no ad
+      await U.sleep(1200);
+    }
+  }
   async function waitPlayback(ctl, host, maxMs) {
     const video = ctl.card.querySelector('video'); if (!video) return false;
     const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18; const cx = cv.getContext('2d', { willReadFrequently: true });
@@ -5225,7 +5245,7 @@ if (NATIVE_APP) (() => {
       if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
       // ADB: STING+'s pages are never black - the episode starts with the player's black/loading screen (not by sound: pages can play sound)
       if (v.adb && v.waitPlay) {
-        if (luma < 20) { v.waitPlay = false; const ps = now; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; }
+        if (luma < 20) { v.waitPlay = false; const ps = now; lastEnd = ps; (v.playAts = v.playAts || {})[v.live.length] = (ps - v.t0) / 1000; adWatch(v, v.live.length, v.t0); }
         else {
           darkFrom = 0; v.staticFrom = 0;
           // still on STING+'s pages after 20s (a key that didn't land): the episode's tile → OK, its page → "לצפייה"
