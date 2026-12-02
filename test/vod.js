@@ -353,6 +353,42 @@ app.whenReady().then(() => setTimeout(async () => {
     const bars = window.__recutFtvBars({ data: g, w, h, fps }).map(b => b.t0 + ':' + b.end).join(';');
     return [a && a.toFixed(2), window.__recutFtvBarEnd({ data: clean, w, h, fps: 30 }), lead && lead.toFixed(2), bars].join(',');
   })()`);
+  // round 2 (Elior 2.12): cut corrections learned only when 3 agree; opening / ending cut; stalls; quality; the whole pass
+  res.r2 = await win.webContents.executeJavaScript(`(async () => {
+    const C = window.__recutCut, X = window.__recutR2, out = {};
+    out.agree = [C.agree([1, 1.5, 1.2]), C.agree([1, 6, 1]), C.agree([0.1, 0.2, 0.1]), C.agree([2, 2])].join();
+    let seed = 7; const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const noise = s => { const a = new Int16Array(4000 * s); for (let i = 0; i < a.length; i++) a[i] = (rnd() * 2 - 1) * 12000; return a; };
+    const cat = (...p) => { const n = p.reduce((t, x) => t + x.length, 0), o = new Int16Array(n); let k = 0; for (const x of p) { o.set(x, k); k += x.length; } return o; };
+    const T = noise(25);
+    const fp = a => X.fingerprints(a);
+    const p1 = fp(cat(noise(30), T, noise(60))), p2 = fp(cat(noise(50), T, noise(40)));
+    const whole = fp(cat(noise(20), T, noise(60))), cut = fp(cat(T.subarray(4000 * 9), noise(80))), none = fp(noise(100));
+    const r = x => { const c = X.edgeCheck(x, [p1, p2], false); return c ? (c.strong ? 'S' : 'W') : '-'; };
+    out.edge = [r(whole), r(cut), r(none)].join('');
+    const t1 = fp(cat(noise(40), T)), t2 = fp(cat(noise(55), T));
+    const re = x => { const c = X.edgeCheck(x, [t1, t2], true); return c ? (c.strong ? 'S' : 'W') : '-'; };
+    out.edge += '/' + [re(fp(cat(noise(50), T))), re(fp(cat(noise(50), T.subarray(0, 4000 * 14)))), re(fp(noise(70)))].join('');
+    const st = X.stallCheck({ freeze: [[100, 106], [200, 210]], frozenAround: [[300, 304]], silence: [[100.5, 106], [300, 304]] }, 600, []);
+    const st2 = X.stallCheck({ freeze: [[200, 210]], frozenAround: [], silence: [] }, 600, [[400, 402]]);
+    out.stall = st.hard.length + ':' + st.list.map(x => x.kind[0]).join('') + '|' + st2.hard.length + ':' + st2.warn.length;
+    const q = []; for (let t = 0; t < 600; t++) q.push({ t, blur: t >= 300 && t < 500 ? 8 : 5, block: 3 });
+    const qa = X.qualityCheck({ quality: q }, 600, { q: [{ blur: 5, block: 3 }, { blur: 5.1, block: 3 }] });
+    const qb = X.qualityCheck({ quality: q.map(x => ({ t: x.t, blur: 5, block: 3 })) }, 600, { q: [{ blur: 5, block: 3 }, { blur: 5.1, block: 3 }] });
+    out.q = qa.hard.length + ':' + qb.hard.length + ':' + qb.warn.length;
+    const mprof = { sw: { 1: { yair: 1, dori: 2, sipur: 2, בהקמה: 3 }, 2: { yair: 1, dori: 2, sipur: 3, בהקמה: 2 } }, ew: { 1: { בפרק: 50, הבא: 50, בהקמה: 9 }, 2: { בפרק: 48, הבא: 48, בהקמה: 7 } } };
+    const mk = (sw, ew) => X.markCheck(sw, ew, 600, mprof).map(x => x.strong ? 'S' : 'W').join('');
+    out.marks = [mk({ yair: 1, בהקמה: 2 }, { בפרק: 552 }), mk({ בהקמה: 2 }, { בהקמה: 590 }), mk({ dori: 1 }, { הבא: 596 })].join('|') + '|' + Object.keys(X.txtWords([{ t: 3, txt: 'una producción de YAIR DORI' }])).join(',');
+    // the whole pass on a simulated episode: no findings, then the profile keeps it
+    window.__recutPcmSim = (p, t, len) => noise(Math.round(len));
+    window.__recutAnSim = () => ({ ok: true, freeze: [], frozenAround: [], silence: [], quality: q.map(x => ({ t: x.t, blur: 5, block: 3 })) });
+    const ep = { show: 'סדרת בדיקה ' + Date.now(), S: 1, E: 3 };
+    const res = await window.__recutRound2('x.mp4', 'x', ep, 600);
+    const prof = await X.PRO.get(X.showKey(ep.show));
+    out.pass = res.hard.length + ':' + Object.keys((prof && prof.mid) || {}).join() + ':' + ((prof && prof.q) || []).length;
+    window.__recutPcmSim = null; window.__recutAnSim = null;
+    return out;
+  })()`).catch(e => ({ err: e.message }));
   if (process.env.SHOT) {
     await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
     await wait(1800); fs.writeFileSync(require('path').join(__dirname, 'vod-bar.png'), (await win.webContents.capturePage({ x: 0, y: 0, width: 1400, height: 170 })).toPNG());
@@ -367,7 +403,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5)
-    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440';
+    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

@@ -184,6 +184,16 @@ app.whenReady().then(() => setTimeout(async () => {
   const pl = [pp(dump, '10123').playing, pp(dump, '999').playing, pp(dump.replace('state:started', 'state:paused'), '10123').paused].join();
   console.log('JOIN', join, pl);
   if (join !== 'true|8|false' || pl !== 'true,false,true') bad.push('join ' + join + ' players ' + pl);
+  // round 2's one pass: a frozen, silent stretch (6-10s) is found, blur / blockiness once a second
+  const AZ = path.join(require('os').tmpdir(), 'recut-an-' + Date.now() + '.mp4');
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=6', '-f', 'lavfi', '-i', 'color=gray:s=640x360:r=30:d=4', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=6',
+    '-f', 'lavfi', '-i', 'sine=f=440:d=6', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-f', 'lavfi', '-i', 'sine=f=440:d=6',
+    '-filter_complex', '[0:v][1:v][2:v]concat=n=3:v=1[v];[4:a]atrim=0:4[s];[3:a][s][5:a]concat=n=3:v=0:a=1[a]', '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', AZ]);
+  const an = await win.webContents.executeJavaScript(`(async () => { const r = await window.recut.analyze(${JSON.stringify(AZ)}); const p = await window.recut.pcm(${JSON.stringify(AZ)}, 1, 3); const st = await window.recut.stills(${JSON.stringify(AZ)}, 0, 6, 3);
+    return [r.ok, (r.freeze || []).map(x => x.map(Math.round).join('-')).join(), (r.silence || []).map(x => x.map(Math.round).join('-')).join(), (r.quality || []).length, Math.round(atob(p.pcm).length / 8000), st.list.length].join('|'); })()`).catch(e => 'ERR ' + e.message);
+  try { fs.unlinkSync(AZ); } catch (_) {}
+  console.log('ANALYZE', an);
+  if (!/^true\|6-10\|6-10\|1[2-6]\|3\|2$/.test(an)) bad.push('analyze ' + an);
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
   if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');

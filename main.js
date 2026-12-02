@@ -220,6 +220,61 @@ function setupIpc() {
       return { ok: true };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // round 2 (Elior 2.12): one pass over a saved episode for the stall and quality checks - full-picture freezes, freezes of all
+  // but the middle (a loading circle), digital silence, and blur / blockiness once a second (ffmpeg blurdetect / blockdetect)
+  ipcMain.handle('ff:analyze', async (_e, file) => {
+    try {
+      if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
+      const g = '[0:v]split=3[a][b][c];[a]fps=5,scale=320:-2,freezedetect=n=0.003:d=1.5,metadata=print[oa];' +
+        '[b]fps=5,scale=320:-2,drawbox=x=iw*0.35:y=ih*0.3:w=iw*0.3:h=ih*0.4:color=black:t=fill,freezedetect=n=0.003:d=1.5,metadata=print[ob];' +
+        '[c]fps=1,scale=640:-2,blurdetect,blockdetect,metadata=print[oc]';
+      const args = ['-hide_banner', '-nostdin', '-nostats', '-hwaccel', 'auto', '-i', file, '-filter_complex', g, '-map', '[oa]', '-f', 'null', '-', '-map', '[ob]', '-f', 'null', '-', '-map', '[oc]', '-f', 'null', '-', '-map', '0:a:0?', '-af', 'silencedetect=n=-60dB:d=1', '-f', 'null', '-'];
+      const fz = { 4: [], 9: [] }, open = {}, q = [], sil = []; let tq = 0, silOpen = null, dur = 0, buf = '';
+      const line = ll => String(ll).split(/(?=\[Parsed_|\[silencedetect)/).forEach(one);
+      const one = l => {
+        let m = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(l); if (m && !dur) dur = +m[1] * 3600 + +m[2] * 60 + +m[3];
+        m = /Parsed_metadata_(\d+) .*?lavfi\.freezedetect\.freeze_(start|end)=([\d.]+)/.exec(l);
+        if (m && fz[m[1]]) { if (m[2] === 'start') open[m[1]] = +m[3]; else if (open[m[1]] != null) { fz[m[1]].push([open[m[1]], +m[3]]); open[m[1]] = null; } return; }
+        m = /Parsed_metadata_14 .*?pts_time:([\d.]+)/.exec(l); if (m) { tq = +m[1]; q.push({ t: tq }); return; }
+        m = /Parsed_metadata_14 .*?lavfi\.(blur|block)=([\d.]+)/.exec(l); if (m && q.length) { q[q.length - 1][m[1]] = +m[2]; return; }
+        m = /silence_start:\s*([\d.]+)/.exec(l); if (m) { silOpen = +m[1]; return; }
+        m = /silence_end:\s*([\d.]+)/.exec(l); if (m && silOpen != null) { sil.push([silOpen, +m[1]]); silOpen = null; }
+      };
+      const code = await new Promise(res => {
+        const p = spawn(FF, args, { windowsHide: true });
+        p.stderr.on('data', d => { buf += d.toString(); const ls = buf.split(/\r|\n/); buf = ls.pop(); ls.forEach(line); });
+        p.on('close', c => { if (buf) line(buf); res(c); }); p.on('error', () => res(1));
+      });
+      for (const k of [4, 9]) if (open[k] != null) fz[k].push([open[k], dur || open[k]]);
+      if (silOpen != null) sil.push([silOpen, dur || silOpen]);
+      if (code !== 0 && !q.length) return { ok: false, err: 'ffmpeg ' + code };
+      return { ok: true, dur, freeze: fz[4], frozenAround: fz[9], silence: sil, quality: q.filter(x => x.blur != null) };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // a stretch of sound as 4kHz mono 16-bit (for the audio fingerprints), and still frames as PNG (for the title-card OCR)
+  ipcMain.handle('ff:pcm', async (_e, file, t, len) => {
+    try {
+      const out = await new Promise(res => { const ch = []; const p = spawn(FF, ['-hide_banner', '-nostdin', '-v', 'error', '-ss', String(Math.max(0, +t || 0)), '-i', file, '-t', String(Math.max(1, Math.min(600, +len || 30))), '-vn', '-ac', '1', '-ar', '4000', '-f', 's16le', '-'], { windowsHide: true }); p.stdout.on('data', d => ch.push(d)); p.on('close', () => res(Buffer.concat(ch))); p.on('error', () => res(Buffer.alloc(0))); });
+      return { ok: true, pcm: out.toString('base64') };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('ff:stills', async (_e, file, from, len, every) => {
+    try {
+      const n = Math.max(1, Math.min(40, Math.round((+len || 60) / (+every || 3))));
+      const list = [];
+      for (let i = 0; i < n; i++) {
+        const at = Math.max(0, +from || 0) + i * (+every || 3);
+        const img = await new Promise(res => { const ch = []; const p = spawn(FF, ['-hide_banner', '-nostdin', '-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', 'scale=1280:-2', '-f', 'image2pipe', '-c:v', 'png', '-'], { windowsHide: true }); p.stdout.on('data', d => ch.push(d)); p.on('close', () => res(Buffer.concat(ch))); p.on('error', () => res(Buffer.alloc(0))); });
+        if (img.length > 100) list.push({ t: at, png: 'data:image/png;base64,' + img.toString('base64') });
+      }
+      return { ok: true, list };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // what Recut learned per series (fingerprints, opening / ending, cut corrections, usual sharpness): userData/profiles.json
+  const PROF = path.join(app.getPath('userData'), 'profiles.json');
+  let profs = null; const profLoad = () => { if (!profs) { try { profs = JSON.parse(fs.readFileSync(PROF, 'utf8')); } catch (_) { profs = {}; } } return profs; };
+  ipcMain.handle('prof:get', (_e, k) => { const v = profLoad()[String(k)]; return v === undefined ? null : v; });
+  ipcMain.handle('prof:set', (_e, k, v) => { const o = profLoad(); if (v == null) delete o[String(k)]; else o[String(k)] = v; try { fs.writeFileSync(PROF + '.tmp', JSON.stringify(o)); fs.renameSync(PROF + '.tmp', PROF); } catch (_) {} return true; });
   ipcMain.handle('ff:trimEnd', async (_e, file, t) => {
     try {
       if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 60)) return { ok: false, err: 'bad' };

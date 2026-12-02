@@ -2329,6 +2329,29 @@ async function restoreClips() {
 }
 window.__recutRestoreClips = restoreClips;
 
+/* round 2 (Elior 2.12): his corrections of the proposed borders, per programme, in main's profiles.json (survives updates).
+   Used only after 3 corrections in a row agree (within 2s); one odd correction changes nothing, two that disagree stop it */
+const profStore = {
+  get: async k => { try { return window.recut && window.recut.prof ? await window.recut.prof.get(k) : JSON.parse(localStorage.getItem('recutProf:' + k) || 'null'); } catch (_) { return null; } },
+  set: async (k, v) => { try { if (window.recut && window.recut.prof) await window.recut.prof.set(k, v); else localStorage.setItem('recutProf:' + k, JSON.stringify(v)); } catch (_) {} }
+};
+const cutKey = nm => { const pe = parseEpName(String(nm || '') + '.mp4'); const t = String(pe ? pe.show : nm || '').replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase(); return t ? 'cut:' + t : ''; };
+async function cutLearn(key, ds, de) {
+  const o = (await profStore.get(key)) || { ds: [], de: [] };
+  o.ds = (o.ds || []).concat(ds).slice(-8); o.de = (o.de || []).concat(de).slice(-8);
+  await profStore.set(key, o);
+}
+const cutAgree = arr => {
+  const l = (arr || []).slice(-3); if (l.length < 3) return 0;
+  const m = l.slice().sort((x, y) => x - y)[1];
+  return l.every(x => Math.abs(x - m) <= 2) && Math.abs(m) >= 0.4 ? m : 0;
+};
+async function cutLearned(key) {
+  const o = await profStore.get(key); if (!o) return null;
+  const ds = cutAgree(o.ds), de = cutAgree(o.de);
+  return ds || de ? { ds, de } : null;
+}
+window.__recutCut = { key: cutKey, learn: cutLearn, learned: cutLearned, agree: cutAgree };
 /* ---------- clip card (editor: frame trim + export) ---------- */
 async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preName = null, opts = {}) {
   hideEmpty();
@@ -2933,6 +2956,18 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       }
       const plan = planParts(findBreaks(blacks, sils), sched, cov);
       if (cov) plan.logo = true;
+      // round 2 (Elior 2.12): what was learned from his own corrections of this programme's borders (3 alike in a row)
+      if (plan.keep.length) {
+        const ck = cutKey((card.querySelector('.fname') || {}).value || '');
+        card.autoCut = { key: ck, orig: plan.keep.map(k => [k[0], k[1]]) };
+        const Ld = ck ? await cutLearned(ck) : null;
+        if (Ld) {
+          const k0 = plan.keep[0], k1 = plan.keep[plan.keep.length - 1];
+          if (Ld.ds) k0[0] = Math.max(0, Math.min(k0[1] - 5, k0[0] + Ld.ds));
+          if (Ld.de) k1[1] = Math.min(dur, Math.max(k1[0] + 5, k1[1] + Ld.de));
+          plan.learned = Ld;
+        }
+      }
       plan.ads.forEach(pc => {
         const mk = document.createElement('div');
         mk.className = 'admk';
@@ -2948,7 +2983,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
         plan.keep.forEach(k => segments.push([+k[0].toFixed(3), +k[1].toFixed(3)]));
         renderSegs();
         const adsSec = plan.ads.reduce((t, pc) => t + pc.e - pc.s, 0);
-        status(`✅ ${plan.logo ? '(בעזרת הלוגו של הערוץ) ' : ''}נמצאו ${plan.ads.length ? Math.max(1, countRuns(plan.ads)) + ' הפסקות פרסומות (' + fmtHMS(Math.round(adsSec)) + ')' : 'גבולות התוכנית'} — הקטעים הירוקים הם התוכן שיישמר (${segments.length}). בדוק אותם, תקן אם צריך, ושמור.`, 'ok');
+        status(`✅ ${plan.learned ? '(מותאם לפי התיקונים הקודמים שלך) ' : ''}${plan.logo ? '(בעזרת הלוגו של הערוץ) ' : ''}נמצאו ${plan.ads.length ? Math.max(1, countRuns(plan.ads)) + ' הפסקות פרסומות (' + fmtHMS(Math.round(adsSec)) + ')' : 'גבולות התוכנית'} — הקטעים הירוקים הם התוכן שיישמר (${segments.length}). בדוק אותם, תקן אם צריך, ושמור.`, 'ok');
       } else {
         status(`🔍 נמצאו ${plan.breaks.length} מעברים שחורים, אבל בלי רצף שנראה כמו פרסומות — הם מסומנים בכתום, סמן קטעים ידנית אם צריך`, 'ok');
         plan.breaks.forEach(t => { const mk = document.createElement('div'); mk.className = 'admk'; mk.style.left = (t / dur * 100) + '%'; mk.style.width = '0.3%'; mk.onclick = () => { v.pause(); segStop = -1; v.currentTime = t; }; tl.appendChild(mk); });
@@ -3129,6 +3164,12 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       stretch: syncStretch || 0
     };
     if (job.segs && job.segs.length === 1) { job.s = job.segs[0][0]; job.e = job.segs[0][1]; }
+    // round 2: the borders as saved vs as proposed - one correction per recording goes into the programme's profile
+    if (card.autoCut && !card.autoCut.done && card.autoCut.key) {
+      const o = card.autoCut.orig, a = job.segs ? job.segs[0][0] : job.s, b = job.segs ? job.segs[job.segs.length - 1][1] : job.e;
+      const ds = +(a - o[0][0]).toFixed(2), de = +(b - o[o.length - 1][1]).toFixed(2);
+      if (Math.abs(ds) < 120 && Math.abs(de) < 120) { card.autoCut.done = true; cutLearn(card.autoCut.key, ds, de); }
+    }
     return job;
   };
   const jobSecs = job => job.segs ? job.segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : (job.e - job.s);
@@ -5921,6 +5962,16 @@ if (NATIVE_APP) (() => {
           }
         }).finally(() => { v.uiBusy = false; });
       }
+      // round 2 (stalls): the TV app's own player state every 5s mid-episode (only for an app seen reporting it) - not playing
+      // = it stopped to load; kept as raw-recording times, handed to each episode's check by vodSplit
+      if (!window.__recutUiSim && !v.navBusy && !v.waitPlay && !v.psBusy && now - lastEnd > 30000 && now - lastEnd < v.L * 950 && now - (v.psAt || 0) > 5000) {
+        v.psBusy = true; v.psAt = now; const at = (now - v.t0) / 1000;
+        playingNow(v.host, v.ftv ? FTV_PKG : stingApp()).then(pl => {
+          if (pl !== false) return;
+          const S2 = v.stopsRaw = v.stopsRaw || [], l = S2[S2.length - 1];
+          if (l && at - l[1] <= 6) l[1] = at + 5; else S2.push([at, at + 5]);
+        }).catch(() => {}).finally(() => { v.psBusy = false; });
+      }
       // FREE TV's end buttons, from a screencap (Elior 2.12 live: the UI tree is too slow while a video plays - both 7s windows
       // were missed): the buttons are lit over the DRM-black credits → LEFT to "צפייה עד הסוף" + OK, once per episode
       if (v.ftv && !v.navBusy && !v.shotBusy && now - lastEnd > v.L * 800 && now - (v.shotAt || 0) > 1500 && v.wtEnd !== v.live.length && !window.__recutUiSim && R.tv.litBox) {
@@ -6290,6 +6341,7 @@ if (NATIVE_APP) (() => {
       const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + (same && SR.withName && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
       const multi = segs && segs.length > 1;
       try { (window.__recutExpect = window.__recutExpect || {})[epKey(v.name, nums[i][0], nums[i][1])] = Math.round(v.L); } catch (_) {}
+      try { const st = (v.stopsRaw || []).filter(([x]) => x >= a && x < b).map(([x, y]) => [x - a, Math.min(y, b) - a]); if (st.length) (window.__recutStalls = window.__recutStalls || {})[epKey(v.name, nums[i][0], nums[i][1])] = st; } catch (_) {}
       addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
     if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
@@ -7234,7 +7286,221 @@ if (NATIVE_APP) (() => {
     } catch (_) { return null; }
   }
   window.__recutTailFix = tailFix;
-  async function checkEp(p, name, ep) {
+  /* ---------- round 2 (Elior 2.12): the right episode? whole? did it stall? did the picture drop? ----------
+     one series profile per show (main profiles.json - survives updates): audio fingerprints of each saved episode (3 windows
+     from the middle - recaps / previews at the edges don't count), its first 150s / last 90s (opening / ending), its usual
+     sharpness. Each check gives "hard" reasons (the episode is redone once, like a broken one) or "warn" (a log line). */
+  const PRO = {
+    get: async k => { try { return R.prof ? await R.prof.get(k) : LS.get('recutProf:' + k, null); } catch (_) { return null; } },
+    set: async (k, v) => { try { if (R.prof) await R.prof.set(k, v); else LS.set('recutProf:' + k, v); } catch (_) {} }
+  };
+  const showKey = show => 'show:' + U.loose(show);
+  const fpEnc = a => { let s = ''; const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return btoa(s); };
+  const fpDec = s => { const b = Uint8Array.from(atob(s || ''), c => c.charCodeAt(0)); return new Uint16Array(b.buffer, 0, b.length >> 1); };
+  async function pcmAt(p, t, len) {
+    if (window.__recutPcmSim) return window.__recutPcmSim(p, t, len);
+    const r = R.pcm ? await R.pcm(p, t, len).catch(() => null) : null; if (!r || !r.ok || !r.pcm) return null;
+    const b = Uint8Array.from(atob(r.pcm), c => c.charCodeAt(0)); return new Int16Array(b.buffer, 0, b.length >> 1);
+  }
+  // a 10-second piece of a (not a flat stretch) found in b: {pa, pb} in frames, or null
+  const FPC = 40, FPW = FPC * STR, FPTHR = Math.floor(11 * FPC * 0.3);
+  function fpMatch(a, b, from = 0, step = 20) {
+    if (!a || !b || a.length < FPW || b.length < FPW) return null;
+    for (let c = from; c + FPW <= a.length; c += step) {
+      let ch = 0; for (let k = 1; k < FPC; k++) if (a[c + k * STR] !== a[c + (k - 1) * STR]) ch++;
+      if (ch < FPC * 0.6) continue;
+      let best = null;
+      for (let p = 0; p + FPW <= b.length; p++) {
+        let err = 0; for (let k = 0; k < FPW && err <= FPTHR; k += STR) err += POP[a[c + k] ^ b[p + k]];
+        if (err <= FPTHR && (!best || err < best.err)) best = { pa: c, pb: p, err };
+      }
+      if (best) { // the first piece may lie half outside the shared stretch: the next pieces on the same line say where it really is
+        for (let c2 = c + step; c2 + FPW <= a.length && c2 <= c + 6 * step; c2 += step) {
+          const p2 = best.pb + (c2 - best.pa); if (p2 < 0 || p2 + FPW > b.length) break;
+          let err = 0; for (let k = 0; k < FPW; k += STR) err += POP[a[c2 + k] ^ b[p2 + k]];
+          if (err < best.err) best = { pa: c2, pb: p2, err };
+        }
+        return best;
+      }
+    }
+    return null;
+  }
+  // how far a match goes on before / after (in frames), 8-frame blocks that still agree
+  function fpExtend(a, ia, b, ib, dir) {
+    const blk = 8 * STR; let d = 0;
+    for (;;) {
+      const o = dir < 0 ? -(d + blk) : d + FPW; const x = ia + o, y = ib + o;
+      if (x < 0 || y < 0 || x + blk > a.length || y + blk > b.length) return { d, edge: true };
+      let e = 0; for (let k = 0; k < blk; k += STR) e += POP[a[x + k] ^ b[y + k]];
+      if (e > Math.floor(11 * 8 * 0.3)) return { d, edge: false };
+      d += blk;
+    }
+  }
+  const fpOf = async (p, t, len) => { const pcm = await pcmAt(p, t, len); return pcm && pcm.length > 4000 * 12 ? fingerprints(pcm) : null; };
+  // the text on screen (OCR) every few seconds of a stretch: [{t, txt}]
+  async function screenTexts(p, from, len, every) {
+    if (window.__recutTxtSim) return window.__recutTxtSim(p, from, len, every);
+    if (!R.stills || !R.ocr) return [];
+    const st = await R.stills(p, from, len, every).catch(() => null), out = [];
+    for (const s of (st && st.list) || []) out.push({ t: s.t, txt: String(await R.ocr(s.png).catch(() => '') || '').replace(/\s+/g, ' ') });
+    return out;
+  }
+  // words worth remembering (3+ letters), with the first time each is seen
+  const txtWords = list => { const m = {}; for (const { t, txt } of list) for (const w of U.norm(txt).split(' ')) if (w.length >= 3 && /[א-תa-z]/.test(w) && !(w in m)) m[w] = t; return m; };
+  // 3b. the series' own on-screen signs (Elior 2.12, "הדרך של נועה": the production companies' card at the start, "בפרק הבא"
+  // at the end): words seen at the start / end of 2+ earlier episodes but not at both ends (a channel logo is everywhere)
+  function markCheck(startW, endW, dur, prof) {
+    const sigs = [], S = Object.values(prof.sw || {}), E = Object.values(prof.ew || {});
+    const common = (L, other) => { const c = {}; for (const ws of L) for (const w of Object.keys(ws)) c[w] = (c[w] || 0) + 1; const o = {}; for (const ws of other) for (const w of Object.keys(ws)) o[w] = (o[w] || 0) + 1; return Object.keys(c).filter(w => c[w] >= 2 && (o[w] || 0) < 2); };
+    if (S.length >= 2) {
+      const mk = common(S, E);
+      if (mk.length >= 2 && !mk.some(w => w in startW)) sigs.push({ weak: 'מה שמופיע בתחילת כל פרק לא הופיע ("' + mk.slice(0, 3).join(' ') + '")' });
+    }
+    if (E.length >= 2) {
+      const mk = common(E, S);
+      if (mk.length) {
+        const hit = mk.filter(w => w in endW);
+        if (!hit.length) sigs.push({ weak: 'מה שמופיע בסוף כל פרק לא הופיע ("' + mk.slice(0, 3).join(' ') + '")' });
+        else { // it appeared, but the file ends much sooner after it than the earlier episodes did → cut in the middle of it
+          const w = hit[0], back = dur - endW[w], usual = E.map(x => x[w]).filter(x => x != null).sort((a, b) => a - b);
+          const u = usual.length ? usual[usual.length >> 1] : null;
+          if (u != null && u >= 15 && back < u * 0.4) sigs.push({ strong: 'הסוף נקטע - "' + w + '" הופיע ' + Math.round(back) + ' שנ\' לפני הסוף, בדרך כלל ' + Math.round(u) });
+        }
+      }
+    }
+    return sigs;
+  }
+  // 1. the right episode: the title card at its start ("פרק 4 / אבודים" - Elior: "שיזהה מה יש בתחילת הפרק"), else the sound
+  async function epIdentity(p, ep, dur, prof) {
+    const hard = [], warn = [];
+    let card = null;
+    const startTxt = await screenTexts(p, 0, Math.min(90, dur * 0.2), 3);
+    for (const s of startTxt) {
+      const m = /פרק\s*(\d{1,3})\b/.exec(s.txt) || /episode\s*(\d{1,3})\b/i.exec(s.txt);
+      if (m && !/בפרק\s*הבא/.test(s.txt)) { card = { E: +m[1], t: s.t }; break; }
+    }
+    if (card && card.E !== ep.E) hard.push('בתחילת הפרק כתוב "פרק ' + card.E + '" ולא פרק ' + ep.E);
+    const mids = [];
+    for (const f of [0.2, 0.5, 0.8]) mids.push(await fpOf(p, Math.max(0, dur * f - 15), 30));
+    if (!card || card.E !== ep.E) { // the sound: the same middle as another saved episode = it's that episode
+      for (const [k, w] of Object.entries(prof.mid || {})) {
+        if (k === String(ep.E)) continue;
+        let same = 0; for (let i = 0; i < 3; i++) if (mids[i] && w[i] && fpMatch(mids[i], fpDec(w[i]))) same++;
+        if (same >= 2) { (card ? warn : hard).push('הקול זהה לפרק ' + k + ' שכבר נשמר'); break; }
+      }
+    }
+    return { hard, warn, card, mids, startTxt };
+  }
+  // 3. a cut start / end: the series' opening (a piece shared by earlier episodes' starts) and ending (their ends)
+  function edgeCheck(cur, prev, atEnd) {
+    // the shared piece between two earlier episodes = the opening / ending, and where it starts / ends in prev[0]
+    let span = null;
+    for (let j = 1; j < prev.length && !span; j++) {
+      const m = fpMatch(prev[0], prev[j]); if (!m) continue;
+      const b = fpExtend(prev[0], m.pa, prev[j], m.pb, -1), f = fpExtend(prev[0], m.pa, prev[j], m.pb, 1);
+      span = { s: m.pa - b.d, e: m.pa + FPW + f.d };
+    }
+    if (!span) return null; // no repeating opening / ending known yet
+    const m = fpMatch(cur, prev[0]);
+    if (!m) return { weak: atEnd ? 'שיר הסיום / הקרדיטים חסרים' : 'שיר הפתיחה חסר' };
+    if (!atEnd) { // the file starts inside the opening: it was cut
+      const b = fpExtend(cur, m.pa, prev[0], m.pb, -1);
+      const curStart = m.pa - b.d, prevAt = m.pb - b.d;
+      if (b.edge && curStart <= 8 * STR && prevAt - span.s > 3 / HOP) return { strong: 'ההתחלה נקטעה - הקובץ מתחיל באמצע שיר הפתיחה (' + Math.round((prevAt - span.s) * HOP) + ' שנ\' חסרות)' };
+    } else {
+      const f = fpExtend(cur, m.pa, prev[0], m.pb, 1);
+      const prevEnd = m.pb + FPW + f.d;
+      if (f.edge && m.pa + FPW + f.d >= cur.length - 8 * STR && span.e - prevEnd > 3 / HOP) return { strong: 'הסוף נקטע - הקובץ נגמר באמצע הסיום (' + Math.round((span.e - prevEnd) * HOP) + ' שנ\' חסרות)' };
+    }
+    return null;
+  }
+  // 4. stalls: a frozen picture with digital silence, a loading circle (all frozen but the middle) with silence, or the
+  // player itself not playing (ADB) - a still picture with sound is content (a dramatic freeze, anime)
+  function stallCheck(an, dur, playerStops) {
+    const hard = [], warn = [], list = [];
+    const silAt = (a, b) => an.silence.reduce((t, [s, e]) => t + Math.max(0, Math.min(b, e) - Math.max(a, s)), 0);
+    const inner = t => t > 20 && t < dur - 20;
+    for (const [s, e] of an.freeze || []) if (inner(s) && silAt(s, e) >= Math.min(e - s, 1.5) * 0.9) list.push({ t: s, len: e - s, kind: 'תמונה קפואה ושקט', sure: e - s >= 2 });
+    for (const [s, e] of an.frozenAround || []) {
+      if (!inner(s) || (an.freeze || []).some(([a, b]) => a <= s + 0.5 && b >= e - 0.5)) continue;
+      if (silAt(s, e) >= (e - s) * 0.8) list.push({ t: s, len: e - s, kind: 'עיגול טעינה', sure: true });
+    }
+    for (const [s, e] of playerStops || []) if (inner(s)) list.push({ t: s, len: e - s, kind: 'הנגן נעצר לטעינה', sure: true });
+    if (!list.length) return { hard, warn, list };
+    const total = list.reduce((t, x) => t + x.len, 0), max = Math.max(...list.map(x => x.len));
+    const txt = list.slice(0, 5).map(x => fmtHMS(Math.round(x.t)) + ' ' + x.kind + ' ' + Math.round(x.len) + ' שנ\'').join(', ');
+    if ((total >= 10 || max >= 5) && list.some(x => x.sure)) hard.push('תקיעות: ' + txt); else warn.push('לבדיקה - תקיעות קצרות: ' + txt);
+    return { hard, warn, list };
+  }
+  // 5. the picture's quality against this series' usual (relative - flat-colour animation is not "blurry")
+  function qualityCheck(an, dur, prof) {
+    const hard = [], warn = [], q = an.quality || [];
+    if (q.length < 30) return { hard, warn, med: null };
+    const med = a => { const s = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+    const own = { blur: med(q.map(x => x.blur)), block: med(q.map(x => x.block)) };
+    const past = (prof.q || []).slice(-6);
+    const base = past.length >= 2 ? { blur: med(past.map(x => x.blur)), block: med(past.map(x => x.block)) } : own;
+    const bad = x => x.blur > base.blur * 1.3 || (x.block != null && base.block != null && x.block > base.block * 1.6 && x.block > base.block + 2);
+    const runs = []; let st = null;
+    q.forEach((x, i) => { if (bad(x)) { if (st == null) st = i; } else if (st != null) { if (i - st >= 20) runs.push([q[st].t, q[i - 1].t]); st = null; } });
+    if (st != null && q.length - st >= 20) runs.push([q[st].t, q[q.length - 1].t]);
+    const badSec = runs.reduce((t, [a, b]) => t + b - a, 0);
+    const txt = runs.slice(0, 4).map(([a, b]) => fmtHMS(Math.round(a)) + '-' + fmtHMS(Math.round(b))).join(', ');
+    if (badSec > dur * 0.2 && past.length >= 2) hard.push('איכות תמונה ירודה ב-' + Math.round(badSec / dur * 100) + '% מהפרק (' + txt + ')');
+    else if (runs.length) warn.push('לבדיקה - ירידה באיכות התמונה: ' + txt);
+    return { hard, warn, med: own };
+  }
+  // all of it, for a saved episode - one analysis pass (main ff:analyze) + a few short sound / picture reads
+  let r2Busy = Promise.resolve();
+  async function round2(p, name, ep, dur) {
+    const prev = r2Busy; let done; r2Busy = new Promise(r => { done = r; });
+    await prev; // one at a time
+    try {
+      // never beside a recording (no frame may drop because of an analysis): wait for a pause, at most 3 hours
+      for (let i = 0; i < 1080 && sources.some(x => x.recording && x.recording()) && !window.__recutPcmSim; i++) await U.sleep(10000);
+      const key = showKey(ep.show), prof = (await PRO.get(key)) || {};
+      const hard = [], warn = [];
+      const id = await epIdentity(p, ep, dur, prof); hard.push(...id.hard); warn.push(...id.warn);
+      const head = await fpOf(p, 0, Math.min(150, dur * 0.35)), tail = await fpOf(p, Math.max(0, dur - 90), 90);
+      const heads = Object.entries(prof.head || {}).filter(([k]) => k !== String(ep.E)).map(([, v]) => fpDec(v)).slice(-4);
+      const tails = Object.entries(prof.tail || {}).filter(([k]) => k !== String(ep.E)).map(([, v]) => fpDec(v)).slice(-4);
+      const exp = (window.__recutExpect || {})[epKey(ep.show, ep.S, ep.E)] || 0;
+      const sig = [];
+      if (head && heads.length >= 2) { const r = edgeCheck(head, heads, false); if (r) sig.push(r); }
+      if (tail && tails.length >= 2) { const r = edgeCheck(tail, tails, true); if (r) sig.push(r); }
+      if (exp && dur < exp * 0.97 && dur >= exp * 0.85) sig.push({ weak: 'קצר מהצפוי (' + fmtHMS(Math.round(dur)) + ' מתוך ' + fmtHMS(Math.round(exp)) + ')' });
+      const startW = txtWords(id.startTxt || []);
+      const endList = await screenTexts(p, Math.max(0, dur - 120), Math.min(120, dur * 0.3), 4);
+      const endW = {}; for (const [w, t] of Object.entries(txtWords(endList))) endW[w] = dur - t; // seconds before the end
+      sig.push(...markCheck(startW, Object.fromEntries(Object.entries(endW).map(([w, b]) => [w, dur - b])), dur, prof));
+      const strong = sig.filter(x => x.strong), weak = sig.filter(x => x.weak);
+      if (strong.length && sig.length >= 2) hard.push(...sig.map(x => x.strong || x.weak)); else if (sig.length) warn.push('לבדיקה - ' + sig.map(x => x.strong || x.weak).join(', '));
+      let q = null;
+      const an = window.__recutAnSim ? window.__recutAnSim(p) : R.analyze ? await R.analyze(p).catch(() => null) : null;
+      if (an && an.ok) {
+        const stops = ((window.__recutStalls || {})[epKey(ep.show, ep.S, ep.E)] || []);
+        const s4 = stallCheck(an, dur, stops); hard.push(...s4.hard); warn.push(...s4.warn);
+        const s5 = qualityCheck(an, dur, prof); hard.push(...s5.hard); warn.push(...s5.warn); q = s5.med;
+      }
+      // what this episode teaches the profile - only when it passed
+      if (!hard.length) {
+        const k = String(ep.E);
+        if (id.mids.every(Boolean)) { prof.mid = prof.mid || {}; prof.mid[k] = id.mids.map(fpEnc); }
+        const keepLast = (o, v) => { o = o || {}; delete o[k]; o[k] = v; const ks = Object.keys(o); for (const x of ks.slice(0, Math.max(0, ks.length - 6))) delete o[x]; return o; };
+        if (head) prof.head = keepLast(prof.head, fpEnc(head));
+        if (tail) prof.tail = keepLast(prof.tail, fpEnc(tail));
+        if (q && q.blur != null) prof.q = (prof.q || []).concat([q]).slice(-6);
+        if (Object.keys(startW).length) prof.sw = keepLast(prof.sw, startW);
+        if (Object.keys(endW).length) prof.ew = keepLast(prof.ew, endW);
+        await PRO.set(key, prof);
+      }
+      return { hard, warn };
+    } catch (e) { window.__recutR2Err = String(e && e.stack || e); return { hard: [], warn: [] }; }
+    finally { done(); }
+  }
+  window.__recutRound2 = round2;
+  window.__recutR2 = { fpMatch, fpExtend, edgeCheck, stallCheck, qualityCheck, markCheck, txtWords, fingerprints, PRO, showKey };
+  async function checkEp(p, name, ep, opt = {}) {
     try {
       const r = await R.check(p); if (!r || !r.ok || !r.dur) return;
       const exp = (window.__recutExpect || {})[epKey(ep.show, ep.S, ep.E)] || 0;
@@ -7244,9 +7510,27 @@ if (NATIVE_APP) (() => {
       if (exp && r.dur < exp * 0.85) why.push('קצר מדי (' + Math.round(r.dur / 60) + ' מתוך ' + Math.round(exp / 60) + ' דק\')');
       const log = LS.get('recutChecks', []);
       log.push({ name, t: Date.now(), ok: !why.length, why: why.join(', '), dur: Math.round(r.dur) }); LS.set('recutChecks', log.slice(-80));
-      if (!why.length) { rawDelMark(epKey(ep.show, ep.S, ep.E), 'ok', p); return true; }
+      if (!why.length) {
+        rawDelMark(epKey(ep.show, ep.S, ep.E), 'ok', p);
+        // round 2 in the background (right episode / whole / stalls / quality) - a hard finding redoes it like a broken one
+        if (opt.deep) opt.deep.dur = r.dur;
+        else if (cfg.epDeep !== false && (R.analyze || window.__recutAnSim)) round2(p, name, ep, r.dur).then(res => {
+          if (!res) return;
+          const lg = LS.get('recutChecks', []);
+          if (res.warn.length) lg.push({ name, t: Date.now(), ok: true, why: res.warn.join(' · ') });
+          if (res.hard.length) lg.push({ name, t: Date.now(), ok: false, why: res.hard.join(' · ') });
+          LS.set('recutChecks', lg.slice(-80));
+          if (res.hard.length) epBroken(p, name, ep, res.hard, exp, true);
+        }).catch(() => {});
+        return true;
+      }
+      return epBroken(p, name, ep, why, exp);
+    } catch (_) {}
+  }
+  async function epBroken(p, name, ep, why, exp, deep) {
+    try {
       const key = epKey(ep.show, ep.S, ep.E), redo = LS.get('recutRedo', {});
-      const broken = LS.get('recutBroken', {}); if (!broken[key]) { broken[key] = { name, path: p, t: Date.now() }; LS.set('recutBroken', broken); }
+      const broken = LS.get('recutBroken', {}); if (!broken[key]) { broken[key] = { name, path: p, t: Date.now(), deep: !!deep }; LS.set('recutBroken', broken); }
       if (window.__recutHaveDel) window.__recutHaveDel(ep); // not "already saved" any more
       if ((redo[key] || 0) >= 1 || cfg.epRedo === false || !window.__recutSchedVod) { notify('Recut - פרק פגום', name + ': ' + why.join(', ') + '. לא מקליט שוב אוטומטית (כבר ניסיתי פעם אחת).'); return; }
       redo[key] = (redo[key] || 0) + 1; LS.set('recutRedo', redo);
@@ -7301,7 +7585,11 @@ if (NATIVE_APP) (() => {
     if (ep) await tailFix(p, name); // before the check, the Drive upload and the raw's deletion
     const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
     if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
-      if (await checkEp(p, name, ep) === true) {
+      const deep = bk.deep && cfg.epDeep !== false && (R.analyze || window.__recutAnSim) ? {} : null;
+      let good = await checkEp(p, name, ep, deep ? { deep } : {}) === true;
+      // broken by round 2 (wrong episode / cut / stalls / quality): the new one must pass round 2 too before it replaces it
+      if (good && deep) { const r2 = await round2(p, name, ep, deep.dur || 0); if (r2.hard.length) { good = false; const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: false, why: 'ההקלטה החוזרת: ' + r2.hard.join(' · ') }); LS.set('recutChecks', lg.slice(-80)); } }
+      if (good) {
         const r = await R.replaceFile(p, bk.path);
         if (r && r.ok) {
           const all = LS.get('recutBroken', {}); delete all[epKey(ep.show, ep.S, ep.E)]; LS.set('recutBroken', all);
