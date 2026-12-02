@@ -5674,15 +5674,24 @@ if (NATIVE_APP) (() => {
       }
       // FREE TV plays the next episode by itself, with "סיווג צפייה" in the corner for its first seconds: past 90% of the episode
       // the UI is read every 3s - that sign = the next episode began; the show's page / search = it stopped playing
-      if (v.ftv && !v.navBusy && now - lastEnd > v.L * 900 && !v.uiBusy && now - (v.uiAt || 0) > 3000) {
+      if (v.ftv && !v.navBusy && now - lastEnd > v.L * 800 && !v.uiBusy && now - (v.uiAt || 0) > 2000) {
         v.uiBusy = true; v.uiAt = now;
-        uiRead(v.host).then(u => {
+        uiRead(v.host).then(async u => {
           if (!u || !v.ctl.recording() || v.stopped) return;
+          // the last ~7s carry "הפרק הבא" (focused) / "צפייה עד הסוף" over the credits (seen live 2.12) - and its own autoplay
+          // starts the next episode with the player bar on it for 2-3s: choose "watch to the end", then open the next one
+          // ourselves from 00:00 like the first (its bar is cut by __recutFtvBarEnd)
+          const toEnd = uu => uu.nodes.find(n => /צפייה עד הסוף/.test(n.text || n.desc || ''));
+          if (toEnd(u) && v.wtEnd !== v.live.length) {
+            v.wtEnd = v.live.length;
+            if (await uiMoveTo(v.host, toEnd, 4)) await uiKeys(['ok'], v.host); else await uiKeys(['left', 'ok'], v.host);
+            return;
+          }
           const next = u.nodes.some(n => n.id === 'pictogramTitle');
           const page = !next && u.nodes.some(n => /^(keshetEpisodeTitleText|catalogPreviewViewMovieTitle|play_button|actionButton|lb_search_text_editor|oneLineTitle)$/.test(n.id));
           if (!next && !page) return;
           lastEnd = now - 2500; v.live.push((lastEnd - v.t0) / 1000); smapMark(v);
-          if (next) v.seen[v.live.length] = { S: v.S, E: v.E0 + v.live.length };
+          if (next) { v.seen[v.live.length] = { S: v.S, E: v.E0 + v.live.length }; (v.playAts = v.playAts || {})[v.live.length] = Math.max(0, (now - 6000 - v.t0) / 1000); } // its autoplay: the bar is found from here
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים' + (next ? ' · FREE TV עברה לפרק הבא' : ''));
           const stopTv = () => uiKeys(['back', 'back'], v.host).catch(() => {}); // the player would go on to the next episode
           if (v.live.length >= v.N || v.pauseAtEnd) {
@@ -5692,7 +5701,9 @@ if (NATIVE_APP) (() => {
           if (page) { // it stopped on its own (end of the season / no autoplay): open the next one the same way
             const E = v.E0 + v.live.length; v.navBusy = true;
             vStat('📺 FREE TV: פותח את ' + fmtEp(v.S, E) + '…');
-            ftvFind(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => vStat('📺 ' + fmtEp(v.S, E) + ': ' + m), { alt: v.P && v.P.alt }).then(async r => {
+            // back on the show's page (after "watch to the end"): the episode row is right there - else search again
+            const direct = async () => { const uu = await uiRead(v.host); if (!uu || !uu.nodes.some(n => n.id === 'keshetEpisodeTitleText' || (n.id === 'actionButton' && /עונה/.test(n.text || '')))) return null; const t = await ftvPickEpisode(v.host, v.S, E); return t ? { ok: true, ep: t.ep, min: t.min } : null; };
+            direct().then(r => r || ftvFind(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => vStat('📺 ' + fmtEp(v.S, E) + ': ' + m), { alt: v.P && v.P.alt })).then(async r => {
               if (v.stopped || !v.ctl.recording()) return;
               if (!r.ok) { v.stopWhy = 'ftv nav'; v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ' ב-FREE TV: ' + r.err + '. מה שהוקלט נשמר.'); return; }
               const ready = await ftvReadyAtStart(v.host, false);
