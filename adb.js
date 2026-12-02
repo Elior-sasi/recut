@@ -156,5 +156,15 @@ module.exports.create = ({ dataFile }) => {
     const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', 'encoded_surround_output'], 10000)).out.trim();
     return { ok: true, value: v };
   }
-  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut, shot };
+  // Android's animation scales (FREE TV's player bar fades out over ~0.5s; at 0 it's gone at once): read them, or set all three
+  const ANIM = ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'];
+  async function anim(host, vals) {
+    const c = await connect(host); if (!c.ok) return c;
+    const t = target(host);
+    if (vals) for (let i = 0; i < 3; i++) { const v = +vals[i]; if (isFinite(v) && v >= 0 && v <= 10) await run(['-s', t, 'shell', 'settings', 'put', 'global', ANIM[i], String(v)], 10000); }
+    const out = [];
+    for (const k of ANIM) { const v = (await run(['-s', t, 'shell', 'settings', 'get', 'global', k], 10000)).out.trim(); out.push(v === 'null' || v === '' ? 1 : +v); }
+    return { ok: true, value: out };
+  }
+  return { connect, launch, restart, keys, front, ensure, probe, uiTree, pullApk, audioOut, shot, anim };
 };

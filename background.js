@@ -174,6 +174,29 @@ function setup(getWin, iconDir) {
     if (r.ok) { t.adb = true; writeJson('tv.json', { list }); }
     return r;
   });
+  // FREE TV recordings (Elior 2.12): animations off while recording so its player bar vanishes at once; the old values
+  // are kept in tv.json (animPrev) until restored - also after a crash
+  ipcMain.handle('tv:anim', async (_e, host, off) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t || !t.adb) return { ok: false, err: 'צריך ADB מחובר' };
+    try {
+      if (off) {
+        if (!t.animPrev) { const r = await adb().anim(t.host); if (!r.ok) return r; if (r.value.some(v => v !== 0)) { t.animPrev = r.value; writeJson('tv.json', { list }); } }
+        return await adb().anim(t.host, [0, 0, 0]);
+      }
+      if (!t.animPrev) return { ok: true, value: null };
+      const r = await adb().anim(t.host, t.animPrev);
+      if (r.ok) { delete t.animPrev; writeJson('tv.json', { list }); }
+      return r;
+    } catch (e) { return { ok: false, err: String(e.message || e) }; }
+  });
+  // a few keys with a short gap (FREE TV: OK then BACK before the first frame of the episode)
+  ipcMain.handle('tv:keysFast', async (_e, keys, host, gap) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t || !t.adb) return tvKeysLive(keys, host);
+    const map = { ok: 'KEYCODE_DPAD_CENTER', back: 'KEYCODE_BACK', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN' };
+    try { return await adb().keys(t.host, (keys || []).map(k => map[k]).filter(Boolean), Math.max(40, Math.min(1000, +gap || 120))); } catch (e) { return { ok: false, err: String(e.message || e) }; }
+  });
   ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host, adb: !!t.adb })) } : null; });
   ipcMain.handle('tv:forget', (_e, host) => { writeJson('tv.json', { list: tvList().filter(t => host && t.host !== host) }); return true; });
 
