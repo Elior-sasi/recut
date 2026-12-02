@@ -4600,11 +4600,14 @@ if (NATIVE_APP) (() => {
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
     notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
     ctl.itemId = it.id;
+    const recT0 = Date.now(); it.startSec = null;
     await ctl.start({
       name: it.movie ? it.title + (it.year ? ' (' + it.year + ')' : '') : it.title + ' (' + catchDate(it.air) + ')', stopAfter: Math.round(maxS),
       onDone: async (card, recSec) => {
         catchRun = null;
         if (it.svc === 'ftv') ftvAnim(host, false); // Android's animations back as they were
+        // stopped before the end (Elior 2.12: the film went on playing on the TV after "עצור"): BACK stops the TV's player too
+        if (recSec < minS && window.__recutAdbOn) uiKeys(['back'], host).catch(() => {});
         it.status = recSec > 30 ? 'done' : 'failed'; it.recSec = Math.round(recSec);
         if (it.status === 'failed') it.note = 'ההקלטה נעצרה מוקדם מדי';
         const orig = it.backupOf && store.items.find(i => i.id === it.backupOf);
@@ -4616,6 +4619,16 @@ if (NATIVE_APP) (() => {
           } catch (e) { orig.note = 'הפרק המלא הוקלט מהקאצ\'אפ; לא הצלחתי למחוק את הגיבוי (' + (e.message || e) + ')'; }
         }
         save();
+        // a film from STING+ (Elior 2.12): saved by itself from where the film itself starts (after the page, the loading
+        // black and any ad - `filmStartWatch`); the end: STING+'s page cut off by the end check when it's saved (tailFix)
+        if (card && it.movie && it.svc !== 'ftv' && it.status === 'done' && card.srcBlob) {
+          const s0 = it.startSec != null && it.startSec < Math.min(300, recSec - 60) ? it.startSec : 0;
+          const nm = sanitize(it.title + (it.year ? ' (' + it.year + ')' : '')) + '.mp4';
+          addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: recSec, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec: recCodecPref() }, recSec - s0);
+          it.note = 'נשמר' + (s0 ? ' מ-' + s0.toFixed(1) + ' שנ\' (אחרי דף הסרט' + (it.adSeen ? ' והפרסומת' : '') + ')' : '') + ' · ' + Math.round((recSec - s0) / 60) + ' דק\''; save();
+          notify('Recut - הסרט הוקלט', it.title + ': נשמר' + (s0 ? ' מתחילת הסרט (' + s0.toFixed(1) + ' שנ\' נחתכו)' : ''));
+          return;
+        }
         notify('Recut - ההקלטה מקאצ\'אפ הסתיימה', it.title + (card && cfg.ads ? ' · מחפש פרסומות…' : ''));
         if (card && cfg.ads && card.scanAds) {
           const plan = await card.scanAds({ padB: 0, padA: 300 });
@@ -4630,9 +4643,36 @@ if (NATIVE_APP) (() => {
       if (uiMin != null || (st.list && st.list.some(t => t.adb))) {
         await new Promise(r => setTimeout(r, 2500));
         await uiPressWatch(host);
+        if (it.movie) filmStartWatch(ctl, it, host, recT0);
       }
     }, 1200);
     catchWatch(ctl, minS, host);
+  }
+  // where the film itself starts (Elior 2.12): after "לצפייה" STING+ shows ~1s of black + a loading circle, maybe an ad (lit on
+  // ADB's screenshot, while the film is DRM-black there), then the film. The capture's picture: black (luma < 20) → lit for 1s
+  // = the start, unless ADB's screenshot shows an ad right then (then the next black → lit counts)
+  async function filmStartWatch(ctl, it, host, recT0) {
+    const video = ctl.card && ctl.card.querySelector('video'); if (!video) return;
+    const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const t0 = Date.now(); let dark = 0, litAt = 0, adNow = false, adLast = 0, lastAd = 0, busy = false;
+    while (Date.now() - t0 < 240000 && ctl.recording()) {
+      await U.sleep(200);
+      const now = Date.now();
+      if (R.tv.adLit && !busy && now - lastAd > 1200) { busy = true; lastAd = now; R.tv.adLit(host).then(r => { busy = false; if (r && r.ok) { adNow = !!r.lit; if (r.lit) { adLast = Date.now(); it.adSeen = true; } } }).catch(() => { busy = false; }); }
+      let luma = 128; try { cx.drawImage(video, 0, 0, 32, 18); const d = cx.getImageData(0, 0, 32, 18).data; let sm = 0; for (let i = 0; i < d.length; i += 4) sm += (d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10; luma = sm / (d.length / 4); } catch (_) {}
+      if (luma < 20) { dark = dark || now; litAt = 0; continue; }
+      if (!dark) continue; // the film's page before "לצפייה" is lit too - only a lit picture after the player's black counts
+      if (!litAt) litAt = now;
+      if (now - litAt < 1000) continue;
+      if (adNow || now - adLast < 2500) { dark = 0; litAt = 0; continue; } // the ad: wait for the black after it
+      it.startSec = Math.max(0, (litAt - recT0) / 1000 - 0.1);
+      try { if (R.tv.trace) R.tv.trace('film start ' + it.startSec.toFixed(2) + 's' + (it.adSeen ? ' (after an ad)' : '')); } catch (_) {}
+      // an ad reported late: keep watching 15s - if one shows, start again from its end
+      const until = Date.now() + 15000; let late = false;
+      while (Date.now() < until && ctl.recording()) { await U.sleep(1300); const r = R.tv.adLit ? await R.tv.adLit(host).catch(() => null) : null; if (r && r.ok && r.lit) { it.adSeen = true; adLast = Date.now(); adNow = true; late = true; break; } }
+      if (!late) return;
+      dark = 0; litAt = 0;
+    }
   }
   // stops when the programme is over: after most of its length, a frozen + silent screen (the app's menu)
   // a screen that barely moves: a frozen picture, or the end screen with a small spinner (STING+'s blue circle)
@@ -8034,7 +8074,7 @@ if (NATIVE_APP) (() => {
       const poster = ep ? await showPoster(ep.show) : mv ? await showPoster(mv[1]) : '';
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
-    if (ep) await tailFix(p, name); // before the check, the Drive upload and the raw's deletion
+    if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await tailFix(p, name); // before the check, the Drive upload and the raw's deletion (a film "<title> (<year>)" too: STING+'s page after its end)
     const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
     if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
       const deep = bk.deep && cfg.epDeep !== false && (R.analyze || window.__recutAnSim) ? {} : null;
