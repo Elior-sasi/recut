@@ -73,7 +73,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = (Get-Content package.json | ConvertFrom-Json).version
-          gh release edit "v$v" --repo ${{ github.repository }} --draft=false --latest
+          # 2.12: GitHub's release list lagged, electron-builder didn't see the prepared draft and made its own - the installer
+          # went into that one and the EMPTY draft was published (1.182-1.185: no update reached the app). So: of all the
+          # releases for this tag, publish the one that has latest.yml and delete the others (release only, the tag stays)
+          $all = @()
+          for ($i = 0; $i -lt 6 -and -not ($all | Where-Object { $_.assets -contains 'latest.yml' }); $i++) {
+            Start-Sleep 5
+            $all = @(gh api "repos/${{ github.repository }}/releases?per_page=30" | ConvertFrom-Json | Where-Object { $_.tag_name -eq "v$v" } | ForEach-Object { [pscustomobject]@{ id = $_.id; assets = @($_.assets | ForEach-Object { $_.name }) } })
+          }
+          $good = $all | Where-Object { $_.assets -contains 'latest.yml' } | Select-Object -First 1
+          if (-not $good) { Write-Host ($all | ConvertTo-Json -Depth 4); throw "no release of v$v has the installer + latest.yml" }
+          foreach ($r in $all) { if ($r.id -ne $good.id) { gh api -X DELETE "repos/${{ github.repository }}/releases/$($r.id)"; Write-Host "removed an empty duplicate $($r.id)" } }
+          gh api -X PATCH "repos/${{ github.repository }}/releases/$($good.id)" -F draft=false -f make_latest=true -f tag_name="v$v" -f target_commitish="${{ github.sha }}" | Out-Null
           gh release view "v$v" --repo ${{ github.repository }} --json assets --jq '.assets[].name'
       - name: Installer smoke test (silent install, start, uninstall)
         shell: pwsh
