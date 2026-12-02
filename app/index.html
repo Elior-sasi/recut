@@ -4889,7 +4889,7 @@ if (NATIVE_APP) (() => {
   window.__recutStingName = t => stingName(t) || t;
   window.__recutNameMatch = nameMatch;
   async function uiFindByName(host, title, which, note, opt = {}) {
-    const asked = title; title = stingName(title) || title; // a name STING+ spells its own way, learnt before
+    const asked = opt.asked || title; if (!opt.air) title = stingName(title) || title; // a name STING+ spells its own way, learnt before (not for a guide airing: its CatchUp row keeps the channel's spelling - 2.12: CatchUp "בורוטו", VOD "ברוטו")
     const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
     // already on this show (its page, or its all-episodes grid - e.g. right after the previous episode): skip the search
     if (E && !opt.air && !opt.movie && !opt.list) {
@@ -4970,6 +4970,22 @@ if (NATIVE_APP) (() => {
     }
     // a free-text results page with a "VOD" row: the tile of this show (and season S) → its page
     { const u0 = await uiRead(host);
+      // Elior 2.12 live: "בורוטו" is the channel's CatchUp spelling, the VOD season is "ברוטו" - no VOD row under this spelling:
+      // back to the search and try the spellings without one ו / י (each found spelling is remembered for the next time)
+      if (wantFree && !opt.noAlt && u0 && !u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) {
+        const L = [...title], pos = L.map((c, i) => i > 0 && /[וי]/.test(c) ? i : -1).filter(i => i >= 0);
+        const vars = [...new Set([...pos.map(i => L.filter((_, j) => j !== i).join('')), L.filter((c, j) => !pos.includes(j)).join('')])].filter(v => v !== title && v.length > 1).slice(0, 3);
+        for (const v of vars) {
+          note('אין שורת VOD ל-"' + title + '" - מנסה "' + v + '"…');
+          await uiKeys(['back'], host); await U.sleep(1500);
+          const r = await uiFindByName(host, v, which, note, Object.assign({}, opt, { noAlt: true, asked, vodOnly: true }));
+          if (r.ok) { if (!stingMap()[U.loose(asked)]) rememberSting(asked, v); return r; } // STING+'s suggestion was remembered inside; else the spelling that worked
+        }
+        // none: back to this spelling's own results (CatchUp …)
+        await uiKeys(['back'], host); await U.sleep(1500);
+        return uiFindByName(host, title, which, note, Object.assign({}, opt, { noAlt: true, asked }));
+      }
+      if (opt.vodOnly && u0 && !u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) return { ok: false, err: 'אין שורת VOD ל-"' + title + '"' };
       if (u0 && u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) {
         note('בוחר את ' + (S ? 'עונה ' + S : 'התוצאה') + ' בשורת VOD…');
         const sRe = S ? new RegExp('עונה\\s*' + S + '(\\D|$)') : null;
