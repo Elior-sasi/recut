@@ -6796,8 +6796,16 @@ if (NATIVE_APP) (() => {
   window.__recutDelRaw = name => delFromFolder(name);
   async function delFromFolder(name) {
     if (!outDir) throw new Error('לא נבחרה תיקיית שמירה');
-    await outDir.removeEntry(name);
+    // a file that's already gone (deleted by hand / by another clean-up) only leaves the list - not an error (Elior 2.12)
+    try { await outDir.removeEntry(name); } catch (e) { if (!(e && e.name === 'NotFoundError')) throw e; }
     raws = raws.filter(r => r.name !== name); saveRaws();
+  }
+  // drop list entries whose file is no longer in the save folder
+  async function pruneRaws() {
+    if (!outDir) return;
+    let gone = 0;
+    for (const r of [...raws]) { try { await outDir.getFileHandle(r.name); } catch (e) { if (e && e.name === 'NotFoundError') { raws = raws.filter(x => x !== r); gone++; } } }
+    if (gone) saveRaws();
   }
   async function cleanRaws(onlyOld) {
     let n = 0, bytes = 0;
@@ -6824,12 +6832,14 @@ if (NATIVE_APP) (() => {
   }
   setInterval(diskTick, 10 * 60e3); setTimeout(diskTick, 60e3);
   async function renderDisk(free) {
+    await pruneRaws();
     const p = window.__recutDiskPath;
     if (free == null && p) free = await R.bg.diskFree(p);
     const used = raws.filter(r => r.used);
     $('dkFree').textContent = (free != null ? 'פנוי בדיסק של ההקלטות: ' + gbs(free) + '. ' : '') + raws.length + ' הקלטות גולמיות ידועות' + (used.length ? ', ' + used.length + ' מהן כבר נשמרו (' + gbs(used.reduce((t, r) => t + (r.size || 0), 0)) + ')' : '') + '.';
   }
-  function renderRawList() {
+  async function renderRawList() {
+    await pruneRaws();
     const box = $('dkList'); box.innerHTML = '';
     if (!raws.length) { box.innerHTML = '<div class="tvnote">אין הקלטות גולמיות ברשימה.</div>'; return; }
     for (const r of [...raws].sort((a, b) => b.t - a.t)) {
