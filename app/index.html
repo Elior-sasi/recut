@@ -3786,7 +3786,7 @@ if (NATIVE_APP) (() => {
     if (!z || vod || catchRun) return;
     const recNow = sources.some(x => x.recording && x.recording());
     if (recNow) { if (!z.sawRec) { z.sawRec = true; localStorage.setItem('recutVodPaused', JSON.stringify(z)); } z.idleFrom = 0; return; }
-    if (!z.sawRec) return; // paused by hand with nothing recorded since: wait for "המשך סדרה"
+    if (!z.sawRec || !z.auto) return; // paused by hand: wait for "המשך סדרה" even after other recordings (Elior 2.12: a test recording brought Dragon Ball back)
     // back as soon as the in-between recording's file is written (Elior: no need to wait a whole minute)
     if (window.__recutFinalizing() || store.items.some(i => ['recording', 'starting'].includes(i.status))) return;
     const soon = store.items.some(i => i.status === 'pending' && i.type !== 'catchup' && i.start - cfg.padB * 60e3 - now < 30 * 60e3);

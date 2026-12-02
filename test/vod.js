@@ -61,12 +61,12 @@ app.whenReady().then(() => setTimeout(async () => {
     T.setVod(null); items.splice(items.indexOf(bc), 1);
     if (oldList == null) localStorage.removeItem('recutHdmiList'); else localStorage.setItem('recutHdmiList', oldList);
     // after the in-between recording: back to the series (or a note when AI navigation isn't ready)
-    localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700, ai:false }, at: now0, sawRec:true, idleFrom: now0 - 120e3 }));
+    localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700, ai:false }, at: now0, sawRec:true, auto:true, idleFrom: now0 - 120e3 }));
     const keep = items.splice(0); // nothing else due (other tests' leftovers in a reused profile)
     T.seriesTick(now0); items.push(...keep);
     const z2 = JSON.parse(localStorage.getItem('recutVodPaused') || 'null');
     auto.resumeOrTell = !z2 || !!z2.told;
-    localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700 }, at: now0 }));
+    localStorage.setItem('recutVodPaused', JSON.stringify({ P:{ name:'ס', S:1, eps:[2,3], L:2700 }, at: now0, sawRec:true }));
     T.seriesTick(now0); auto.manualStays = !!JSON.parse(localStorage.getItem('recutVodPaused')) && !JSON.parse(localStorage.getItem('recutVodPaused')).told;
     pauseRes.auto = auto;
     localStorage.removeItem('recutVodPaused');
