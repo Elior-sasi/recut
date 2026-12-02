@@ -6307,7 +6307,7 @@ if (NATIVE_APP) (() => {
   window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || !!(pendingNext && Date.now() - (pendingNext.at || 0) < 2 * 3600e3)
     || (window.__recutFinalizing && window.__recutFinalizing()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
-    || queue.some(q => q.status === 'encoding');
+    || queue.some(q => q.status === 'encoding' || q.status === 'pending'); // 1.12: an update installed between a split and its save and 57 / 64 were never saved
   // what happens next and when (Elior: "ספירה לאחור בין דברים")
   function countdown() {
     const now = Date.now();
