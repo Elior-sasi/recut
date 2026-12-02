@@ -233,6 +233,102 @@ app.whenReady().then(() => setTimeout(async () => {
     window.__recutUiSim = null;
     return out;
   })()`, true);
+  // FREE TV by its UI tree (mapped live 2.12): search → show → episode 3, the list, the player back at 00:00, CATCH UP by channel + time
+  res.ftv = await win.webContents.executeJavaScript(`(async () => {
+    const B = (x1, y1, x2, y2) => '[' + x1 + ',' + y1 + '][' + x2 + ',' + y2 + ']';
+    const MENU = ['חיפוש', 'ראשי', 'ערוצים', 'CATCH UP', 'לוח השידורים', 'סרטים', 'סדרות'];
+    const CH = ['10 STARS', 'כאן 11', 'ערוץ 12', 'רשת 13', 'ערוץ 14', 'i24NEWS', 'ערוץ 16'];
+    let screen = 'home', mi = 1, q = '', ime = false, ri = -1, row = 0, epI = 0, t = 0, scrub = false, playing = false, ci = 0, cr = 0, cc = 0, chI = 0, keys = [];
+    const sim = {
+      restart() { screen = 'home'; mi = 1; q = ''; ime = false; ri = -1; row = 0; epI = 0; },
+      text(x) { if (screen === 'search' && ime) q = x; },
+      ui() {
+        const n = [];
+        if (screen === 'home') { n.push({ text: 'צפייה', id: 'play_button', bounds: B(1546, 736, 1724, 799), focused: true }); n.push({ text: 'ערוצים ', id: 'oneLineTitle', bounds: B(0, 908, 1752, 954) }); }
+        if (screen === 'menu') MENU.forEach((m, i) => { n.push({ text: '', id: 'menu_item', cls: 'ViewGroup', bounds: B(1600, 200 + i * 72, 1896, 272 + i * 72), focused: mi === i }); n.push({ text: m, id: 'title', bounds: B(1700, 220 + i * 72, 1816, 253 + i * 72) }); });
+        if (screen === 'search') {
+          n.push({ text: q || 'חיפוש', id: 'lb_search_text_editor', cls: 'p', bounds: B(364, 86, 1516, 142), focused: ri < 0 });
+          if (q.includes('הופה')) {
+            n.push({ text: 'סדרות', id: 'oneLineTitle', bounds: B(20, 232, 1860, 278) });
+            ['טיפה טופה', 'הופה היי - הדור הבא', 'המופע של חזי דין'].forEach((x, i) => { n.push({ text: '', id: 'card', cls: 'ViewGroup', bounds: B(1461 - i * 447, 300, 1884 - i * 447, 530), focused: ri === i }); n.push({ text: x, id: 'title', bounds: B(1461 - i * 447, 545, 1884 - i * 447, 578) }); });
+            n.push({ text: 'סרטים', id: 'oneLineTitle', bounds: B(20, 655, 1860, 701) });
+            n.push({ text: 'הופה בסרט', id: 'title', bounds: B(1461, 968, 1884, 1001) });
+          }
+        }
+        if (screen === 'details') {
+          n.push({ text: 'צפייה', id: 'actionButton', cls: 'Button', bounds: B(1607, 534, 1815, 602), focused: row === 0 });
+          n.push({ text: 'עונה 1', id: 'actionButton', cls: 'Button', bounds: B(1644, 965, 1820, 1033), focused: row === 1 });
+          const first = Math.max(0, epI - 2);
+          for (let e = first; e < Math.min(9, first + 4); e++) {
+            const x = 1488 - (e - first) * 458;
+            if (row === 2 && e === epI) n.push({ text: '', id: 'materialCard', cls: 'CardView', bounds: B(x - 118, 696, x + 332, 956), focused: true });
+            n.push({ text: 'פרק ' + (e + 1), id: 'keshetEpisodeTitleText', bounds: B(x, 900, x + 304, 928) });
+            n.push({ text: (7 + (e % 3)) + ' דקות', id: 'keshetEpisodeTimeText', bounds: B(x - 90, 900, x - 27, 928) });
+          }
+        }
+        if (screen === 'player') {
+          if (scrub || t < 5) { n.push({ text: '0' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'), id: 'current_time', bounds: B(112, 892, 228, 932) }); n.push({ text: '', id: 'playback_progress_bar', cls: 'SeekBar', bounds: B(256, 892, 1724, 932), focused: true }); }
+          if (playing && t < 5) n.push({ text: 'סיווג צפייה: ', id: 'pictogramTitle', bounds: B(1670, 72, 1860, 120) });
+        }
+        if (screen === 'cu') { n.push({ text: ' CATCH UP לכל הערוצים', id: 'oneLineTitle', bounds: B(0, 508, 1752, 554) }); n.push({ text: '', id: 'cardContainer', cls: 'ViewGroup', bounds: B(1567 - ci * 194, 578, 1752 - ci * 194, 804), focused: true }); }
+        if (screen === 'ch') {
+          const st = 6 * 60 + cc * 30 - cr * 0, a = Math.floor(st / 60), b = st % 60, e = st + 30;
+          const f = x => String(Math.floor(x / 60) % 24).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
+          n.push({ text: 'תוכנית ' + cr + '-' + cc, id: 'catalogPreviewViewMovieTitle', bounds: B(940, 87, 1728, 247) });
+          n.push({ text: CH[chI], id: 'mainInfoChannelName', bounds: B(1438, 266, 1522, 301) });
+          n.push({ text: '‎' + f(st) + ' - ' + f(e), id: 'mainInfoTime', bounds: B(1265, 263, 1422, 304) });
+          n.push({ text: 'שודר היום', id: 'oneLineTitle', bounds: B(0, 508, 1752, 554) });
+          n.push({ text: '', id: 'cardContainer', cls: 'ViewGroup', bounds: B(1423, 578, 1752, 804), focused: true });
+        }
+        return { ok: true, nodes: n.map(x => Object.assign({ desc: '', cls: 'TextView' }, x)) };
+      },
+      keys(ks) {
+        for (const k of ks) {
+          keys.push(k);
+          if (k === 'back') {
+            if (screen === 'home') { screen = 'menu'; mi = 1; }
+            else if (screen === 'search' && ime) ime = false;
+            else if (screen === 'ch') screen = 'cu';
+            else if (screen === 'player') { if (scrub) scrub = false; else screen = 'details'; }
+            else if (screen !== 'menu') screen = 'home';
+            continue;
+          }
+          if (screen === 'menu') { if (k === 'down') mi = Math.min(MENU.length - 1, mi + 1); if (k === 'up') mi = Math.max(0, mi - 1); if (k === 'ok') { screen = MENU[mi] === 'חיפוש' ? 'search' : MENU[mi] === 'CATCH UP' ? 'cu' : 'home'; ri = -1; ci = 0; } continue; }
+          if (screen === 'search') {
+            if (ri < 0) { if (k === 'ok') ime = true; if (k === 'down' && !ime && q.includes('הופה')) ri = 0; continue; }
+            if (k === 'left') ri = Math.min(2, ri + 1); if (k === 'right') ri = Math.max(0, ri - 1); if (k === 'up') ri = -1;
+            if (k === 'ok' && ri === 1) { screen = 'details'; row = 0; epI = 0; }
+            continue;
+          }
+          if (screen === 'details') { if (k === 'down') row = Math.min(2, row + 1); if (k === 'up') row = Math.max(0, row - 1); if (row === 2 && k === 'left') epI = Math.min(8, epI + 1); if (row === 2 && k === 'right') epI = Math.max(0, epI - 1); if (k === 'ok' && row === 2) { screen = 'player'; t = 3; playing = true; scrub = false; } continue; }
+          if (screen === 'player') { if (k === 'left') { scrub = true; playing = false; t = Math.max(0, t - 10); } if (k === 'ok' && scrub) { scrub = false; playing = true; } continue; }
+          if (screen === 'cu') { if (k === 'left') ci = Math.min(6, ci + 1); if (k === 'right') ci = Math.max(0, ci - 1); if (k === 'ok') { screen = 'ch'; chI = ci; cr = 0; cc = 0; } continue; }
+          if (screen === 'ch') { if (k === 'down') cr = Math.min(13, cr + 1); if (k === 'up') cr = Math.max(0, cr - 1); if (k === 'left') cc = Math.min(30, cc + 1); if (k === 'right') cc = Math.max(0, cc - 1); continue; }
+        }
+        return { ok: true };
+      }
+    };
+    window.__recutUiSim = sim;
+    const out = {};
+    try {
+      const F = window.__recutFtv;
+      await F.start('h');
+      const r = await F.find('h', 'הופה היי - הדור הבא', 'עונה 1 פרק 3');
+      out.ep3 = r.ok ? r.ep + ':' + r.min : r.err;
+      out.ready = await F.ready('h', false) && screen === 'player' && t === 0 && scrub;
+      sim.keys(['ok']); out.playing = playing && !scrub;
+      await F.start('h');
+      const l = await F.find('h', 'הופה היי - הדור הבא', 'עונה 1', () => {}, { list: true });
+      out.list = l.ok ? l.list.map(x => x.ep).join(',') + '|' + l.list[1].min : l.err;
+      await F.start('h');
+      const air = new Date(); air.setHours(8, 30, 0, 0);
+      const c = await F.catchFind('h', { ch: 'קשת 12', air: +air });
+      out.catch = c.ok ? c.tileTitle + '|' + c.min : c.err + ' ' + screen + ' ' + keys.slice(-30).join(' ');
+      out.order = [F.order('x', '', true).join(), F.order('y', '', false).join(), F.order('y', 'ftv').join(), F.free({ ch: 'כאן 11' }), F.free({ ch: 'yes TV Drama' }), F.chKey('i24NEWS'), F.chKey('ערוץ 12')].join(' ');
+    } catch (e) { out.err = String(e.stack || e); }
+    window.__recutUiSim = null;
+    return out;
+  })()`, true);
   if (process.env.SHOT) {
     await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
     await wait(1800); fs.writeFileSync(require('path').join(__dirname, 'vod-bar.png'), (await win.webContents.capturePage({ x: 0, y: 0, width: 1400, height: 170 })).toPNG());
@@ -246,7 +342,8 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('NAMES', names);
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5);
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5)
+    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

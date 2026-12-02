@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('recut', {
     adLit: host => ipcRenderer.invoke('tv:adLit', host),
     status: () => ipcRenderer.invoke('tv:status'),
     currentApp: host => ipcRenderer.invoke('tv:currentApp', host),
+    restartApp: (pkg, host) => ipcRenderer.invoke('tv:restartApp', pkg, host),
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),
     adbProbe: host => ipcRenderer.invoke('tv:adbProbe', host),
     pullApk: pkg => ipcRenderer.invoke('tv:pullApk', pkg),

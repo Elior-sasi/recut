@@ -139,6 +139,13 @@ function setup(getWin, iconDir) {
   ipcMain.handle('meta:title', async (_e, id) => { try { return { ok: true, t: await meta('title?key=tv:' + (+id)) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('meta:season', async (_e, id, n) => { try { return { ok: true, eps: (await meta('season?id=' + (+id) + '&n=' + (+n))).episodes || [] }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:currentApp', (_e, host) => tvCurrentApp(host));
+  // close an app and open it fresh by its package (FREE TV starts on its home, not where a search left it)
+  ipcMain.handle('tv:restartApp', async (_e, pkg, host) => {
+    const t = (host && tvList().find(x => x.host === host)) || tvList()[0];
+    if (!t || !t.adb) return { ok: false, err: 'צריך ADB מחובר' };
+    if (!/^[a-z][\w]*(\.[\w]+)+$/i.test(String(pkg || ''))) return { ok: false, err: 'bad package' };
+    try { return await adb().restart(t.host, String(pkg)); } catch (e) { return { ok: false, err: String(e.message || e) }; }
+  });
   // ADB: connect once (the TV asks to allow it), then tune opens the app by package through ADB
   ipcMain.handle('tv:audioOut', async (_e, set) => { const t = tvList()[0]; if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' }; try { return await adb().audioOut(t.host, set); } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('tv:pullApk', async (_e, pkg) => { const t = tvList()[0]; if (!t) return { ok: false, err: 'הסטרימר עוד לא מחובר' }; try { return await adb().pullApk(t.host, String(pkg || 'il.co.stingtv.atv'), app.getPath('downloads')); } catch (e) { return { ok: false, err: String(e.message || e) }; } });

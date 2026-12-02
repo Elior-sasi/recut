@@ -472,6 +472,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
               <button class="btn primary" id="vpRec">⏺ הקלט</button>
               <button class="btn" id="vpSchedBtn">⏰ תזמן…</button>
               <button class="btn" id="vpSting">🔄 בדוק ב-STING+</button>
+              <button class="btn" id="vpFtv">🔄 בדוק ב-FREE TV</button>
               <button class="btn" id="vpAll" type="button">סמן הכל</button>
               <button class="btn" id="vpFollow" type="button">⭐ עקוב - להקליט כל פרק חדש</button>
             </div>
@@ -496,6 +497,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       </div>
       <div class="tvrow" id="vCardRow">
         <label>כרטיס לכידה <select id="vCard" aria-label="כרטיס לכידה"></select></label>
+        <label>להקליט מ- <select id="vSvc" aria-label="מאיזה שירות להקליט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+</option><option value="ftv">FREE TV</option></select></label>
       </div>
       <label class="tvchk"><input type="checkbox" id="vRemote" checked> להשתמש בשלט של הסטרימר: Play בהתחלה ו-OK במסך "לפרק הבא"</label>
       <label class="tvchk"><input type="checkbox" id="vAi"> לפתוח את הסדרה והפרק בעצמו (ניווט AI - מתקינים פעם אחת בהגדרות)</label>
@@ -4128,19 +4130,41 @@ if (NATIVE_APP) (() => {
       const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
       if (it.movie) opt = { movie: true };
       else if (!it.byName) opt = Object.assign({}, opt, { air: it.air });
-      let r = null;
-      // Elior: an episode that's in VOD is recorded from there (no ad breaks inside, usually) - a guide airing with its
-      // episode number in the title is looked for in the show's VOD season first; CatchUp only when it isn't there
-      if (!it.byName && !it.movie && epInTitle) {
-        const sInTitle = (/עונה\s*(\d+)/.exec(it.title || '') || [])[1];
-        r = await uiFindByName(host, plain, (sInTitle ? 'עונה ' + sInTitle + ' ' : '') + 'פרק ' + epInTitle, m => { it.note = 'VOD: ' + m; save(); }, {});
-        if (r.ok) r.tileTitle = (r.tileTitle || it.title) + ' · מ-VOD';
-        else { it.note = 'לא ב-VOD (' + r.err + ') - מחפש בקאצ\'אפ'; save(); r = null; }
-        if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
+      let r = null, ftvTried = false; it.svc = '';
+      // FREE TV first for the free channels (כאן 11 / 12 / 13 / 14 / i24 - 14 days back) and for titles found there before
+      // (Elior 2.12); STING+ first for the rest, FREE TV after it for a title by name
+      const order = it.byName || it.movie ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
+      for (const sv of order) {
+        if (it.abort) break;
+        if (sv === 'ftv') {
+          ftvTried = true; it.note = 'פותח את FREE TV…'; save();
+          await ftvStart(host);
+          const fnote = m => { it.note = 'FREE TV: ' + m; save(); };
+          const fr = !it.byName && !it.movie ? await ftvCatchFind(host, it, fnote).catch(e => ({ ok: false, err: e.message }))
+            : await ftvFind(host, it.byName ? it.title : plain, it.byName ? it.which : '', fnote, it.movie ? { movie: true } : {}).catch(e => ({ ok: false, err: e.message }));
+          if (fr.ok) { r = fr; it.svc = 'ftv'; if (it.byName || it.movie) svcRemember(it.title, 'ftv'); break; }
+          it.note = 'FREE TV: ' + fr.err; save();
+          continue;
+        }
+        if (ftvTried) await openSting(host);
+        // Elior: an episode that's in VOD is recorded from there (no ad breaks inside, usually) - a guide airing with its
+        // episode number in the title is looked for in the show's VOD season first; CatchUp only when it isn't there
+        if (!it.byName && !it.movie && epInTitle) {
+          const sInTitle = (/עונה\s*(\d+)/.exec(it.title || '') || [])[1];
+          r = await uiFindByName(host, plain, (sInTitle ? 'עונה ' + sInTitle + ' ' : '') + 'פרק ' + epInTitle, m => { it.note = 'VOD: ' + m; save(); }, {});
+          if (r.ok) r.tileTitle = (r.tileTitle || it.title) + ' · מ-VOD';
+          else { it.note = 'לא ב-VOD (' + r.err + ') - מחפש בקאצ\'אפ'; save(); r = null; }
+          if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
+        }
+        if (!r) r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); }, opt);
+        if (r.ok) { it.svc = 'sting'; break; }
       }
-      if (!r) r = await uiFindByName(host, it.byName ? it.title : plain, it.byName ? it.which : guideWhich, m => { it.note = m; save(); }, opt);
-      if (r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא: ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
-      else { it.note = r.err + ' - עובר לניווט AI'; save(); }
+      if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
+      if (r && r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא' + (it.svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
+      else {
+        it.note = ((r && r.err) || 'לא נמצא') + ' - עובר לניווט AI'; save();
+        if (ftvTried && order[order.length - 1] === 'ftv') await openSting(host); // the AI works in STING+
+      }
     }
     if (!nav) nav = await aiNavigate(ctl, host, goal, it);
     if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
@@ -4154,6 +4178,8 @@ if (NATIVE_APP) (() => {
     const rt = sameShow ? (((SR.eps || {})[SR.season] || []).find(x => x.e === SR.ep) || {}).runtime || 0 : 0;
     const minS = uiMin ? uiMin * 60 * 0.9 : Math.max(rt * 60 * 0.9, it.byName ? dur * 0.5 : dur * 0.8);
     const maxS = uiMin ? uiMin * 60 + 180 : it.byName ? dur * 1.5 : dur + 600;
+    // FREE TV: into the player, back to 00:00 (it waits there with its bar) - the recording starts, then OK plays it without the bar
+    if (it.svc === 'ftv' && nav && nav.ok) { it.note = 'FREE TV: מכין את הנגן מההתחלה…'; save(); if (!(await ftvReadyAtStart(host, false))) { it.note = 'FREE TV: הנגן לא נעצר ב-00:00'; save(); } }
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
     notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
     await ctl.start({
@@ -4222,7 +4248,7 @@ if (NATIVE_APP) (() => {
         uiRead(host).then(u => {
           uiBusy = false;
           if (!u || !ctl.recording()) return;
-          if (u.nodes.some(n => /widget_horizontal_container_item_title|widget_actionmenu_content_info_title/.test(n.id))) { clearInterval(iv); ctl.stop(); }
+          if (u.nodes.some(n => /widget_horizontal_container_item_title|widget_actionmenu_content_info_title|^pictogramTitle$|^keshetEpisodeTitleText$|^catalogPreviewViewMovieTitle$|^oneLineTitle$|^play_button$/.test(n.id))) { clearInterval(iv); ctl.stop(); if (u.nodes.some(n => n.id === 'pictogramTitle')) uiKeys(['back', 'back'], host).catch(() => {}); } // FREE TV: the next programme's "סיווג צפייה" / its pages
         }).catch(() => { uiBusy = false; });
       }
     }, 1000);
@@ -4664,6 +4690,211 @@ if (NATIVE_APP) (() => {
   }
   setInterval(() => R.tv.status().then(st => { window.__recutAdbOn = !!(st && st.list && st.list.some(t => t.adb)); }).catch(() => {}), 20000);
   window.__recutUi = { pressWatch: h => uiPressWatch(h), read: h => uiRead(h), find: (h, t, w, note, opt) => uiFindByName(h, t, w, note || (() => {}), opt || {}), type: (h, t) => uiType(h, t), openSearch: h => uiOpenSearch(h), pickEp: (h, s, e) => uiPickEpisode(h, s, e), focusedTile };
+  /* ---------- FREE TV (tv.freetv.androidtv) by its UI tree - mapped live (Elior 2.12) ----------
+     menu (BACK on its home): "title" texts on the right - חיפוש / ראשי / ערוצים / CATCH UP / …; search = a leanback text box
+     typed with the TV's own keyboard (tvText); results: rows "סדרות" / "סרטים" / "פרק" of "title" tiles; a show's page:
+     "צפייה", a season button "עונה N" (actionButton), episode tiles "פרק N" (keshetEpisodeTitleText) + "7 דקות" (RTL, later
+     LEFT); OK on a tile plays it; the player's bar (current_time) shows at the start - LEFT scrubs (the picture waits) and OK
+     plays from there with the bar hidden; "סיווג צפייה" (pictogramTitle) shows ~5s at the start of every episode; it plays the
+     next episode by itself. CATCH UP: a row of channel logos (no texts) → a channel's page with rows by day, the focused tile's
+     channel / time ("07:00 - 07:08") in the preview */
+  const FTV_PKG = 'tv.freetv.androidtv';
+  const ftvMenuOpen = u => !!u && u.nodes.some(n => n.id === 'title' && n.b.x1 > 1450 && /^ראשי$/.test((n.text || '').trim()));
+  const ftvMenuItem = (u, label) => u.nodes.find(n => n.id === 'title' && n.b.x1 > 1450 && U.norm(n.text) === U.norm(label));
+  async function ftvStart(host) {
+    if (window.__recutUiSim) { window.__recutUiSim.restart && window.__recutUiSim.restart(); }
+    else if (R.tv.restartApp) { const r = await R.tv.restartApp(FTV_PKG, host); if (!r || !r.ok) await R.tv.tune({ host, appLink: FTV_PKG }); }
+    else await R.tv.tune({ host, appLink: FTV_PKG });
+    for (let i = 0; i < 14; i++) {
+      await U.sleep(1500);
+      const u = await uiRead(host);
+      if (u && u.nodes.some(n => /^(play_button|oneLineTitle|catalogPreviewViewMovieTitle|lead)$/.test(n.id) || (n.id === 'title' && n.b.x1 > 1450))) return true;
+    }
+    return false;
+  }
+  async function ftvMenu(host, label) {
+    let u = await uiRead(host);
+    for (let i = 0; i < 6 && u && !ftvMenuOpen(u); i++) { await uiKeys(['back'], host); await U.sleep(1300); u = await uiRead(host); }
+    if (!ftvMenuOpen(u)) return false;
+    // the menu's items sit 72px apart: move by the focused item's centre (uiMoveTo's slack below a tile would stop one short)
+    for (let i = 0; i < 6; i++) {
+      const t = ftvMenuItem(u, label); if (!t || !u.focus) return false;
+      const d = Math.round((t.b.cy - u.focus.b.cy) / 72);
+      if (!d && t.b.cy >= u.focus.b.y1 && t.b.cy <= u.focus.b.y2) { await uiKeys(['ok'], host); await U.sleep(2500); return true; }
+      await uiKeys(Array(Math.min(10, Math.abs(d) || 1)).fill(d > 0 ? 'down' : 'up'), host); await U.sleep(600);
+      u = await uiRead(host); if (!u) return false;
+    }
+    return false;
+  }
+  const ftvTiles = u => u.nodes.filter(n => n.id === 'keshetEpisodeTitleText').map(t => {
+    const d = u.nodes.filter(n => n.id === 'keshetEpisodeTimeText' && Math.abs(n.b.cy - t.b.cy) < 20 && n.b.x2 <= t.b.x1 + 5).sort((a, b) => b.b.x2 - a.b.x2)[0];
+    const m = d && /(\d+)\s*דק/.exec(d.text);
+    return { node: t, ep: epNum(t.text), min: m ? +m[1] : null, title: t.text };
+  });
+  const ftvFocusTile = u => { if (!u || !u.focus) return null; const f = u.focus.b; return ftvTiles(u).find(t => t.node.b.cx >= f.x1 - 10 && t.node.b.cx <= f.x2 + 10 && t.node.b.cy >= f.y1 && t.node.b.cy <= f.y2 + 40) || null; };
+  const ftvSeasonBtn = u => u.nodes.find(n => n.id === 'actionButton' && /^עונה\s*\d+/.test((n.text || '').trim()));
+  // on a show's page: the season (when not the one shown), then down to the episode row
+  async function ftvToEpisodes(host, S) {
+    let u = await uiRead(host); if (!u) return null;
+    const sb = ftvSeasonBtn(u);
+    if (S && sb && +(/\d+/.exec(sb.text) || [1])[0] !== +S) {
+      if (!(await uiMoveTo(host, ftvSeasonBtn, 8))) return null;
+      await uiKeys(['ok'], host); await U.sleep(1500);
+      const want = uu => uu.nodes.find(n => n !== ftvSeasonBtn(uu) && new RegExp('^עונה\\s*' + S + '$').test((n.text || '').trim()));
+      if (!(await uiMoveTo(host, want, 14))) return null;
+      await uiKeys(['ok'], host); await U.sleep(1800);
+      u = await uiRead(host); if (!u) return null;
+    }
+    for (let i = 0; i < 5 && !ftvFocusTile(u); i++) { await uiKeys(['down'], host); await U.sleep(900); u = await uiRead(host); if (!u) return null; }
+    return ftvFocusTile(u) ? u : null;
+  }
+  async function ftvPickEpisode(host, S, E) {
+    let u = await ftvToEpisodes(host, S); if (!u) return null;
+    let last = '', stuck = 0;
+    for (let i = 0; i < 60; i++) {
+      const t = ftvFocusTile(u); if (!t) return null;
+      if (E && t.ep === +E) return t;
+      const sig = u.focus.bounds + t.title; stuck = sig === last ? stuck + 1 : 0; last = sig;
+      if (stuck >= 2) return E ? null : t; // the end of the row = the last episode
+      const n = E && t.ep ? Math.max(1, Math.min(12, Math.abs(E - t.ep))) : 3;
+      await uiKeys(Array(n).fill(!E || (t.ep || 0) < E ? 'left' : 'right'), host);
+      await U.sleep(400 + n * 60); u = await uiRead(host); if (!u) return null;
+    }
+    return null;
+  }
+  async function ftvListEpisodes(host, S) {
+    let u = await ftvToEpisodes(host, S); if (!u) return [];
+    const got = new Map(); let last = '', stuck = 0;
+    for (let i = 0; i < 80 && stuck < 2; i++) {
+      for (const t of ftvTiles(u)) if (t.ep) got.set(t.ep, { ep: t.ep, min: t.min, title: t.title });
+      const ft = ftvFocusTile(u); const sig = (u.focus ? u.focus.bounds : '') + (ft ? ft.title : '');
+      stuck = sig === last ? stuck + 1 : 0; last = sig;
+      await uiKeys(['left', 'left', 'left'], host); await U.sleep(600); u = await uiRead(host); if (!u) break;
+    }
+    return [...got.values()].sort((a, b) => a.ep - b.ep);
+  }
+  // search → the show (or film) → its page; then the episode (E) / the episode list (opt.list) / the film's page (opt.movie)
+  async function ftvFind(host, title, which, note, opt = {}) {
+    const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
+    note('פותח את החיפוש של FREE TV…');
+    if (!(await ftvMenu(host, 'חיפוש'))) return { ok: false, err: 'לא הגעתי לחיפוש של FREE TV' };
+    const ed = uu => uu.nodes.find(n => n.id === 'lb_search_text_editor');
+    let u = await uiRead(host);
+    if (!u || !ed(u)) return { ok: false, err: 'מסך החיפוש של FREE TV לא נפתח' };
+    if (!ed(u).focused) await uiMoveTo(host, ed, 6);
+    await uiKeys(['ok'], host); await U.sleep(1200); // the TV's own keyboard opens
+    note('מקליד "' + title + '"…');
+    if (window.__recutUiSim) window.__recutUiSim.text(title); else await R.tv.text(title, host);
+    await U.sleep(3000);
+    const rowRe = opt.movie ? /סרטים/ : /סדרות|תכניות|תוכניות/;
+    const rowOf = (uu, n) => uu.nodes.filter(r => r.id === 'oneLineTitle' && r.b.y1 < n.b.y1).sort((a, b) => b.b.y1 - a.b.y1)[0];
+    const pick = uu => {
+      const ok = uu.nodes.filter(n => n.id === 'title' && n.b.x1 < 1450 + 450 && n.b.y1 > 200 && nameMatch(n.text, title, opt.alt));
+      return ok.find(n => { const r = rowOf(uu, n); return r && rowRe.test(r.text); }) || (opt.movie ? null : ok.find(n => { const r = rowOf(uu, n); return !r || !/סרטים|^\s*פרק/.test(r.text); }));
+    };
+    for (let i = 0; i < 4; i++) { u = await uiRead(host); if (u && pick(u)) break; await U.sleep(1500); }
+    if (!u || !pick(u)) return { ok: false, err: 'לא מצאתי את "' + title + '" ב-FREE TV' };
+    note('בוחר את "' + pick(u).text + '"…');
+    if (!(await uiMoveTo(host, pick, 20))) { await uiKeys(['back'], host); await U.sleep(900); if (!(await uiMoveTo(host, pick, 20))) return { ok: false, err: 'לא הגעתי לתוצאה ב-FREE TV' }; }
+    await uiKeys(['ok'], host); await U.sleep(2800);
+    u = await uiRead(host);
+    if (!u || !u.nodes.some(n => n.id === 'actionButton' || n.id === 'keshetEpisodeTitleText')) return { ok: false, err: 'הדף של "' + title + '" לא נפתח ב-FREE TV' };
+    if (opt.movie) {
+      const info = u.nodes.map(n => n.text || '').join(' | ');
+      const h = /(\d+)\s*(?:שעות|שעה)\s*(?:ו?-?\s*(\d+)\s*דק)?/.exec(info), m = /(\d+)\s*דק/.exec(info);
+      const watch = uu => uu.nodes.find(n => n.id === 'actionButton' && /צפייה/.test(n.text || ''));
+      if (watch(u) && !watch(u).focused) await uiMoveTo(host, watch, 8);
+      return { ok: true, ep: null, min: h ? +h[1] * 60 + (+h[2] || 0) : m ? +m[1] : null, tileTitle: title, onPage: true, svc: 'ftv' };
+    }
+    if (opt.list) return { ok: true, list: await ftvListEpisodes(host, S ? +S : null), svc: 'ftv' };
+    note('בוחר פרק…');
+    const t = await ftvPickEpisode(host, S ? +S : null, E ? +E : null);
+    if (!t) return { ok: false, err: 'לא מצאתי את ' + (E ? 'פרק ' + E : 'הפרק') + ' ב-FREE TV' };
+    return { ok: true, ep: t.ep, min: t.min, tileTitle: title + ' - ' + t.title, svc: 'ftv' };
+  }
+  // the player from 00:00 with its bar hidden: OK on the tile (or "צפייה"), then LEFT back to 00:00 - the picture waits
+  // there (scrubbing) until the caller's OK. Returns false when the player didn't come up
+  const ftvTime = u => { const n = u && u.nodes.find(x => x.id === 'current_time'); const m = n && /(\d+):(\d+)(?::(\d+))?/.exec(n.text); return m ? (m[3] != null ? +m[1] * 3600 + +m[2] * 60 + +m[3] : +m[1] * 60 + +m[2]) : null; };
+  const ftvInPlayer = u => !!u && u.nodes.some(n => /^(current_time|playback_progress_bar|pictogramTitle|actualLiveTime)$/.test(n.id));
+  async function ftvReadyAtStart(host, pressed) {
+    let u = await uiRead(host);
+    if (!pressed) {
+      const watch = uu => uu.nodes.find(n => n.id === 'actionButton' && /צפייה/.test(n.text || ''));
+      if (u && !ftvFocusTile(u) && watch(u)) await uiMoveTo(host, watch, 8);
+      await uiKeys(['ok'], host);
+    }
+    for (let i = 0; i < 12; i++) { await U.sleep(1500); u = await uiRead(host); if (ftvInPlayer(u)) break; if (u && i === 5) { const w = u.nodes.find(n => n.id === 'actionButton' && /צפייה/.test(n.text || '')); if (w) { await uiMoveTo(host, uu => uu.nodes.find(n => n.id === 'actionButton' && /צפייה/.test(n.text || '')), 8); await uiKeys(['ok'], host); } } }
+    if (!ftvInPlayer(u)) return false;
+    for (let i = 0; i < 8; i++) {
+      await uiKeys(['left'], host); await U.sleep(700);
+      u = await uiRead(host); const t = ftvTime(u);
+      if (t === 0) return true;
+      if (t != null && t > 10) { await uiKeys(Array(Math.min(60, Math.ceil(t / 10))).fill('left'), host); await U.sleep(800); }
+    }
+    return ftvTime(await uiRead(host)) === 0;
+  }
+  // CATCH UP: the channel by its logo (no texts: open one, read the channel on its page, else the next), the day's row, the time
+  const FTV_CH = ['10stars', '11', '12', '13', '14', 'i24', '16'];
+  const chKey = s => { s = String(s || ''); if (/i24/i.test(s)) return 'i24'; if (/כאן|kan/i.test(s) && !/חינוכית|ילדים|מכאן/.test(s)) return '11'; if (/קשת|keshet/i.test(s)) return '12'; if (/רשת|reshet/i.test(s)) return '13'; if (/עכשיו\s*14|now\s*14/i.test(s)) return '14'; const m = /\b(9|1[0-6]|24)\b/.exec(s); return m ? m[1] : ''; };
+  const ftvPreview = u => {
+    const g = id => ((u && u.nodes.find(n => n.id === id)) || {}).text || '';
+    const tm = /(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/.exec(g('mainInfoTime'));
+    return { ch: g('mainInfoChannelName'), title: g('catalogPreviewViewMovieTitle'), frame: g('mainInfoTimeFrame'), from: tm ? +tm[1] * 60 + +tm[2] : null, to: tm ? +tm[3] * 60 + +tm[4] : null };
+  };
+  async function ftvCatchFind(host, it, note) {
+    const want = chKey(it.ch) || chKey(it.num);
+    if (!want || want === '10stars') return { ok: false, err: 'הערוץ לא ב-FREE TV' };
+    note('FREE TV: פותח CATCH UP…');
+    if (!(await ftvMenu(host, 'CATCH UP'))) return { ok: false, err: 'לא הגעתי ל-CATCH UP של FREE TV' };
+    const guess = Math.max(0, FTV_CH.indexOf(want));
+    const order = [guess, guess + 1, guess - 1, guess + 2, guess - 2, ...Array.from({ length: 12 }, (_, i) => i)].filter((x, i, a) => x >= 0 && a.indexOf(x) === i);
+    let onCh = false;
+    for (const idx of order.slice(0, 9)) {
+      await uiKeys(Array(14).fill('right'), host); await U.sleep(500); // back to the row's first logo
+      if (idx) { await uiKeys(Array(idx).fill('left'), host); await U.sleep(500); }
+      await uiKeys(['ok'], host); await U.sleep(2800);
+      const p = ftvPreview(await uiRead(host));
+      if (chKey(p.ch) === want) { onCh = true; break; }
+      await uiKeys(['back'], host); await U.sleep(1800);
+    }
+    if (!onCh) return { ok: false, err: 'לא מצאתי את הערוץ ב-CATCH UP של FREE TV' };
+    const d = new Date(it.air), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - t0) / 864e5) * -1;
+    const at = d.getHours() * 60 + d.getMinutes();
+    note('FREE TV: מחפש את השידור מ-' + hhmm(it.air) + '…');
+    if (day > 0) { await uiKeys(Array(Math.min(14, day)).fill('down'), host); await U.sleep(1200); }
+    const hit = p => p.from != null && Math.abs(p.from - at) <= 3;
+    for (const dRow of [0, 1, -2]) { // that day's row, then the next one down, then the one above (rows by day, today first)
+      if (dRow) { await uiKeys(Array(Math.abs(dRow)).fill(dRow > 0 ? 'down' : 'up'), host); await U.sleep(1200); }
+      let u = await uiRead(host), p = ftvPreview(u);
+      if (hit(p)) return { ok: true, min: p.to != null ? ((p.to - p.from + 1440) % 1440) : null, tileTitle: p.title + ' · ' + p.ch, svc: 'ftv' };
+      // walk the day's row both ways (the order of the tiles isn't known), each step reads the preview
+      for (const dir of ['left', 'right']) {
+        let last = p.title + p.from, stuck = 0;
+        for (let i = 0; i < 45 && stuck < 2; i++) {
+          await uiKeys([dir], host); await U.sleep(650); u = await uiRead(host); const q = ftvPreview(u);
+          if (hit(q)) return { ok: true, min: q.to != null ? ((q.to - q.from + 1440) % 1440) : null, tileTitle: q.title + ' · ' + q.ch, svc: 'ftv' };
+          const sig = q.title + q.from; stuck = sig === last ? stuck + 1 : 0; last = sig;
+        }
+      }
+    }
+    return { ok: false, err: 'השידור לא נמצא ב-CATCH UP של FREE TV' };
+  }
+  // where to look first (Elior 2.12): free channels (כאן 11 / 12 / 13 / 14 / i24) → FREE TV (14 days back), else STING+;
+  // a title found on one is remembered; the VOD form can force one
+  const FREE_CH = /(כאן\s*11|kan\s*11|קשת|keshet|רשת|reshet|עכשיו\s*14|now\s*14|i24|ערוץ\s*(11|12|13|14|16)\b)/i;
+  const isFreeCh = it => !!it && (/^ftv:/.test(it.chId || '') || FREE_CH.test(it.ch || '') || [11, 12, 13, 14].includes(+it.num));
+  const svcMem = () => LS.get('recutSvcOf', {});
+  const svcRemember = (title, s) => { const m = svcMem(); m[U.loose(title)] = s; LS.set('recutSvcOf', m); };
+  function svcOrder(title, pref, free) {
+    if (pref === 'ftv') return ['ftv']; if (pref === 'sting') return ['sting'];
+    const m = svcMem()[U.loose(title)];
+    if (m) return m === 'ftv' ? ['ftv', 'sting'] : ['sting', 'ftv'];
+    return free ? ['ftv', 'sting'] : ['sting', 'ftv'];
+  }
+  const stingApp = () => LS.get('recutTvApp', '') || 'il.co.stingtv.atv';
+  async function openSting(host) { if (window.__recutUiSim) return; await R.tv.tune({ host, appLink: stingApp() }); await new Promise(r => setTimeout(r, 8000)); }
+  window.__recutFtv = { find: (h, t, w, note, opt) => ftvFind(h, t, w, note || (() => {}), opt || {}), catchFind: (h, it, note) => ftvCatchFind(h, it, note || (() => {})), ready: (h, pressed) => ftvReadyAtStart(h, pressed), order: svcOrder, free: isFreeCh, chKey, start: h => ftvStart(h) };
 
   async function aiNavigate0(ctl, host, goal, it) {
     const video = ctl.card.querySelector('video');
@@ -4824,7 +5055,7 @@ if (NATIVE_APP) (() => {
   const epsLabel = eps => runsOf(eps, Infinity).map(r => r.length > 1 ? r[0] + '-' + r[r.length - 1] : String(r[0])).join(', ');
   const vodParams = () => ({
     name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
-    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked
+    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || ''
   });
   $('vStart').onclick = () => startVod(vodParams(), null);
   /* ---------- VOD picker: search TMDB (series + films), pick season/episodes, check what STING+ really has ---------- */
@@ -4851,7 +5082,7 @@ if (NATIVE_APP) (() => {
     }
   };
   async function vpOpen(h) {
-    VP.hit = h; VP.have = null; VP.eps = [];
+    VP.hit = h; VP.have = null; VP.eps = []; VP.svc = '';
     $('vpDet').hidden = false; $('vpRes').innerHTML = ''; vpStat('');
     $('vpTitle').textContent = h.title; $('vpPoster').src = h.poster || ''; $('vpPoster').alt = 'פוסטר של ' + h.title;
     $('vpMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
@@ -4914,9 +5145,27 @@ if (NATIVE_APP) (() => {
     const r = await uiFindByName(undefined, VP.hit.title, movie ? '' : 'עונה ' + VP.S, m => { $('vpCheck').textContent = '📺 ' + m; }, movie ? { movie: true } : { list: true });
     $('vpSting').disabled = false;
     if (!r.ok) { $('vpCheck').textContent = '⚠️ ' + r.err; return; }
+    VP.svc = 'sting';
     if (movie) { $('vpCheck').textContent = '✅ נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : ''); VP.movieMin = r.min; return; }
     VP.have = r.list || [];
     $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨STING+⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨STING+⁩';
+    vpRenderEps();
+  };
+  $('vpFtv').onclick = async () => {
+    if (!VP.hit) return;
+    const st = await R.tv.status();
+    if (!(st && st.list && st.list.some(t => t.adb))) { $('vpCheck').textContent = '⚠️ צריך חיבור ADB לסטרימר (לשונית "סטרימר")'; return; }
+    $('vpFtv').disabled = true;
+    $('vpCheck').textContent = '📺 פותח את ⁨FREE TV⁩…';
+    await ftvStart(undefined);
+    const movie = VP.hit.media === 'movie';
+    const r = await ftvFind(undefined, VP.hit.title, movie ? '' : 'עונה ' + VP.S, m => { $('vpCheck').textContent = '📺 ⁨FREE TV⁩: ' + m; }, movie ? { movie: true, alt: VP.hit.orig } : { list: true, alt: VP.hit.orig }).catch(e => ({ ok: false, err: e.message }));
+    $('vpFtv').disabled = false;
+    if (!r.ok) { $('vpCheck').textContent = '⚠️ ⁨FREE TV⁩: ' + r.err; return; }
+    VP.svc = 'ftv'; svcRemember(VP.hit.title, 'ftv');
+    if (movie) { $('vpCheck').textContent = '✅ נמצא ב-⁨FREE TV⁩' + (r.min ? ' · ' + r.min + ' דקות' : ''); VP.movieMin = r.min; return; }
+    VP.have = r.list || [];
+    $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨FREE TV⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨FREE TV⁩';
     vpRenderEps();
   };
   function vpFill() { // the picked series → the recording form below
@@ -4927,6 +5176,7 @@ if (NATIVE_APP) (() => {
     const rt = mins.min || (VP.eps.find(x => x.e === eps[0]) || {}).runtime || (VP.detail && VP.detail.runtime);
     if (rt) $('vLen').value = rt;
     $('vAi').checked = true; $('vRemote').checked = true;
+    $('vSvc').value = VP.svc || '';
     return true;
   }
   $('vpRec').onclick = () => {
@@ -5039,15 +5289,29 @@ if (NATIVE_APP) (() => {
     const navDone = () => { if (vodNav === navCtl) vodNav = null; if (!vod) $('vStop').disabled = true; };
     // ADB connected: open the series + episode by STING+'s own screen texts (no AI needed); the episode's length comes with it
     const adbOn = !!(st0 && st0.list && st0.list.some(t => t.adb));
+    let svc = 'sting';
     if (P.ai && adbOn) {
       $('vStart').disabled = true;
-      const appLink = LS.get('recutTvApp', '');
-      if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
-      const r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote, { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
+      // STING+ or FREE TV (Elior 2.12): the form's choice, else the one this title was found on, else STING+ then FREE TV
+      let r = null; const errs = [];
+      for (const sv of svcOrder(name, P.svc)) {
+        if (sv === 'ftv') {
+          vStat('📺 פותח את FREE TV בסטרימר…'); await ftvStart(host);
+          r = await ftvFind(host, name, 'עונה ' + S + ' פרק ' + E0, m => navNote('FREE TV: ' + m), { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
+        } else {
+          const appLink = LS.get('recutTvApp', '');
+          if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
+          r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote, { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
+        }
+        if (navCtl.abort) break;
+        if (r.ok) { svc = sv; svcRemember(name, sv); break; }
+        errs.push((sv === 'ftv' ? 'FREE TV: ' : 'STING+: ') + r.err);
+      }
       $('vStart').disabled = false;
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
-      if (r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא: ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
-      else vStat('ℹ️ ' + r.err + ' - עובר לניווט AI');
+      if (r && r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
+      else if (P.svc === 'ftv') { fail(errs.join(' · ')); return; }
+      else vStat('ℹ️ ' + errs.join(' · ') + ' - עובר לניווט AI');
     }
     if (P.ai && !v_navigated) {
       if (!(st0 && st0.paired)) { fail('ניווט AI צריך סטרימר מחובר (לשונית "סטרימר")'); return; }
@@ -5069,14 +5333,20 @@ if (NATIVE_APP) (() => {
       v_navigated = true;
     }
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
-      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: adbNav || !!window.__recutAdbOn }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
+      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: svc !== 'ftv' && (adbNav || !!window.__recutAdbOn), ftv: svc === 'ftv' && adbNav }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
     // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
     if (adbNav) { vod.seen[0] = { S, E: E0 }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     // ADB: press OK → "לצפייה" first and start recording only on the player's black/loading screen (STING+'s pages are never black),
     // so the recording doesn't hold the menus at all (Elior: "למה זה מתחיל להקליט הרבה לפני תחילת הפרק?")
-    if (adbNav) {
+    let ftvGo = false;
+    if (adbNav && svc === 'ftv') { // FREE TV: the player waits at 00:00 (its bar on screen) - the recording starts, then OK plays it with the bar gone
+      vStat('▶ מפעיל את הפרק ב-FREE TV…');
+      ftvGo = await ftvReadyAtStart(host, false);
+      if (!ftvGo) vStat('⚠️ הנגן של FREE TV לא נעצר ב-00:00 - מקליט בכל זאת');
+      v_navigated = false; vod.pressed = true; vod.waitPlay = false;
+    } else if (adbNav) {
       vStat('▶ מפעיל את הפרק…');
       await R.tv.key('ok', host); await U.sleep(2500); await uiPressWatch(host);
       const started = await waitPlayback(ctl, host, 90000);
@@ -5091,7 +5361,9 @@ if (NATIVE_APP) (() => {
     }
     const recT0 = Date.now();
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
-    if (adbNav && vod && !vod.waitPlay) adWatch(vod, 0, recT0);
+    if (vod && vod.ftv) vod.t0 = recT0; // FREE TV: times count from the file's start
+    if (ftvGo && vod) { await U.sleep(1200); const okAt = Date.now(); await R.tv.key('ok', host); (vod.playAts = vod.playAts || {})[0] = (okAt - recT0) / 1000 + 0.4; vod.seen[0] = { S, E: E0 }; }
+    else if (adbNav && vod && !vod.waitPlay && !vod.ftv) adWatch(vod, 0, recT0);
     if (v_navigated) setTimeout(async () => { await R.tv.key('ok', host); if (adbOn) { await new Promise(r => setTimeout(r, 2500)); await uiPressWatch(host); } }, 1200); // starts the episode that was found (STING+: then "לצפייה")
     else if (useRemote && !vod.pressed) setTimeout(() => R.tv.key('play', host), 1500);
     vodWatch();
@@ -5269,7 +5541,7 @@ if (NATIVE_APP) (() => {
       if (luma < 20 && silent) { if (!darkFrom) darkFrom = now; }
       else {
         // (the length from STING+'s tile is exact: 90% - a black + silent scene change at 16 of 23 minutes ended a recording, seen live)
-        if (!v.adb && darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * 600) {
+        if (!v.adb && !v.ftv && darkFrom && now - darkFrom > 500 && now - lastEnd > v.L * 600) {
           lastEnd = now; v.live.push((now - v.t0) / 1000); smapMark(v);
           vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים · מקליט את ' + fmtEp(v.S, v.E0 + v.live.length));
           if (v.live.length >= v.N) { setTimeout(() => { v.stopWhy = 'black end, last'; v.stopped = true; v.ctl.stop(); }, 8000); clearInterval(iv); }
@@ -5325,11 +5597,43 @@ if (NATIVE_APP) (() => {
           }
         }).finally(() => { v.uiBusy = false; });
       }
+      // FREE TV plays the next episode by itself, with "סיווג צפייה" in the corner for its first seconds: past 90% of the episode
+      // the UI is read every 3s - that sign = the next episode began; the show's page / search = it stopped playing
+      if (v.ftv && !v.navBusy && now - lastEnd > v.L * 900 && !v.uiBusy && now - (v.uiAt || 0) > 3000) {
+        v.uiBusy = true; v.uiAt = now;
+        uiRead(v.host).then(u => {
+          if (!u || !v.ctl.recording() || v.stopped) return;
+          const next = u.nodes.some(n => n.id === 'pictogramTitle');
+          const page = !next && u.nodes.some(n => /^(keshetEpisodeTitleText|catalogPreviewViewMovieTitle|play_button|actionButton|lb_search_text_editor|oneLineTitle)$/.test(n.id));
+          if (!next && !page) return;
+          lastEnd = now - 2500; v.live.push((lastEnd - v.t0) / 1000); smapMark(v);
+          if (next) v.seen[v.live.length] = { S: v.S, E: v.E0 + v.live.length };
+          vStat('📼 פרק ' + (v.E0 + v.live.length - 1) + ' הסתיים' + (next ? ' · FREE TV עברה לפרק הבא' : ''));
+          const stopTv = () => uiKeys(['back', 'back'], v.host).catch(() => {}); // the player would go on to the next episode
+          if (v.live.length >= v.N || v.pauseAtEnd) {
+            if (v.pauseAtEnd && v.live.length < v.N) { v.pause = true; v.userStop = true; }
+            clearInterval(iv); v.stopWhy = 'ftv ' + (next ? 'next' : 'page') + ', ' + v.live.length + '/' + v.N; v.stopped = true; v.ctl.stop(); stopTv(); return;
+          }
+          if (page) { // it stopped on its own (end of the season / no autoplay): open the next one the same way
+            const E = v.E0 + v.live.length; v.navBusy = true;
+            vStat('📺 FREE TV: פותח את ' + fmtEp(v.S, E) + '…');
+            ftvFind(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => vStat('📺 ' + fmtEp(v.S, E) + ': ' + m), { alt: v.P && v.P.alt }).then(async r => {
+              if (v.stopped || !v.ctl.recording()) return;
+              if (!r.ok) { v.stopWhy = 'ftv nav'; v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ' ב-FREE TV: ' + r.err + '. מה שהוקלט נשמר.'); return; }
+              const ready = await ftvReadyAtStart(v.host, false);
+              const okAt = Date.now(); await R.tv.key('ok', v.host);
+              (v.playAts = v.playAts || {})[v.live.length] = (okAt - v.t0) / 1000 + (ready ? 0.4 : 0);
+              v.seen[v.live.length] = { S: v.S, E };
+              lastEnd = Date.now(); v.staticFrom = 0;
+            }).finally(() => { v.navBusy = false; });
+          }
+        }).finally(() => { v.uiBusy = false; });
+      }
       if (v.pauseAtEnd && v.staticFrom && now - v.staticFrom > 8000 && now - lastEnd > v.L * 600) {
         v.live.push((v.staticFrom - v.t0) / 1000); v.pause = true; v.userStop = true; clearInterval(iv);
         vStat('⏸ הפרק הסתיים - משהה את הסדרה'); v.stopped = true; v.ctl.stop(); return;
       }
-      if (v.staticFrom && now - v.staticFrom > 20000 && v.useRemote && !v.okAt && !v.pauseAtEnd) {
+      if (v.staticFrom && now - v.staticFrom > 20000 && v.useRemote && !v.okAt && !v.pauseAtEnd && !v.ftv) {
         v.okAt = now; R.tv.key('ok', v.host); vStat('⏭ מסך קפוא - לחצתי OK בסטרימר כדי להמשיך לפרק הבא');
       }
       if (v.staticFrom && now - v.staticFrom > 75000) {
@@ -5571,8 +5875,8 @@ if (NATIVE_APP) (() => {
     // ADB: each episode starts at the end of the loading black just before its sound came (STING+'s pages before it are dropped)
     for (const [i, at] of Object.entries(v.playAts || {})) {
       const ep = eps[+i]; if (!ep) continue;
-      let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (e > at - 10 && e < at + 3 && (st == null || e > st)) st = e; }
-      ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : Math.max(0, at - 1)));
+      let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (e > (v.ftv ? at - 0.2 : at - 10) && e < at + 3 && (st == null || e > st)) st = e; } // FREE TV: never before the OK (its paused bar is dark too)
+      ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : Math.max(0, at - (v.ftv ? 0 : 1))));
     }
     // the channel logo marks the episode exactly (VOD copies of broadcasts carry it): start when it appears, end when it goes
     { const G = await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
