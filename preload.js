@@ -87,7 +87,8 @@ contextBridge.exposeInMainWorld('recut', {
     search: (q, all) => ipcRenderer.invoke('meta:search', q, all),
     titleKey: k => ipcRenderer.invoke('meta:titleKey', k),
     title: id => ipcRenderer.invoke('meta:title', id),
-    season: (id, n) => ipcRenderer.invoke('meta:season', id, n)
+    season: (id, n) => ipcRenderer.invoke('meta:season', id, n),
+    yesName: (slugs, movie) => ipcRenderer.invoke('meta:yesName', slugs, movie)
   },
   gcal: {
     status: () => ipcRenderer.invoke('gcal:status'),

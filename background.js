@@ -156,6 +156,26 @@ function setup(getWin, iconDir) {
     const c = metaCache.get(path); if (c && Date.now() - c.t < 6 * 3600e3) return c.v;
     const v = await getJson(META + path); metaCache.set(path, { t: Date.now(), v }); return v;
   };
+  // yes's own spelling of a title (Elior 2.12: "ברוטו", TMDB "בורוטו") from its public page, by the English name's slug -
+  // only the page's title is read; a slug that isn't there (404) is skipped
+  ipcMain.handle('meta:yesName', async (_e, slugs, movie) => {
+    for (const sl of (slugs || []).filter(x => /^[a-z0-9-]{2,80}$/.test(x)).slice(0, 4)) {
+      for (const dir of movie ? ['movies', 'tv/series'] : ['tv/series']) {
+        try {
+          const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 8000);
+          const r = await fetch('https://www.yes.co.il/content/' + dir + '/' + sl + '/', { signal: ac.signal, redirect: 'follow' }).finally(() => clearTimeout(tm));
+          if (!r.ok) continue;
+          const html = (await r.text()).slice(0, 200000);
+          const og = /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(html) || /<title>([^<]+)<\/title>/i.exec(html);
+          if (og) { // "yes - דרגון בול GT" (seen 2.12)
+            const t = og[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim(), whole = t.replace(/^\s*yes\s*[-–|]\s*/i, '').trim();
+            return { ok: true, names: [whole, ...t.split(/\s+[|–-]\s+/).map(x => x.trim())].filter((x, k, a) => /[א-ת]/.test(x) && a.indexOf(x) === k), slug: sl };
+          }
+        } catch (_) {}
+      }
+    }
+    return { ok: false };
+  });
   ipcMain.handle('meta:search', async (_e, q, all) => { try { return { ok: true, list: ((await meta('search?q=' + encodeURIComponent(String(q).slice(0, 100)))).results || []).filter(r => r.media === 'tv' || (all && r.media === 'movie')) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('meta:titleKey', async (_e, key) => { try { if (!/^(tv|movie):\d+$/.test(String(key))) throw new Error('מזהה לא תקין'); return { ok: true, t: await meta('title?key=' + key) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });
   ipcMain.handle('meta:title', async (_e, id) => { try { return { ok: true, t: await meta('title?key=tv:' + (+id)) }; } catch (e) { return { ok: false, err: String(e.message || e) }; } });

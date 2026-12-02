@@ -236,8 +236,14 @@ app.whenReady().then(() => setTimeout(async () => {
       // TMDB's spelling has no VOD row (2.12 live: "בורוטו" = the channel's CatchUp, VOD = "ברוטו"): the spelling without a ו
       localStorage.removeItem('recutStingNames');
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
-      const sp1 = await window.__recutUi.find('h', 'בורוטו', 'פרק 3');
+      const rs0 = sim.reads; const sp1 = await window.__recutUi.find('h', 'בורוטו', 'פרק 3'); out.spellReads = sim.reads - rs0;
       out.spell = (sp1.ok && sp1.ep === 3 ? 'ok' : (sp1.err || 'ep ' + sp1.ep)) + '|' + (JSON.parse(localStorage.getItem('recutStingNames') || '{}')['ברט'] || '');
+      // yes's own spelling, learnt from its page when the title was picked: typed first, no detour through "בורוטו"
+      localStorage.removeItem('recutStingNames'); localStorage.setItem('recutYesNames', JSON.stringify({ 'ברט': 'ברוטו' }));
+      screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
+      const rd0 = sim.reads; const yy = await window.__recutUi.find('h', 'בורוטו', 'פרק 2');
+      out.yes = (yy.ok && yy.ep === 2 ? 'ok' : (yy.err || 'ep ' + yy.ep)) + '|' + (sim.reads - rd0 < (out.spellReads || 999) ? 'shorter' : 'longer');
+      localStorage.removeItem('recutYesNames');
       // faster typing (Elior 2.12): the focus jumps onto a suggestion after every letter, and one arrow gets lost - still typed right
       screen = 'search'; typed = ''; fr = 0; fc = 0; jump = true; drop = 3;
       const reads0 = sim.reads;
@@ -429,7 +435,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('NAMES', names);
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && res.ui.spell === 'ok|ברוטו' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
