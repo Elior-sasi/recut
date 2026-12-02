@@ -132,6 +132,7 @@ app.whenReady().then(() => setTimeout(async () => {
           nodes.push({ text: 'נקה', id: 'widget_notification_action_text', bounds: B(587, 574, 722, 614), focused: fr === 2.5 && fc === 1 });
           if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
           if (fr === 3) nodes.find(n => n.id === 'res_title').focused = true;
+          if (typed.length >= 2 && /^ב[ור]/.test(typed)) nodes.push({ text: 'בורוטו', id: 'widget_suggestion_text', bounds: B(1300, 760, 1770, 800) }); // STING+ offers the CatchUp spelling for both (2.12 live)
           if (fr === 4) nodes.push({ text: typed + ' (טקסט חופשי)', id: 'widget_suggestion_text', bounds: B(1300, 700, 1770, 740), focused: true });
         }
         if (screen === 'vodres') { // seen live: the focus box overlaps the row title

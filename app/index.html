@@ -4918,8 +4918,11 @@ if (NATIVE_APP) (() => {
     // (also spares typing Latin letters like "GT", which STING+'s Hebrew keyboard doesn't have)
     // also without a trailing "(מדובב)" / "(מתורגם)" (Elior 2.12, a film: STING+'s keyboard has no brackets, so typing it ended in the settings)
     const showOf = t => String(t || '').replace(/\s+-\s+פרק\s*\d+.*$/, '').replace(/\s*\([^()]*\)\s*$/, '').trim();
-    const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && nameMatch(showOf(n.text), title, opt.alt));
-    const typed = await uiType(host, title, sugg);
+    // only a suggestion that goes on from what's typed (2.12 live: "בר…" was also offered "בורוטו" - the CatchUp spelling - and took it)
+    const boxNow = uu => String(((uu.nodes.find(n => n.id === 'widget_search_text') || {}).text) || '').replace(/_+$/, '');
+    const sugg = uu => { const bx = U.norm(boxNow(uu)); return uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.norm(showOf(n.text)).startsWith(bx) && nameMatch(showOf(n.text), title, opt.alt)); };
+    // a spelling being tried (vodOnly): type it whole - a loose match would just switch back to the spelling that had no VOD (2.12 live)
+    const typed = await uiType(host, title, opt.vodOnly ? null : sugg);
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
     if (typed.hit && wantFree) {
       // STING+'s own spelling (ברוטו, not בורוטו): finish typing it, then take its free-text search (which has the VOD row)
