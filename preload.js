@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('recut', {
   tag: (file, tags, poster) => ipcRenderer.invoke('ff:tag', file, tags, poster),
   check: file => ipcRenderer.invoke('ff:check', file),
   replaceFile: (a, b) => ipcRenderer.invoke('fs:replace', a, b),
+  delUploaded: p => ipcRenderer.invoke('fs:delUploaded', p),
   onLog: cb => { logCb = cb; },
   onProgress: cb => { progCb = cb; },
   version: () => ipcRenderer.invoke('app:version'),

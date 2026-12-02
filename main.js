@@ -88,6 +88,17 @@ function targetLength(args) {
 function setupIpc() {
   // where the page's save folder is on disk: Electron no longer gives a path for files read through the folder handle,
   // so find the folder by its name + a few of its files (name and size), and remember it (userData/outdir.json)
+  // "save to Drive" deletes the local copy after the upload - by path, inside the save folder only (2.12: files in the
+  // series sub-folders stayed because the folder handle only knew the top folder)
+  ipcMain.handle('fs:delUploaded', (_e, file) => {
+    try {
+      let root = ''; try { root = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'outdir.json'), 'utf8')).path || ''; } catch (_) {}
+      const f = path.resolve(String(file || ''));
+      if (!root || !/\.(mp4|m4v|mov|mkv|webm)$/i.test(f) || !f.toLowerCase().startsWith(path.resolve(root).toLowerCase() + path.sep)) return { ok: false, err: 'outside' };
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+      return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('fs:locateDir', (_e, name, probes) => {
     const ok = d => { try { return (probes || []).length > 0 && probes.every(p => { const st = fs.statSync(path.join(d, p.rel)); return st.isFile() && (!p.size || st.size === p.size); }); } catch (_) { return false; } };
     const memo = path.join(app.getPath('userData'), 'outdir.json');

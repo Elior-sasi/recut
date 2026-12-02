@@ -4815,8 +4815,11 @@ if (NATIVE_APP) (() => {
     return [...out].sort((x, y) => x - y);
   };
   // consecutive runs: [1, 4, 5, 6] → [[1], [4, 5, 6]]
-  const runsOf = eps => eps.reduce((r, e) => { const l = r[r.length - 1]; if (l && e === l[l.length - 1] + 1) l.push(e); else r.push([e]); return r; }, []);
-  const epsLabel = eps => runsOf(eps).map(r => r.length > 1 ? r[0] + '-' + r[r.length - 1] : String(r[0])).join(', ');
+  // runs of consecutive episodes, at most 6 each (2.12: Dragon Ball 1-64 would have been one ~45GB recording on a disk with
+  // 14GB free - every 6 episodes are split, saved and uploaded before the next ones; ADB opens the next by itself)
+  const RUN_MAX = 6;
+  const runsOf = (eps, max = RUN_MAX) => eps.reduce((r, e) => { const l = r[r.length - 1]; if (l && e === l[l.length - 1] + 1 && l.length < max) l.push(e); else r.push([e]); return r; }, []);
+  const epsLabel = eps => runsOf(eps, Infinity).map(r => r.length > 1 ? r[0] + '-' + r[r.length - 1] : String(r[0])).join(', ');
   const vodParams = () => ({
     name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
     remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked
@@ -6647,7 +6650,8 @@ if (NATIVE_APP) (() => {
     R.drive.onDone(async p => {
       if (!cfg.driveDel || !outDir) return;
       const name = fileNames.get(p) || p.split(/[\\/]/).pop();
-      try { await (fileDirs.get(p) || outDir).removeEntry(name); } catch (_) {}
+      let gone = false; try { await (fileDirs.get(p) || outDir).removeEntry(name); gone = true; } catch (_) {}
+      if (!gone && R.delUploaded) await R.delUploaded(p).catch(() => null);
     });
     $('drConnect').onclick = async () => {
       $('drStat').textContent = 'נפתח דפדפן - התחבר שם לחשבון Google ואשר את הגישה…';
