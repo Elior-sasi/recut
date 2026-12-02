@@ -4710,8 +4710,22 @@ if (NATIVE_APP) (() => {
   // OK + BACK at once (ADB, 120ms apart): from 00:00, and the bar is gone before the episode's first frame - with Android's
   // animations off (ftvAnim) it doesn't fade out either (seen live 2.12: OK alone left it on for ~9s, OK + BACK a 0.5s fade)
   async function ftvGo(host) { if (!window.__recutUiSim && R.tv.keysFast) await R.tv.keysFast(['ok', 'back'], host, 120); else await uiKeys(['ok', 'back'], host); }
-  async function ftvAnim(host, off) { if (window.__recutUiSim || !R.tv.anim) return; try { await R.tv.anim(host, off); } catch (_) {} }
+  // turning Android's animations off made no difference live (2.12: the bar still faded ~0.5s) - only the restore is kept
+  async function ftvAnim(host, off) { if (off || window.__recutUiSim || !R.tv.anim) return; try { await R.tv.anim(host, false); } catch (_) {} }
   window.__recutFtvAnimRestore = () => ftvAnim(undefined, false);
+  // where FREE TV's bar ends in a gray window (160x90): the first frame after a run of 'bar' frames that stays clean for 0.5s
+  window.__recutFtvBarEnd = G => {
+    const { data, w, h, fps } = G, n = Math.floor(data.length / (w * h));
+    const band = (f, y0, y1) => { let t = 0; for (let y = Math.round(h * y0); y < Math.round(h * y1); y++) for (let x = 0; x < w; x++) t += data[f * w * h + y * w + x]; return t / ((Math.round(h * y1) - Math.round(h * y0)) * w); };
+    const bar = f => { const b = band(f, 0.82, 0.98), m = band(f, 0.35, 0.6); return b < 0.45 * m && b < 40; };
+    if (!n || !bar(0)) return null; // not starting on the bar: leave the start alone
+    for (let k = 1; k < n; k++) {
+      if (bar(k)) continue;
+      let clean = true; for (let j = k; j < Math.min(n, k + Math.round(fps / 2)); j++) if (bar(j)) { clean = false; break; }
+      if (clean) return k / fps;
+    }
+    return null;
+  };
   setTimeout(() => { if (!vod && !catchRun) ftvAnim(undefined, false); }, 25000); // left off by a crash mid-recording
   const ftvMenuOpen = u => !!u && u.nodes.some(n => n.id === 'title' && n.b.x1 > 1450 && /^ראשי$/.test((n.text || '').trim()));
   const ftvMenuItem = (u, label) => u.nodes.find(n => n.id === 'title' && n.b.x1 > 1450 && U.norm(n.text) === U.norm(label));
@@ -5939,6 +5953,17 @@ if (NATIVE_APP) (() => {
       const ep = eps[+i]; if (!ep) continue;
       let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (e > (v.ftv ? at - 0.2 : at - 10) && e < at + 3 && (st == null || e > st)) st = e; } // FREE TV: never before the OK (its paused bar is dark too)
       ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], st != null ? st : Math.max(0, at - (v.ftv ? 0 : 1))));
+    }
+    // FREE TV (seen live 2.12): its player bar stays ~0.5s over the episode's first frames whatever keys are sent - the episode
+    // starts at the first frame without it (the bar darkens the bottom of the picture: bottom band < 45% of the middle's luma)
+    if (v.ftv && card.grayWindow) {
+      const firsts = Object.keys(v.playAts || {}).length ? Object.keys(v.playAts).map(Number) : [0];
+      for (const i of firsts) {
+        const ep = eps[i]; if (!ep) continue;
+        const s0 = Math.max(0, ep[0] - 1.5), G = await card.grayWindow(s0, 14);
+        const end = window.__recutFtvBarEnd && G ? window.__recutFtvBarEnd(G) : null;
+        if (end != null) { ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], s0 + end)); try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + i) + ': פס הנגן של FREE TV עד ' + (s0 + end).toFixed(2) + ' שנ\' - הפרק מתחיל אחריו'); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} }
+      }
     }
     // the channel logo marks the episode exactly (VOD copies of broadcasts carry it): start when it appears, end when it goes
     { const G = await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
