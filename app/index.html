@@ -4689,13 +4689,15 @@ if (NATIVE_APP) (() => {
       let fk = u.focus && u.nodes.find(n => n.focused && isKey(n)), pre = [];
       if (!fk && u.focus) {
         // STING+ moved the focus onto a suggestion (seen live): back to the keyboard - learnt once (how many UPs, onto which key)
-        const bk = uiType.back;
+        // learnt per starting row (a suggestion vs. the "חיפוש"/"נקה" buttons need a different number of UPs - 2.12 live: the
+        // suggestion's count from the buttons went past the keyboard into the menu and OK opened STING+'s settings)
+        const row = Math.round(u.focus.b.cy / 40), bk = (uiType.back || {})[row];
         if (bk && keyFor(u, bk.key)) { pre = Array(bk.ups).fill('up'); fk = keyFor(u, bk.key); }
         else {
           let uu = u, ups = 0;
           while (ups < 6 && uu && !(uu.focus && uu.nodes.find(n => n.focused && isKey(n)))) { await uiKeys(['up'], host); ups++; await U.sleep(350); uu = await uiRead(host); }
           const k = uu && uu.nodes.find(n => n.focused && isKey(n));
-          if (k) { uiType.back = { ups, key: k.text }; u = uu; fk = k; }
+          if (k) { uiType.back = Object.assign({}, uiType.back || {}, { [row]: { ups, key: k.text } }); u = uu; fk = k; }
         }
       }
       if (fk) {
@@ -4709,6 +4711,7 @@ if (NATIVE_APP) (() => {
       if (cur == null) i++;
       const nu = await uiRead(host);
       if (!nu) return false;
+      if (!nu.nodes.some(isKey)) { uiType.back = null; uiType.failed = 'המקלדת נעלמה'; return false; } // left the search screen: stop pressing keys
       u = nu;
       // STING+ suggests titles while typing: stop as soon as the wanted one shows
       if (early) { const hit = early(nu); if (hit) return { hit }; }
