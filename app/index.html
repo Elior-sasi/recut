@@ -4404,6 +4404,9 @@ if (NATIVE_APP) (() => {
       }
       if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
       if (r && r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא' + (it.svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
+      // Elior 2.12: when ADB's search didn't find it, the AI only wandered through the menus (30 steps back and forth, the TV
+      // moving by itself) and never found it either - stop with "not found" instead (cfg.aiFallback brings it back)
+      else if (cfg.aiFallback !== true) return fail('לא נמצא ב-STING+' + (ftvTried ? ' / FREE TV' : '') + ': ' + ((r && r.err) || 'לא נמצא'));
       else {
         it.note = ((r && r.err) || 'לא נמצא') + ' - עובר לניווט AI'; save();
         if (ftvTried && order[order.length - 1] === 'ftv') await openSting(host); // the AI works in STING+
@@ -5661,6 +5664,7 @@ if (NATIVE_APP) (() => {
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
       if (r && r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
       else if (P.svc === 'ftv') { fail(errs.join(' · ')); return; }
+      else if (cfg.aiFallback !== true) { fail('לא נמצא: ' + errs.join(' · ')); return; } // Elior 2.12: no AI wandering when ADB didn't find it
       else vStat('ℹ️ ' + errs.join(' · ') + ' - עובר לניווט AI');
     }
     if (P.ai && !v_navigated) {
