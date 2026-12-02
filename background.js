@@ -130,6 +130,20 @@ function setup(getWin, iconDir) {
     if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };
     try { return await adb().playing(t.host, pkg ? String(pkg) : ''); } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // FREE TV's end buttons ("הפרק הבא" / "צפייה עד הסוף", Elior 2.12): its programme is black in ADB's screenshot (DRM), the
+  // buttons over it are not - mean luma of a box (0..1 coords) + of the middle of the screen, from one screencap (<1s;
+  // reading the UI tree while a video plays took far longer and missed the 7s the buttons stay)
+  ipcMain.handle('tv:litBox', async (_e, host, box) => {
+    const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
+    if (!t || !t.adb) return { ok: false };
+    try {
+      const png = await adb().shot(t.host); if (!png || png.length < 100) return { ok: false };
+      const W = 192, H = 108, bmp = nativeImage.createFromBuffer(png).resize({ width: W, height: H }).toBitmap(); // BGRA
+      const mean = (x0, y0, x1, y1) => { let sm = 0, n = 0; for (let y = Math.floor(y0 * H); y < Math.ceil(y1 * H); y++) for (let x = Math.floor(x0 * W); x < Math.ceil(x1 * W); x++) { const i = (y * W + x) * 4; sm += (bmp[i + 2] * 3 + bmp[i + 1] * 6 + bmp[i]) / 10; n++; } return n ? sm / n : 0; };
+      const b = Array.isArray(box) && box.length === 4 ? box.map(Number) : [0, 0, 1, 1];
+      return { ok: true, box: mean(b[0], b[1], b[2], b[3]), mid: mean(0.3, 0.3, 0.7, 0.7) };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('tv:ui', async (_e, host) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };

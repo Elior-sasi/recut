@@ -344,7 +344,14 @@ app.whenReady().then(() => setTimeout(async () => {
     for (let f = 0; f < n; f++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[f * w * h + y * w + x] = y > 72 ? (f < 21 ? 5 : 120) : 45;
     const a = window.__recutFtvBarEnd({ data: d, w, h, fps: 30 });
     const clean = new Uint8Array(w * h * 10).fill(80);
-    return [a && a.toFixed(2), window.__recutFtvBarEnd({ data: clean, w, h, fps: 30 })].join(',');
+    // the bar found within 2s (lead) when the window starts before it
+    const d2 = new Uint8Array(w * h * 90); for (let f = 0; f < 90; f++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d2[f * w * h + y * w + x] = f < 30 ? 2 : y > 72 ? (f < 51 ? 5 : 120) : 45;
+    const lead = window.__recutFtvBarEnd({ data: d2, w, h, fps: 30 }, 2);
+    // whole recording at 2/s: episode (110), bright end screen 440-444, black, bar 445-447.5, next episode
+    const fps = 2, N = 1000, g = new Uint8Array(w * h * N);
+    for (let f = 0; f < N; f++) { const t = f / fps; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[f * w * h + y * w + x] = t >= 440 && t < 444 ? 230 : t >= 444 && t < 445 ? 3 : t >= 445 && t < 447.5 ? (y > 72 ? 12 : 42) : 110; }
+    const bars = window.__recutFtvBars({ data: g, w, h, fps }).map(b => b.t0 + ':' + b.end).join(';');
+    return [a && a.toFixed(2), window.__recutFtvBarEnd({ data: clean, w, h, fps: 30 }), lead && lead.toFixed(2), bars].join(',');
   })()`);
   if (process.env.SHOT) {
     await win.webContents.executeJavaScript(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'הדרך של נועה', S: 1, eps: [3, 4, 5], L: 2700 }, at: Date.now() }))`);
@@ -360,7 +367,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5)
-    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,';
+    && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);
 }, 300));

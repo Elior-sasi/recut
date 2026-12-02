@@ -1332,9 +1332,9 @@ async function getFFmpeg(onStatus) {
 /* ---------- shared trim engine (used by editor + episode queue) ---------- */
 /* Smart Cut: re-encode only the few frames at the edges, stream-copy the body.
    Frame-accurate at near-copy speed. Returns false if not applicable (caller falls back). */
-async function smartCut(ff, job, inName, outName, say, srcCodec) {
+async function smartCut(ff, job, inName, outName, say, srcCodec, src = {}) {
   const ext = job.fmt;
-  const junk = ['sc_head.' + ext, 'sc_mid.' + ext, 'sc_tail.' + ext, 'sc_list.txt'];
+  const junk = ['sc_head.' + ext, 'sc_mid.' + ext, 'sc_tail.' + ext, 'sc_vid.' + ext, 'sc_aud.m4a', 'sc_list.txt', 'sc_pk.txt'];
   try {
     const kfs = [];
     ffLogHook = m => { const r = /pts_time:([\d.]+)/.exec(m); if (r) kfs.push(parseFloat(r[1])); };
@@ -1346,6 +1346,13 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
     let K2 = null;
     for (let i = kfs.length - 1; i >= 0; i--) { if (kfs[i] <= job.e - 0.02) { K2 = kfs[i]; break; } }
     if (K1 == null || K2 == null || K2 <= K1 || (K2 - K1) < 2) return false; // selection too short / no keyframes
+    // the frames' own times around both edges (original timestamps kept): the edges get an exact frame count, so no frame
+    // is lost or doubled where they meet the copied body (Elior 2.12 - "-t" could round one frame either way)
+    const ptsIn = async (a, b) => {
+      const a0 = Math.max(0, a - 0.5), l = []; ffLogHook = m => { const r = /pts_time:([\d.]+)/.exec(m); if (r) l.push(a0 + parseFloat(r[1])); };
+      await ff.exec(['-ss', a0.toFixed(3), '-i', inName, '-t', (b - a0 + 0.5).toFixed(3), '-an', '-vf', 'showinfo', '-f', 'null', '-']);
+      ffLogHook = null; return l;
+    };
     const EDGE = {
       h264: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p'],
       hevc: ['-c:v', 'libx265', '-preset', 'fast', '-crf', '22', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1'],
@@ -1355,25 +1362,55 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
     // one timescale for all three pieces: an x265 edge gets 1/15360, the copied body keeps the recording's 1/30000, and
     // the concat then stretched the video to ~2x its length (seen on a saved episode: video 2639s, audio 1354s)
     const ts = /^(mp4|mov|m4v)$/i.test(ext) ? ['-video_track_timescale', '90000'] : [];
-    const enc = [...EDGE[srcCodec || 'h264'], ...ts,
-                 ...(job.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an'])];
+    // the edges keep the recording's colour tags (range / matrix), like the copied body
+    const col = [...(src.range ? ['-color_range', src.range] : []), ...(src.space ? ['-colorspace', src.space, '-color_primaries', src.space, '-color_trc', src.space] : [])];
+    const enc = [...EDGE[srcCodec || 'h264'], ...col, ...ts, '-an'];
     const parts = [];
+    let first = K1; // the picture's first frame: the sound starts with it (no lead / lag)
     if (K1 - job.s > 0.04) {
-      say('⚡ מקודד שוליים (התחלה, ' + (K1 - job.s).toFixed(1) + ' שנ׳)...');
-      if (await ff.exec(['-ss', job.s.toFixed(3), '-i', inName, '-t', (K1 - job.s).toFixed(3), ...enc, 'sc_head.' + ext])) return false;
-      parts.push('sc_head.' + ext);
+      const hf = (await ptsIn(job.s, K1)).filter(t => t >= job.s - 0.0005 && t < K1 - 0.0005), n = hf.length;
+      if (n) first = hf[0];
+      if (n > 0) {
+        say('⚡ מקודד שוליים (התחלה, ' + n + ' פריימים)...');
+        if (await ff.exec(['-ss', job.s.toFixed(3), '-i', inName, '-frames:v', String(n), ...enc, 'sc_head.' + ext])) return false;
+        parts.push('sc_head.' + ext);
+      }
     }
     say('⚡ מעתיק את גוף הקטע ללא קידוד...');
-    if (await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-t', (K2 - K1).toFixed(3), '-c', 'copy', ...ts, '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
+    // the body is every packet before K2's keyframe (in decode order: whole GOPs) - "-t" on a copy rounds by a frame or two
+    // with B-frames, so the packets are listed (framemd5, no decoding) and counted
+    let midN = 0;
+    {
+      await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-t', (K2 - K1 + 1).toFixed(3), '-an', '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', 'sc_pk.txt']);
+      const txt = await (ff.readBlob ? (await ff.readBlob('sc_pk.txt', 'text/plain')).text() : new TextDecoder().decode(await ff.readFile('sc_pk.txt')));
+      const tbm = /#tb 0: (\d+)\/(\d+)/.exec(txt), tb = tbm ? +tbm[1] / +tbm[2] : 0;
+      const pk = txt.split('\n').filter(l => /^0,/.test(l)).map(l => +l.split(',')[2] * tb);
+      const target = K2 - K1;
+      let bi = -1; pk.forEach((t, i) => { if (Math.abs(t - target) < 0.01 && (bi < 0 || Math.abs(t - target) < Math.abs(pk[bi] - target))) bi = i; });
+      midN = bi > 0 ? bi : 0;
+    }
+    if (!midN) return false;
+    if (await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-frames:v', String(midN), '-an', '-c', 'copy', ...ts, '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
     parts.push('sc_mid.' + ext);
     if (job.e - K2 > 0.04) {
-      say('⚡ מקודד שוליים (סוף, ' + (job.e - K2).toFixed(1) + ' שנ׳)...');
-      if (await ff.exec(['-ss', K2.toFixed(3), '-i', inName, '-t', (job.e - K2).toFixed(3), ...enc, 'sc_tail.' + ext])) return false;
-      parts.push('sc_tail.' + ext);
+      const n = (await ptsIn(K2, job.e)).filter(t => t >= K2 - 0.0005 && t < job.e - 0.0005).length;
+      if (n > 0) {
+        say('⚡ מקודד שוליים (סוף, ' + n + ' פריימים)...');
+        if (await ff.exec(['-ss', K2.toFixed(3), '-i', inName, '-frames:v', String(n), ...enc, 'sc_tail.' + ext])) return false;
+        parts.push('sc_tail.' + ext);
+      }
     }
     say('⚡ מחבר את החלקים...');
     await ff.writeFile('sc_list.txt', new TextEncoder().encode(parts.map(p => "file '" + p + "'").join('\n') + '\n'));
-    if (await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sc_list.txt', '-c', 'copy', ...ts, outName])) return false;
+    if (await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sc_list.txt', '-c', 'copy', ...ts, 'sc_vid.' + ext])) return false;
+    // the sound in one piece for the whole range (copied, not re-encoded): no AAC priming gap at the joins, no drift
+    const len = (job.e - first).toFixed(3);
+    if (job.hasAudio) {
+      let ac = await ff.exec(['-ss', first.toFixed(4), '-i', inName, '-t', len, '-vn', '-map', '0:a:0?', '-c:a', 'copy', 'sc_aud.m4a']);
+      if (ac) ac = await ff.exec(['-ss', first.toFixed(4), '-i', inName, '-t', len, '-vn', '-map', '0:a:0?', '-c:a', 'aac', '-b:a', '192k', 'sc_aud.m4a']);
+      if (ac) return false;
+      if (await ff.exec(['-i', 'sc_vid.' + ext, '-i', 'sc_aud.m4a', '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', ...ts, '-t', len, '-movflags', '+faststart', outName])) return false;
+    } else if (await ff.exec(['-i', 'sc_vid.' + ext, '-map', '0:v:0', '-c', 'copy', ...ts, '-movflags', '+faststart', outName])) return false;
     // the copied body must decode with the edges' parameter sets: a recording's own encoder (MediaRecorder / NVENC) and
     // x265/x264 write different ones, and an mp4 keeps only the first → the body didn't decode (seen on a saved episode).
     // Check a second past the join; if the decoder complains, the caller re-encodes the whole part instead.
@@ -1392,6 +1429,22 @@ async function smartCut(ff, job, inName, outName, say, srcCodec) {
     ffLogHook = null;
     for (const f2 of junk) { try { await ff.deleteFile(f2); } catch (_) {} }
   }
+}
+// several ranges (opening song / ads cut out) without re-encoding the episode: each range by Smart Cut, then joined as-is
+async function smartCutMulti(ff, job, inName, outName, say, srcCodec, src) {
+  const names = [];
+  try {
+    for (let i = 0; i < job.segs.length; i++) {
+      const [s, e] = job.segs[i]; const nm = 'sg' + i + '.' + job.fmt;
+      say('⚡ Smart Cut - קטע ' + (i + 1) + ' מתוך ' + job.segs.length + '...');
+      if (!(await smartCut(ff, Object.assign({}, job, { s, e, segs: null }), inName, nm, say, srcCodec, src))) return false;
+      names.push(nm);
+    }
+    const ts = /^(mp4|mov|m4v)$/i.test(job.fmt) ? ['-video_track_timescale', '90000'] : [];
+    await ff.writeFile('sg_list.txt', new TextEncoder().encode(names.map(p => "file '" + p + "'").join('\n') + '\n'));
+    return !(await ff.exec(['-f', 'concat', '-safe', '0', '-i', 'sg_list.txt', '-c', 'copy', ...ts, '-movflags', '+faststart', outName]));
+  } catch (_) { return false; }
+  finally { for (const f2 of [...names, 'sg_list.txt']) { try { await ff.deleteFile(f2); } catch (_) {} } }
 }
 
 // multi-segment: trim each range and stitch into one file (always re-encodes)
@@ -1460,10 +1513,11 @@ async function processTrim(job, ui) {
   const codec = job.codec || 'h264';
   const ve = await videoEncArgs(codec);
   // what codec is the recording itself? (H.264 / HEVC / AV1)
-  let srcCodec = 'h264', srcKbps = 0;
+  let srcCodec = 'h264', srcKbps = 0; const srcColor = {};
   if (NATIVE) {
     ffLogHook = m => {
       const r = /Video:\s*(h264|hevc|av1|vp9|vp8)/.exec(m); if (r) srcCodec = r[1];
+      const c = /Video:.*?yuv\w*\((tv|pc)(?:,\s*(bt709|bt470bg|smpte170m|bt2020nc)\b)?/.exec(m); if (c) { srcColor.range = c[1]; if (c[2]) srcColor.space = c[2]; }
       const b = /Duration:.*bitrate:\s*(\d+)\s*kb\/s/.exec(m); if (b) srcKbps = +b[1];
     };
     await ff.exec(['-i', inName]);
@@ -1494,10 +1548,13 @@ async function processTrim(job, ui) {
     '-c', 'copy', '-avoid_negative_ts', 'make_zero', outName];
   let code;
   if (job.segs && job.segs.length > 1) {
-    say(`מחבר ${job.segs.length} קטעים ומקודד ל־${job.fmt.toUpperCase()}...`);
-    code = await ff.exec(buildConcatArgs(job, inName, outName, ve.args));
+    if (job.mode === 'smart' && !job.vf && NATIVE && await smartCutMulti(ff, job, inName, outName, say, srcCodec, srcColor)) code = 0;
+    else {
+      say(`מחבר ${job.segs.length} קטעים ומקודד ל־${job.fmt.toUpperCase()}...`);
+      code = await ff.exec(buildConcatArgs(job, inName, outName, ve.args));
+    }
   } else if (job.mode === 'smart' && !job.vf) {
-    const okSmart = await smartCut(ff, job, inName, outName, say, srcCodec);
+    const okSmart = await smartCut(ff, job, inName, outName, say, srcCodec, srcColor);
     if (okSmart) code = 0;
     else {
       say('Smart Cut לא זמין לקובץ/קטע הזה — עובר לקידוד מלא...');
@@ -4869,17 +4926,40 @@ if (NATIVE_APP) (() => {
   async function ftvAnim(host, off) { if (off || window.__recutUiSim || !R.tv.anim) return; try { await R.tv.anim(host, false); } catch (_) {} }
   window.__recutFtvAnimRestore = () => ftvAnim(undefined, false);
   // where FREE TV's bar ends in a gray window (160x90): the first frame after a run of 'bar' frames that stays clean for 0.5s
-  window.__recutFtvBarEnd = G => {
+  window.__recutFtvBarEnd = (G, lead) => {
     const { data, w, h, fps } = G, n = Math.floor(data.length / (w * h));
     const band = (f, y0, y1) => { let t = 0; for (let y = Math.round(h * y0); y < Math.round(h * y1); y++) for (let x = 0; x < w; x++) t += data[f * w * h + y * w + x]; return t / ((Math.round(h * y1) - Math.round(h * y0)) * w); };
     const bar = f => { const b = band(f, 0.82, 0.98), m = band(f, 0.35, 0.6); return b < 0.45 * m && b < 40; };
-    if (!n || !bar(0)) return null; // not starting on the bar: leave the start alone
-    for (let k = 1; k < n; k++) {
+    // not starting on the bar: leave the start alone - unless the bar comes within `lead` seconds (a start found from the picture)
+    let k0 = 0; if (!n) return null; while (k0 < n && !bar(k0) && k0 < (lead || 0) * fps) k0++;
+    if (k0 >= n || !bar(k0)) return null;
+    for (let k = k0 + 1; k < n; k++) {
       if (bar(k)) continue;
       let clean = true; for (let j = k; j < Math.min(n, k + Math.round(fps / 2)); j++) if (bar(j)) { clean = false; break; }
       if (clean) return k / fps;
     }
     return null;
+  };
+  // FREE TV's episode borders from the whole recording's gray frames (2/s, Elior 2.12 live: the UI was read too late to time them):
+  // the next episode opens on the player bar (dark bottom over a lit middle) for 2-3s; the episode before it ends where FREE TV's
+  // own bright end screen starts (white/yellow, after the credits), else half a second before the bar
+  window.__recutFtvBars = G => {
+    const { data, w, h, fps } = G, n = Math.floor(data.length / (w * h));
+    const band = (f, y0, y1) => { let t = 0; for (let y = Math.round(h * y0); y < Math.round(h * y1); y++) for (let x = 0; x < w; x++) t += data[f * w * h + y * w + x]; return t / ((Math.round(h * y1) - Math.round(h * y0)) * w); };
+    const kind = f => { const b = band(f, 0.82, 0.98), m = band(f, 0.35, 0.6); return b < 0.45 * m && b < 40 && m > 20 ? 'bar' : b > 180 && m > 180 ? 'bright' : b < 16 && m < 16 ? 'black' : ''; };
+    const K = []; for (let f = 0; f < n; f++) K.push(kind(f));
+    const out = [];
+    for (let f = 0; f < n; f++) {
+      if (K[f] !== 'bar') continue;
+      let e = f; while (e + 1 < n && K[e + 1] === 'bar') e++;
+      if ((e - f + 1) / fps >= 1) {
+        let g = f - 1; while (g >= 0 && K[g] === 'black' && f - g <= 2 * fps) g--; // the black just before the bar
+        let o = null; if (g >= 0 && K[g] === 'bright') { o = g; while (o - 1 >= 0 && K[o - 1] === 'bright' && g - o < 12 * fps) o--; }
+        out.push({ t0: f / fps, t1: (e + 1) / fps, end: o != null ? o / fps : Math.max(0, f / fps - 0.5) });
+      }
+      f = e;
+    }
+    return out;
   };
   setTimeout(() => { if (!vod && !catchRun) ftvAnim(undefined, false); }, 25000); // left off by a crash mid-recording
   const ftvMenuOpen = u => !!u && u.nodes.some(n => n.id === 'title' && n.b.x1 > 1450 && /^ראשי$/.test((n.text || '').trim()));
@@ -5841,6 +5921,19 @@ if (NATIVE_APP) (() => {
           }
         }).finally(() => { v.uiBusy = false; });
       }
+      // FREE TV's end buttons, from a screencap (Elior 2.12 live: the UI tree is too slow while a video plays - both 7s windows
+      // were missed): the buttons are lit over the DRM-black credits → LEFT to "צפייה עד הסוף" + OK, once per episode
+      if (v.ftv && !v.navBusy && !v.shotBusy && now - lastEnd > v.L * 800 && now - (v.shotAt || 0) > 1500 && v.wtEnd !== v.live.length && !window.__recutUiSim && R.tv.litBox) {
+        v.shotBusy = true; v.shotAt = now;
+        R.tv.litBox(v.host, [0.09, 0.86, 0.38, 0.93]).then(async r => {
+          if (!r || !r.ok || !v.ctl.recording() || v.stopped || v.wtEnd === v.live.length) return;
+          if (r.box > 45 && r.mid < 25) {
+            v.wtEnd = v.live.length;
+            await R.tv.keysFast(['left', 'ok'], v.host, 150);
+            try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + v.live.length) + ': כפתורי הסיום של FREE TV - בחרתי "צפייה עד הסוף"'); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
+          }
+        }).catch(() => {}).finally(() => { v.shotBusy = false; });
+      }
       // FREE TV plays the next episode by itself, with "סיווג צפייה" in the corner for its first seconds: past 90% of the episode
       // the UI is read every 3s - that sign = the next episode began; the show's page / search = it stopped playing
       if (v.ftv && !v.navBusy && now - lastEnd > v.L * 800 && !v.uiBusy && now - (v.uiAt || 0) > 2000) {
@@ -6129,6 +6222,20 @@ if (NATIVE_APP) (() => {
       }
     }
     // ADB: each episode starts at the end of the loading black just before its sound came (STING+'s pages before it are dropped)
+    // FREE TV: each border from the picture (the next episode's player bar), not from when the UI was read (Elior 2.12 live:
+    // read ~110s late, episode 1 held 2 minutes of episode 2)
+    let G2 = null;
+    if (v.ftv && card.grayFrames) {
+      G2 = await card.grayFrames();
+      const bars = G2 && window.__recutFtvBars ? window.__recutFtvBars(G2) : [];
+      for (let i = 0; i < eps.length; i++) {
+        const st = eps[i][0], b = bars.find(r => r.t0 > st + v.L * 0.85 && r.t0 < st + v.L * 1.6);
+        if (!b || b.end - st < v.L * 0.8) continue;
+        eps[i][1] = b.end;
+        if (eps[i + 1]) { eps[i + 1][0] = b.t0; if (eps[i + 1][1] < b.t0 + 60) eps[i + 1][1] = Math.min(dur, b.t0 + v.L * 1.3); (v.playAts = v.playAts || {})[i + 1] = b.t0; }
+        try { const Lg = LS.get('recutVodLog', []); Lg.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + i) + ': סוף לפי התמונה ' + b.end.toFixed(1) + ' שנ\'' + (eps[i + 1] ? ', הבא מ-' + b.t0.toFixed(1) : '')); LS.set('recutVodLog', Lg.slice(-60)); } catch (_) {}
+      }
+    }
     for (const [i, at] of Object.entries(v.playAts || {})) {
       const ep = eps[+i]; if (!ep) continue;
       let st = null; for (const c of cands) { const e = c.t + (c.len || 0) / 2; if (e > (v.ftv ? at - 0.2 : at - 10) && e < at + 3 && (st == null || e > st)) st = e; } // FREE TV: never before the OK (its paused bar is dark too)
@@ -6141,12 +6248,12 @@ if (NATIVE_APP) (() => {
       for (const i of firsts) {
         const ep = eps[i]; if (!ep) continue;
         const s0 = Math.max(0, ep[0] - 1.5), G = await card.grayWindow(s0, 14);
-        const end = window.__recutFtvBarEnd && G ? window.__recutFtvBarEnd(G) : null;
+        const end = window.__recutFtvBarEnd && G ? window.__recutFtvBarEnd(G, 2) : null;
         if (end != null) { ep[0] = Math.min(ep[1] - 60, Math.max(ep[0], s0 + end)); try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + i) + ': פס הנגן של FREE TV עד ' + (s0 + end).toFixed(2) + ' שנ\' - הפרק מתחיל אחריו'); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} }
       }
     }
     // the channel logo marks the episode exactly (VOD copies of broadcasts carry it): start when it appears, end when it goes
-    { const G = await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
+    { const G = G2 || await (card.grayFrames ? (vStat('🔎 מחפש את הלוגו של הערוץ…'), card.grayFrames()) : null);
       let hits = 0;
       if (G) for (const ep of eps) {
         const sp = logoSpan(G, Math.max(0, ep[0] - 5), Math.min(dur, ep[1] + 5), v.name); if (!sp) continue;
@@ -6183,7 +6290,7 @@ if (NATIVE_APP) (() => {
       const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + (same && SR.withName && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
       const multi = segs && segs.length > 1;
       try { (window.__recutExpect = window.__recutExpect || {})[epKey(v.name, nums[i][0], nums[i][1])] = Math.round(v.L); } catch (_) {}
-      addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: multi ? 'precise' : 'smart', precise: !!multi, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
+      addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
     if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
     try { // Elior 2.12: this recording is deleted once every episode from it is saved, checked and in Drive

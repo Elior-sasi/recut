@@ -37,7 +37,9 @@ app.whenReady().then(() => setTimeout(async () => {
       ['smart_av1_mov', { ...base, mode: 'smart', precise: false, codec: 'av1', fmt: 'mov' }],
       ['segs_hevc', { ...base, mode: 'precise', precise: true, codec: 'hevc', segs: [[0.5, 3], [6, 9]] }],
       ['scale_h264', { ...base, mode: 'precise', precise: true, codec: 'h264', vf: 'scale=640:-2' }],
-      ['smart_rec_hevc', { ...base, blob: blobH, mode: 'smart', precise: false, codec: 'hevc' }]
+      ['smart_rec_hevc', { ...base, blob: blobH, mode: 'smart', precise: false, codec: 'hevc' }],
+      ['smart_frames', { ...base, s: 1.37, e: 6.73, mode: 'smart', precise: false, codec: 'h264' }],
+      ['smart_segs', { ...base, mode: 'smart', precise: false, codec: 'h264', segs: [[0.5, 3], [6, 9]] }]
     ]) {
       try {
         const t0 = performance.now();
@@ -49,7 +51,7 @@ app.whenReady().then(() => setTimeout(async () => {
     return out;
   })()`);
   // pull outputs back and probe them
-  for (const k of ['smart_h264', 'precise_hevc', 'smart_av1_mov', 'segs_hevc', 'scale_h264', 'smart_rec_hevc']) {
+  for (const k of ['smart_h264', 'precise_hevc', 'smart_av1_mov', 'segs_hevc', 'scale_h264', 'smart_rec_hevc', 'smart_frames', 'smart_segs']) {
     if (typeof res[k] !== 'object') continue;
     const b = await win.webContents.executeJavaScript(`(async()=>{const a=new Uint8Array(await window.__o_${k}.arrayBuffer());let s='';for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode.apply(null,a.subarray(i,i+32768));return btoa(s)})()`);
     fs.writeFileSync(path.join(__dirname, 'out_' + k + '.' + res[k].fmt), Buffer.from(b, 'base64'));
@@ -62,6 +64,21 @@ app.whenReady().then(() => setTimeout(async () => {
   if (!res.native || errs.length) bad.push('app');
   // the video lasts as long as the sound (a timescale mismatch stretched smart-cut video ~2x)
   const FP = process.platform === 'win32' ? path.join(__dirname, 'ffprobe.exe') : 'ffprobe'; // CI copies it next to the tests (not shipped)
+  // Smart Cut to the frame (Elior 2.12): exact frame count, the first frame is the source's frame at the cut, several ranges
+  // stay Smart Cut (no full re-encode), the sound is one piece as long as the picture
+  try {
+    const FPX = process.platform === 'win32' ? path.join(__dirname, 'ffprobe.exe') : 'ffprobe';
+    const FXX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
+    const frames = f => +execFileSync(FPX, ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', f]).toString().trim();
+    const durs = f => execFileSync(FPX, ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'csv=p=0', f]).toString().trim().split(/\s+/).map(l => l.split(','));
+    const fA = path.join(__dirname, 'out_smart_frames.mp4'), fB = path.join(__dirname, 'out_smart_segs.mp4');
+    const nA = frames(fA), nB = frames(fB);
+    const psnr = r => { const o = require('child_process').spawnSync(FXX, ['-hide_banner', '-i', fA, '-i', IN, '-filter_complex', '[0:v]trim=end_frame=1,setpts=PTS-STARTPTS[a];[1:v]trim=start_frame=' + r + ':end_frame=' + (r + 1) + ',setpts=PTS-STARTPTS[b];[a][b]psnr', '-f', 'null', '-']); const m = /average:([\d.]+|inf)/.exec(String(o.stderr)); return m ? (m[1] === 'inf' ? 99 : +m[1]) : 0; };
+    const p42 = psnr(42), p41 = psnr(41);
+    const dA = durs(fA), vd = +((dA.find(x => x[0] === 'video') || [])[1]), ad = +((dA.find(x => x[0] === 'audio') || [])[1]);
+    console.log('FRAMES', nA, nB, p42.toFixed(1), p41.toFixed(1), vd, ad, res.smart_segs && res.smart_segs.ms);
+    if (nA !== 160 || nB !== 165 || !(p42 > 30 && p42 > p41 + 3) || !(Math.abs(vd - ad) < 0.1)) bad.push('smart frames ' + [nA, nB, p42, p41, vd, ad].join('/'));
+  } catch (e) { bad.push('smart frames ' + e.message); }
   for (const k of ['smart_h264', 'smart_rec_hevc']) {
     try {
       const f = path.join(__dirname, 'out_' + k + '.mp4');

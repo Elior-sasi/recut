@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('recut', {
     currentApp: host => ipcRenderer.invoke('tv:currentApp', host),
     restartApp: (pkg, host) => ipcRenderer.invoke('tv:restartApp', pkg, host),
     playing: (host, pkg) => ipcRenderer.invoke('tv:playing', host, pkg),
+    litBox: (host, box) => ipcRenderer.invoke('tv:litBox', host, box),
     anim: (host, off) => ipcRenderer.invoke('tv:anim', host, off),
     keysFast: (keys, host, gap) => ipcRenderer.invoke('tv:keysFast', keys, host, gap),
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),
