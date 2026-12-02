@@ -706,6 +706,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
       <label class="tvchk"><input type="checkbox" id="sEpCheck"> לבדוק כל פרק אחרי השמירה (אורך, קול, תמונה)</label>
       <label class="tvchk"><input type="checkbox" id="sEpRedo"> פרק פגום - להקליט אותו שוב מ-STING+ אוטומטית (פעם אחת)</label>
+      <label class="tvchk"><input type="checkbox" id="sVodRawDel"> סדרות VOD: למחוק את ההקלטה הגולמית ("מקור") אחרי שכל הפרקים שלה נשמרו, עברו בדיקה ועלו ל-Drive (שידורים חיים לא נמחקים)</label>
       <h4>לוגואים של ערוצים שנלמדו</h4>
       <p class="tvnote">Recut זוכר את הלוגו שמצא בפרקים ובהקלטות (לכל תוכנית), ומשתמש בו לחיתוך מדויק ולזיהוי פרסומות. אפשר למחוק לוגו שנלמד לא נכון.</p>
       <ul class="tvlist" id="logoList" aria-label="לוגואים שנלמדו"></ul>
@@ -3601,7 +3602,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, epCheck: true, epRedo: true, rawAuto: false, rawDays: 3, lowGb: 20 };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, epCheck: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20 };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -5613,6 +5614,11 @@ if (NATIVE_APP) (() => {
       addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: multi ? 'precise' : 'smart', precise: !!multi, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
     if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
+    try { // Elior 2.12: this recording is deleted once every episode from it is saved, checked and in Drive
+      const raw = RAW_BY_BLOB.get(card.srcBlob) || card.clipRaw;
+      const keys = nums.slice(0, eps.length).map(([S2, E2]) => epKey(v.name, S2, E2));
+      if (raw && window.__recutRawDelReg) window.__recutRawDelReg(raw, keys);
+    } catch (_) {}
     card.markParts(eps);
     vStat('✅ ' + eps.length + ' פרקים מוכנים ברשימת הפרקים' + (opens ? ' (גבולות לפי שיר הפתיחה)' : '') + ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
     notify('Recut - הסדרה הוקלטה', v.name + ': ' + eps.length + ' פרקים');
@@ -6294,7 +6300,7 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpRedo: 'epRedo', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -6528,7 +6534,7 @@ if (NATIVE_APP) (() => {
       if (exp && r.dur < exp * 0.85) why.push('קצר מדי (' + Math.round(r.dur / 60) + ' מתוך ' + Math.round(exp / 60) + ' דק\')');
       const log = LS.get('recutChecks', []);
       log.push({ name, t: Date.now(), ok: !why.length, why: why.join(', '), dur: Math.round(r.dur) }); LS.set('recutChecks', log.slice(-80));
-      if (!why.length) return true;
+      if (!why.length) { rawDelMark(epKey(ep.show, ep.S, ep.E), 'ok', p); return true; }
       const key = epKey(ep.show, ep.S, ep.E), redo = LS.get('recutRedo', {});
       const broken = LS.get('recutBroken', {}); if (!broken[key]) { broken[key] = { name, path: p, t: Date.now() }; LS.set('recutBroken', broken); }
       if (window.__recutHaveDel) window.__recutHaveDel(ep); // not "already saved" any more
@@ -6539,6 +6545,30 @@ if (NATIVE_APP) (() => {
       notify('Recut - פרק פגום, מקליט שוב', name + ': ' + why.join(', ') + (res && res.ok ? '. יוקלט שוב מ-STING+ ' + (res.msg || '') + ' (ממתין אם משהו אחר רץ).' : '. לא הצלחתי לתזמן הקלטה חוזרת: ' + (res && res.err || '')));
     } catch (_) {}
   }
+  // a VOD recording (raw) goes once all its episodes are saved, passed the check and reached Drive (setting vodRawDel)
+  const RAWDEL = { all: () => LS.get('recutRawDel', {}), set: o => LS.set('recutRawDel', o) };
+  window.__recutRawDelReg = (raw, keys) => { const o = RAWDEL.all(); o[raw] = { keys, ok: [], up: [], paths: {}, t: Date.now() }; RAWDEL.set(o); };
+  async function rawDelMark(key, kind, p) {
+    if (cfg.vodRawDel === false) return;
+    if (kind === 'up') LS.set('recutUpDone', LS.get('recutUpDone', []).concat(p).slice(-200)); // the upload may finish before the check
+    const o = RAWDEL.all();
+    for (const [raw, r] of Object.entries(o)) {
+      if (kind === 'ok' && !r.keys.includes(key)) continue;
+      if (kind === 'up') { key = Object.entries(r.paths || {}).find(([pp]) => pp === p)?.[1]; if (!key) continue; }
+      if (kind === 'ok') { r.paths = r.paths || {}; r.paths[p] = key; if (!r.ok.includes(key)) r.ok.push(key); if (LS.get('recutUpDone', []).includes(p) && !r.up.includes(key)) r.up.push(key); }
+      if (kind === 'up' && !r.up.includes(key)) r.up.push(key);
+      const done = r.keys.every(k => r.ok.includes(k)) && (!cfg.drive || r.keys.every(k => r.up.includes(k)));
+      if (done) {
+        delete o[raw];
+        try {
+          await window.__recutDelRaw(raw);
+          document.querySelectorAll('.card[data-clip]').forEach(c => { if (c.clipRaw === raw && c.dropQuiet) c.dropQuiet(); });
+        } catch (_) {}
+      }
+      RAWDEL.set(o); return;
+    }
+  }
+  window.__recutRawDelMark = rawDelMark;
   window.__recutCheckEp = (p, name) => { const ep = parseEpName(name); return ep ? checkEp(p, name, ep) : null; };
   window.__recutAfterSave = async (...a) => {
     // never fail silently (1.12: two saved episodes never reached Drive and nothing said why)
@@ -6648,6 +6678,7 @@ if (NATIVE_APP) (() => {
       }
     });
     R.drive.onDone(async p => {
+      rawDelMark(null, 'up', p);
       if (!cfg.driveDel || !outDir) return;
       const name = fileNames.get(p) || p.split(/[\\/]/).pop();
       let gone = false; try { await (fileDirs.get(p) || outDir).removeEntry(name); gone = true; } catch (_) {}
