@@ -126,7 +126,7 @@ app.whenReady().then(() => setTimeout(async () => {
     const menuX = i => 1600 - i * 150;
     let EPS = 6, gi = 0, jump = false, drop = 0, fi = 0;
     // mapped live 2.12: "חיפוש" → a results page with a VOD row of films; OK → the film's page ("מערבון, 2010, 106 דקות", "לצפייה" focused)
-    const FILMS = [['אומץ אמיתי', 106, 2010], ['חבורת המערב הפרוע (מדובב)', 98, 1990], ['חבורת המערב הפרוע (מדובב)', 92, 2021], ['אקדוחנים צעירים', 102, 1988]];
+    const FILMS = [['אומץ אמיתי', 106, 2010], ['חבורת המערב הפרוע (מדובב)', 98, 1990], ['חבורת המערב הפרוע (מדובב)', 92, 2021], ['חבורת המערב הפרוע (מתורגם)', 92, 2021], ['אקדוחנים צעירים', 102, 1988], ['סרט בתשלום', 100, 2020, true]];
     const sim = {
       reads: 0,
       ui() {
@@ -151,7 +151,8 @@ app.whenReady().then(() => setTimeout(async () => {
           FILMS.forEach((f, i) => { const x = 1329 - (i - Math.max(0, fi - 1)) * 470;
             nodes.push({ text: '', id: '', cls: 'FrameLayout', bounds: B(x - 22, 209, x + 520, 517), focused: fi === i });
             nodes.push({ text: f[0], id: 'widget_horizontal_container_item_title', bounds: B(x + 200, 429, x + 480, 463) });
-            nodes.push({ text: f[1] + ' דקות', id: 'widget_horizontal_container_item_duration', bounds: B(x + 360, 471, x + 480, 499) }); });
+            nodes.push({ text: f[1] + ' דקות', id: 'widget_horizontal_container_item_duration', bounds: B(x + 360, 471, x + 480, 499) });
+            if (f[3]) nodes.push({ text: 'בתשלום', id: 'widget_generic_content_item_logo_tag', bounds: B(x - 22, 258, x, 300) }); });
           nodes.push({ text: 'CatchUp', id: 'widget_horizontal_container_title', bounds: B(200, 577, 1920, 627) });
         }
         if (screen === 'filmpage') {
@@ -209,7 +210,7 @@ app.whenReady().then(() => setTimeout(async () => {
             if (fr === 4) { if (k === 'up') { fr = 2.5; fc = 0; } continue; } // seen live: the focus jumps onto a suggestion; UP = the buttons
             if (drop > 0 && /left|right/.test(k) && --drop === 0) continue; // one arrow lost on the way
             if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
-            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) screen = 'vodres'; if (k === 'ok' && fc === 0 && typed === 'חבורת המערב הפרוע') { screen = 'filmres'; fi = 0; } continue; }
+            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) screen = 'vodres'; if (k === 'ok' && fc === 0 && (typed === 'חבורת המערב הפרוע' || typed === 'סרט בתשלום')) { screen = 'filmres'; fi = 0; } continue; }
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = fr === 0 || (fr === 2 && fc === 0) ? -1 : fr - 1; // seen live 2.12: UP from row 1 and from ⌫ = the menu's magnifier
             if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }
@@ -283,6 +284,16 @@ app.whenReady().then(() => setTimeout(async () => {
       screen = 'series0'; typed = ''; fr = 0; fc = 0; jump = true; drop = 2; menuI = 0;
       const fm = await window.__recutUi.find('h', 'חבורת המערב הפרוע', '', () => {}, { movie: true, year: 2021 });
       out.film = (fm.ok ? 'ok' : fm.err) + '|' + screen + '|' + fi + '|' + fm.min;
+      // dubbed / subtitled: the chosen version; only the other one there → it, with a note; a paid-only film isn't opened
+      jump = false; drop = 0;
+      screen = 'series0'; typed = ''; fr = 0; fc = 0; menuI = 0;
+      const fs = await window.__recutUi.find('h', 'חבורת המערב הפרוע', '', () => {}, { movie: true, year: 2021, dub: 'sub', versions: true });
+      out.vers = (fs.versions || []).join(',') + '|' + window.__recutBothVersions(fs.versions);
+      screen = 'series0'; typed = ''; fr = 0; fc = 0; menuI = 0;
+      const fd = await window.__recutUi.find('h', 'חבורת המערב הפרוע', '', () => {}, { movie: true, year: 1990, dub: 'sub' });
+      screen = 'series0'; typed = ''; fr = 0; fc = 0; menuI = 0;
+      const fp = await window.__recutUi.find('h', 'סרט בתשלום', '', () => {}, { movie: true });
+      out.dub = [fs.ok && /מתורגם/.test(fs.tileTitle) && !fs.dubNote, fd.ok && fd.dubNote, fp.ok ? 'opened' : /בתשלום/.test(fp.err) && screen === 'filmres'].join('|');
       jump = false; drop = 0;
       // the film button follows its queued item: queued → searching → recording ("עצור") → recorded; "בטל" is its own link
       {
@@ -469,7 +480,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('NAMES', names);
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
-    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
+    && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
   console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok ? 0 : 1);

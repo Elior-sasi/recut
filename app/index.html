@@ -216,7 +216,8 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .vpdet{display:flex;gap:16px;align-items:flex-start}.vpdet img{border-radius:8px;object-fit:cover;background:#26262a;flex:0 0 auto}
 .vptitle{font-size:18px;font-weight:600}.vpchips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .vpchips button{background:#232326;border:1px solid var(--line);border-radius:8px;padding:6px 12px;color:inherit;cursor:pointer;font:inherit;min-height:36px}
-.vpchips button[aria-pressed=true]{outline:2px solid #6ea8ff;background:#33333a}
+.vpchips button[aria-pressed=true],.vpchips button[aria-checked=true]{outline:2px solid #6ea8ff;background:#33333a}
+.vpchips button[aria-checked=true]::before{content:"✓ "}
 .vpeps{list-style:none;margin:6px 0;padding:0;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow:auto}
 .vpeps li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--line)}.vpeps li:last-child{border-bottom:0}
 .vpeps input{width:20px;height:20px}.vpeps .e{width:38px;color:var(--dim)}.vpeps .nm{flex:1}.vpeps .st{font-size:12px}.vpeps .ok{color:#8fd19e}.vpeps .no{color:#e0a35c}
@@ -484,6 +485,9 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
             <div id="vpTitle" class="vptitle"></div>
             <div id="vpMeta" class="tvnote"></div>
             <div id="vpSeasons" class="vpchips" role="group" aria-label="עונות"></div>
+            <div id="vpDub" class="vpchips" role="radiogroup" aria-label="גרסת הסרט" hidden>
+              <button type="button" role="radio" data-dub="">לא משנה</button><button type="button" role="radio" data-dub="dub">מדובב</button><button type="button" role="radio" data-dub="sub">מתורגם</button>
+            </div>
             <div id="vpCheck" class="tvnote" role="status" aria-live="polite"></div>
             <ul id="vpEps" class="vpeps" aria-label="פרקים"></ul>
             <div class="tvrow">
@@ -587,6 +591,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <label>בדיקה: הקלד בשדה החיפוש שפתוח בטלוויזיה <input type="text" id="tvTypeTxt" dir="auto" aria-label="טקסט להקלדה בסטרימר" style="width:200px"></label>
         <button class="btn" id="tvType">הקלד</button>
         <button class="btn" id="tvFindAdb">🔎 חפש ובחר פרק (ADB)</button>
+        <button class="btn" id="tvFindFilm">🎬 חפש סרט (ADB)</button>
         <label>פרק <input type="text" id="tvFindEp" dir="auto" placeholder="3 / האחרון" aria-label="איזה פרק לבחור" style="width:90px"></label>
       </div>
       <div class="tvrow" role="group" aria-label="שלט לסטרימר">
@@ -4035,6 +4040,7 @@ if (NATIVE_APP) (() => {
       if (pieces.length > 1) { const j = await joinPieces(pieces, it.title, total); if (j) card0 = j; else it.note = (it.note ? it.note + ' · ' : '') + 'החלקים נשארו נפרדים (החיבור נכשל)'; }
       finish(card0, total);
     };
+    ctl.itemId = it.id; // which item this recording is: its stop button in the list stops this one only (2.12)
     await ctl.start({ name: it.title, stopAfter, reconnect: true, onDone: (card, recSec) => onPiece(card, recSec, ctl) });
     liveGuard(it, ctl);
   }
@@ -4405,7 +4411,7 @@ if (NATIVE_APP) (() => {
     const t = Math.max(now, ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
     const nid = uid();
     store.items.push({ id: nid, type: 'catchup', byName: true, title, which: String(o.which || '').trim().slice(0, 80), ch: String(o.ch || '').trim().slice(0, 60), chId: 'byname', num: null,
-      air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending', movie: !!o.movie, year: o.year || '' });
+      air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending', movie: !!o.movie, year: o.year || '', dub: /^(dub|sub)$/.test(o.dub || '') ? o.dub : '' });
     save();
     const qi = store.items.find(i => i.id === nid);
     return { ok: true, id: nid, when: queuedWhen(qi), msg: 'בתור: "' + title + '" ' + (o.movie ? 'מ-VOD' : 'מהצפייה החוזרת') + ' · ' + queuedWhen(qi) + (ready.tv && (ready.ai || window.__recutAdbOn) ? '' : ' (ממתין לסטרימר)') };
@@ -4424,7 +4430,11 @@ if (NATIVE_APP) (() => {
     if (!it) return { ok: false, err: 'כבר לא בתור' };
     if (it.status === 'pending') { store.items = store.items.filter(i => i !== it); save(); return { ok: true, msg: 'בוטל: ' + it.title }; }
     if (it.status === 'starting' && it.type === 'catchup') { it.abort = true; it.note = 'עוצר…'; save(); return { ok: true, msg: 'עוצר: ' + it.title }; }
-    if (it.status === 'recording') { const ctl = sources.find(x => x.recording()); if (ctl) ctl.stop(); return { ok: true, msg: 'ההקלטה נעצרה: ' + it.title }; }
+    if (it.status === 'recording') {
+      const ctl = sources.find(x => x.recording() && x.itemId === it.id); // only this item's recording (2.12: any recording was stopped - a VOD series too)
+      if (ctl) { ctl.stop(); return { ok: true, msg: 'ההקלטה נעצרה: ' + it.title }; }
+      it.status = 'failed'; it.note = 'לא הוקלט (ההקלטה כבר לא רצה)'; save(); return { ok: true, msg: 'כבר לא הקליט: ' + it.title };
+    }
     return { ok: false, err: 'כבר לא בתור' };
   }
   window.__recutCancelQueued = cancelQueued;
@@ -4519,7 +4529,7 @@ if (NATIVE_APP) (() => {
     const adbFind = st.list && st.list.some(t => t.adb);
     if (adbFind) {
       const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
-      if (it.movie) opt = { movie: true, year: it.year || '' };
+      if (it.movie) opt = { movie: true, year: it.year || '', dub: it.dub || '' };
       else if (!it.byName) opt = Object.assign({}, opt, { air: it.air });
       let r = null, ftvTried = false; it.svc = '';
       // FREE TV first for the free channels (כאן 11 / 12 / 13 / 14 / i24 - 14 days back) and for titles found there before
@@ -4552,7 +4562,7 @@ if (NATIVE_APP) (() => {
         if (r.ok) { it.svc = 'sting'; break; }
       }
       if (it.abort) { catchRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); return; }
-      if (r && r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא' + (it.svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : ''); save(); }
+      if (r && r.ok) { nav = { ok: true }; uiMin = r.min; it.note = 'נמצא' + (it.svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || it.title) + (r.min ? ' (' + r.min + ' דק\')' : '') + (r.dubNote ? ' · ' + r.dubNote : ''); if (r.dubNote) notify('🎬 ' + it.title + ': ' + r.dubNote); save(); }
       // Elior 2.12: when ADB's search didn't find it, the AI only wandered through the menus (30 steps back and forth, the TV
       // moving by itself) and never found it either - stop with "not found" instead (cfg.aiFallback brings it back)
       else if (cfg.aiFallback !== true) {
@@ -4589,6 +4599,7 @@ if (NATIVE_APP) (() => {
     if (it.svc === 'ftv' && nav && nav.ok) { it.note = 'FREE TV: מכין את הנגן מההתחלה…'; save(); await ftvAnim(host, true); if (!(await ftvReadyAtStart(host, false))) { it.note = 'FREE TV: הנגן לא נעצר ב-00:00'; save(); } }
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
     notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
+    ctl.itemId = it.id;
     await ctl.start({
       name: it.movie ? it.title + (it.year ? ' (' + it.year + ')' : '') : it.title + ' (' + catchDate(it.air) + ')', stopAfter: Math.round(maxS),
       onDone: async (card, recSec) => {
@@ -4868,9 +4879,11 @@ if (NATIVE_APP) (() => {
     // (not a page button: "הוספה לרשימה" has an icon glyph inside its focus - seen live)
     const inside = !title && !dur ? u.nodes.filter(n => n.text && !n.focused && !/^widget_actionmenu/.test(n.id) && /[א-תA-Za-z0-9]/.test(n.text) && n.b.cx >= f.x1 && n.b.cx <= f.x2 && n.b.cy >= f.y1 && n.b.cy <= f.y2 + 40).sort((a, b) => a.b.y1 - b.b.y1) : [];
     if (!title && !dur && !inside.length) return null;
-    if (!title && !dur) return { title: inside[0].text, info: inside.slice(1).map(n => n.text).join(' | '), ep: null, min: null, loose: true };
+    // a "בתשלום" / ₪ tag on the tile (seen live 2.12 in the VOD row) - OK there opens a purchase, not the film
+    const paid = u.nodes.some(n => n.id === 'widget_generic_content_item_logo_tag' && /בתשלום|₪/.test(n.text || '') && n.b.cx >= f.x1 - 5 && n.b.cx <= f.x2 + 5 && n.b.cy >= f.y1 - 5 && n.b.cy <= f.y2 + 5);
+    if (!title && !dur) return { title: inside[0].text, info: inside.slice(1).map(n => n.text).join(' | '), ep: null, min: null, loose: true, paid };
     const mins = dur && /(\d+)\s*דק/.exec(dur.text);
-    return { title: title ? title.text : '', info: dur ? dur.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null };
+    return { title: title ? title.text : '', info: dur ? dur.text : '', ep: epNum(title && title.text) || epNum(dur && dur.text), min: mins ? +mins[1] : null, paid };
   }
   // a long season row ends in a "הצג הכל / 54 נוספים" tile: OK opens a grid of all episodes (seen live: 4 a row, RTL, episode 1 top right)
   const isMore = t => !!t && /נוספים|הצג הכל/.test((t.title || '') + ' ' + (t.info || ''));
@@ -5155,9 +5168,21 @@ if (NATIVE_APP) (() => {
         note('בוחר את ' + (S ? 'עונה ' + S : 'התוצאה') + ' בשורת VOD…');
         const sRe = S ? new RegExp('עונה\\s*' + S + '(\\D|$)') : null;
         const tried = new Set();
-        for (let k = 0; k < 4; k++) {
-          const t = await uiRowWalk(host, /^\s*VOD\s*$/i, t => !tried.has(t.title + '|' + t.info) && (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) && (!sRe || sRe.test(t.title + ' ' + t.info)));
-          if (!t) return { ok: false, err: 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size ? ' (משנה ' + opt.year + ')' : '') };
+        const named = t => (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) && (!sRe || sRe.test(t.title + ' ' + t.info));
+        // Elior 2.12: dubbed / subtitled chosen per film - that version first; the other one only when it isn't there (noted)
+        const dubRe = opt.dub === 'dub' ? /מדובב/ : opt.dub === 'sub' ? /מתורגם/ : null;
+        let prefGone = !dubRe;
+        // the check button (Elior 2.12: the choice only for films that have both versions): which versions the row has
+        let versions = null;
+        if (opt.movie && opt.versions) { const seen = new Set(); await uiRowWalk(host, /^\s*VOD\s*$/i, x => { if (!x.paid && named(x)) seen.add(x.title); return false; }); versions = [...seen]; }
+        for (let k = 0; k < 5; k++) {
+          const base = t => !tried.has(t.title + '|' + t.info) && !t.paid && named(t);
+          let t = !prefGone ? await uiRowWalk(host, /^\s*VOD\s*$/i, x => base(x) && dubRe.test(x.title)) : null;
+          if (!t) { prefGone = true; t = await uiRowWalk(host, /^\s*VOD\s*$/i, base); }
+          if (!t) {
+            const paidOnly = !tried.size && await uiRowWalk(host, /^\s*VOD\s*$/i, x => x.paid && named(x));
+            return { ok: false, err: paidOnly ? '"' + title + '" נמצא רק בתשלום (לא הקלטתי)' : 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size && opt.year ? ' (משנה ' + opt.year + ')' : '') };
+          }
           tried.add(t.title + '|' + t.info);
           await uiKeys(['ok'], host); await U.sleep(2500);
           if (!opt.movie) break;
@@ -5168,7 +5193,8 @@ if (NATIVE_APP) (() => {
           const yr = (/\b(19|20)\d\d\b/.exec(sub) || [])[0];
           if (opt.year && yr && Math.abs(+yr - +opt.year) > 1) { note('זה מ-' + yr + ', לא מ-' + opt.year + ' - בודק את הבא…'); await uiKeys(['back'], host); await U.sleep(1800); continue; }
           const info = u.nodes.map(n => n.text || '').join(' | '); const m = /(\d+)\s*דק/.exec(info);
-          return { ok: true, ep: null, min: m ? +m[1] : null, tileTitle: ((u.nodes.find(n => n.id === 'widget_actionmenu_content_info_title') || {}).text) || t.title, onPage: true };
+          const dubNote = dubRe && !dubRe.test(t.title) ? 'לא היה ' + (opt.dub === 'dub' ? 'מדובב' : 'מתורגם') + ' - ' + ((/(מדובב|מתורגם)/.exec(t.title) || [])[1] ? 'הוקלט ' + /(מדובב|מתורגם)/.exec(t.title)[1] : 'הוקלטה הגרסה שיש') : '';
+          return { ok: true, ep: null, min: m ? +m[1] : null, dubNote, versions, tileTitle: ((u.nodes.find(n => n.id === 'widget_actionmenu_content_info_title') || {}).text) || t.title, onPage: true };
         }
       }
     }
@@ -5677,8 +5703,21 @@ if (NATIVE_APP) (() => {
       li.appendChild(b); $('vpRes').appendChild(li);
     }
   };
+  // dubbed / subtitled per film (Elior 2.12), remembered by title (localStorage recutDubOf)
+  const dubMap = () => { try { return JSON.parse(localStorage.getItem('recutDubOf') || '{}'); } catch (_) { return {}; } };
+  function dubOf(title) { return dubMap()[U.loose(title)] || ''; }
+  function dubSet(title, v) { const m = dubMap(); if (v) m[U.loose(title)] = v; else delete m[U.loose(title)]; try { localStorage.setItem('recutDubOf', JSON.stringify(m)); } catch (_) {} }
+  window.__recutDub = { of: dubOf, set: dubSet };
+  const bothVersions = vs => !!vs && vs.some(v => /מדובב/.test(v)) && vs.some(v => /מתורגם/.test(v));
+  window.__recutBothVersions = bothVersions;
+  function dubShow(title) {
+    const box = $('vpDub'), cur = dubOf(title); box.hidden = false;
+    box.querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', String(b.dataset.dub === cur)); b.classList.toggle('on', b.dataset.dub === cur); b.tabIndex = b.dataset.dub === cur ? 0 : -1;
+      b.onclick = () => { dubSet(title, b.dataset.dub); dubShow(title); b.focus(); };
+      b.onkeydown = e => { const bs = [...box.querySelectorAll('button')], i = bs.indexOf(b); const d = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0; if (d) { e.preventDefault(); bs[(i + d + 3) % 3].click(); } }; });
+  }
   async function vpOpen(h) {
-    VP.hit = h; VP.have = null; VP.eps = []; VP.svc = '';
+    VP.hit = h; VP.have = null; VP.eps = []; VP.svc = ''; $('vpDub').hidden = true;
     $('vpDet').hidden = false; $('vpRes').innerHTML = ''; vpStat('');
     $('vpTitle').textContent = h.title; $('vpPoster').src = h.poster || ''; $('vpPoster').alt = 'פוסטר של ' + h.title;
     $('vpMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
@@ -5739,11 +5778,15 @@ if (NATIVE_APP) (() => {
     const appLink = LS.get('recutTvApp', '');
     if (appLink) { $('vpCheck').textContent = '📺 פותח את STING+…'; await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); }
     const movie = VP.hit.media === 'movie';
-    const r = await uiFindByName(undefined, VP.hit.title, movie ? '' : 'עונה ' + VP.S, m => { $('vpCheck').textContent = '📺 ' + m; }, movie ? { movie: true } : { list: true });
+    const r = await uiFindByName(undefined, VP.hit.title, movie ? '' : 'עונה ' + VP.S, m => { $('vpCheck').textContent = '📺 ' + m; }, movie ? { movie: true, year: VP.hit.year, dub: dubOf(VP.hit.title), versions: true } : { list: true });
     $('vpSting').disabled = false;
     if (!r.ok) { $('vpCheck').textContent = '⚠️ ' + r.err; return; }
     VP.svc = 'sting';
-    if (movie) { $('vpCheck').textContent = '✅ נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : ''); VP.movieMin = r.min; return; }
+    if (movie) {
+      const both = bothVersions(r.versions);
+      $('vpCheck').textContent = '✅ נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : '') + (both ? ' · יש מדובב ומתורגם - בחר גרסה' : r.dubNote ? ' · ' + r.dubNote : '');
+      VP.movieMin = r.min; if (both) dubShow(VP.hit.title); else $('vpDub').hidden = true; return;
+    }
     VP.have = r.list || [];
     $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨STING+⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨STING+⁩';
     vpRenderEps();
@@ -5782,7 +5825,7 @@ if (NATIVE_APP) (() => {
     if (VP.hit.media === 'movie') {
       const b = $('vpRec');
       if (b.dataset.qid) { $('vpCheck').textContent = 'כבר בתור - לביטול לחץ "' + $('vpRecX').textContent + '" שליד הכפתור'; return; } // Elior's mockup: cancel is its own link, a second press does nothing
-      const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year });
+      const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year, dub: dubOf(VP.hit.title) });
       $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err;
       if (r.ok) vpRecQueued(r); return;
     }
@@ -6073,6 +6116,7 @@ if (NATIVE_APP) (() => {
       if (started) vod.playAts = { 0: 2 }; // the file starts after the loading black at the very beginning
     }
     const recT0 = Date.now();
+    ctl.itemId = item ? item.id : 'vod';
     await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
     if (vod && vod.ftv) vod.t0 = recT0; // FREE TV: times count from the file's start
     if (ftvReady && vod) { await U.sleep(1200); const okAt = Date.now(); await ftvGo(host); (vod.playAts = vod.playAts || {})[0] = (okAt - recT0) / 1000 + 0.3; vod.seen[0] = { S, E: E0 }; setTimeout(() => learnPlaying(host, FTV_PKG).catch(() => {}), 8000); }
@@ -6550,6 +6594,10 @@ if (NATIVE_APP) (() => {
     if (v && v.ftv) ftvAnim(v.host, false); // Android's animations back as they were
     try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' עצירה: ' + ((v && v.stopWhy) || 'ידני / מגבלת זמן') + (v ? ' · פרקים ' + v.live.length + '/' + v.N : '')); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
     $('vStart').disabled = false; $('vStop').disabled = true; $('vPauseNow').disabled = true; $('vPauseEnd').disabled = true;
+    // Elior 2.12 live: Dragon Ball GT 5-10 stopped after 7.5 min with no reason known (not the VOD form's "עצור", not an episode end)
+    // and it went on with 11-16 as if 5-10 were done, saving 7.5 min as "פרק 5". A stop like that is handled as a pause:
+    // the finished episodes are saved, the one cut in the middle and the rest wait for "המשך סדרה"
+    if (v && (v.adb || v.ftv) && !v.pause && !v.userStop && !v.stopWhy && v.live.length < v.N) { /* ADB-driven runs know each episode's end */ v.pause = true; v.stopWhy = 'נעצרה באמצע (לא בסוף פרק) - הושהתה'; notify('Recut - הקלטת הסדרה נעצרה באמצע', v.name + ': הפרקים שהסתיימו נשמרים, השאר ממתינים ל"המשך סדרה"'); }
     // paused: keep only the episodes that finished; the one cut in the middle is dropped and recorded again later
     const pausing = !!(v && v.pause);
     const Nlim = pausing ? Math.min(v.N, v.live.length) : (v ? v.N : 0);
@@ -6713,7 +6761,7 @@ if (NATIVE_APP) (() => {
     if (rec.length) { rec.forEach(x => x.stop()); notify('Recut', 'ההקלטה נעצרה'); return; }
     const ctl = sources.find(x => x.kind === 'hdmi') || sources[0];
     if (!ctl) { notify('Recut', 'אין מקור פתוח להקלטה - פתח מקור HDMI או מסך'); R.bg.show(); return; }
-    ctl.start(); notify('Recut', 'מקליט: ' + ctl.label);
+    ctl.itemId = null; ctl.start(); notify('Recut', 'מקליט: ' + ctl.label);
   });
 
   /* ---------- the dialog ---------- */
@@ -7116,7 +7164,7 @@ if (NATIVE_APP) (() => {
       }
       if (it.status === 'recording') {
         const b = el('button', 'btn'); b.textContent = '■ עצור';
-        b.onclick = () => { const ctl = sources.find(x => x.recording()); if (ctl) ctl.stop(); };
+        b.onclick = () => { cancelQueued(it.id); setTimeout(renderSched, 300); }; // this item's own recording only (2.12: it stopped a running VOD series)
         act.appendChild(b);
       }
       row.append(t, mid, act); box.appendChild(row);
@@ -7264,6 +7312,16 @@ if (NATIVE_APP) (() => {
     const r = await window.__recutUi.find(undefined, t, /^\d+$/.test(ep) ? 'פרק ' + ep : ep, m => { $('tvStat').textContent = '⏳ ' + m; });
     $('tvFindAdb').disabled = false;
     $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + r.min + ' דקות)' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
+  };
+  // a film, for testing (Elior 2.12): search → the VOD row → the film's page; stops there, "לצפייה" isn't pressed
+  $('tvFindFilm').onclick = async () => {
+    const t = $('tvTypeTxt').value.trim();
+    if (!t) { $('tvStat').textContent = '⚠️ כתוב שם של סרט בשדה'; return; }
+    if (!window.__recutUi) return;
+    $('tvFindFilm').disabled = true;
+    const r = await window.__recutUi.find(undefined, t, '', m => { $('tvStat').textContent = '⏳ ' + m; }, { movie: true, dub: window.__recutDub ? window.__recutDub.of(t) : '' }).catch(e => ({ ok: false, err: e.message }));
+    $('tvFindFilm').disabled = false;
+    $('tvStat').textContent = r.ok ? '✅ בדף הסרט: ' + (r.tileTitle || t) + (r.min ? ' (' + r.min + ' דקות)' : '') + (r.dubNote ? ' · ' + r.dubNote : '') + ' - "לצפייה" לא נלחץ' : '⚠️ ' + r.err;
   };
   // the capture card's sound can go dead (seen: digital silence on every channel until the streamer's HDMI was replugged).
   // Toggling the streamer's surround setting makes it set up its HDMI sound again - the same as a replug, without the cable.
@@ -7500,6 +7558,7 @@ if (NATIVE_APP) (() => {
           const busy = window.__recutSeriesBusy && window.__recutSeriesBusy();
           const onAir = !p || norm(p.title).includes(norm(SR && SR.title || '')) || norm(SR && SR.title || '-').includes(norm(p.title));
           const nm = SR && SR.id && SR.title && !busy && onAir ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
+          ctl.itemId = null;
           await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
           res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
         } else if (c === 'cancel') {
@@ -8249,8 +8308,8 @@ if (NATIVE_APP) (() => {
       if (!(st && st.list && st.list.some(t => t.adb))) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
       const appLink = LS.get('recutTvApp', '');
       if (appLink) { await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); }
-      const r = await window.__recutUi.find(undefined, String(a.title || ''), a.movie ? '' : 'עונה ' + (+a.S || 1), () => {}, a.movie ? { movie: true } : { list: true });
-      return r.ok ? { ok: true, list: r.list || null, min: r.min || null } : { ok: false, err: r.err };
+      const r = await window.__recutUi.find(undefined, String(a.title || ''), a.movie ? '' : 'עונה ' + (+a.S || 1), () => {}, a.movie ? { movie: true, year: a.year || '', dub: window.__recutDub.of(String(a.title || '')), versions: true } : { list: true });
+      return r.ok ? { ok: true, list: r.list || null, min: r.min || null, dubNote: r.dubNote || '', both: window.__recutBothVersions(r.versions), dub: a.movie ? window.__recutDub.of(String(a.title || '')) : '' } : { ok: false, err: r.err };
     },
     async vpFollow(a) { return window.__recutFollow ? window.__recutFollow.add({ title: String(a.title || '').slice(0, 80), tmdb: +a.tmdb || null, S: +a.S || 1, poster: String(a.poster || ''), fromEp: +a.fromEp || 1 }) : { ok: false, err: 'לא זמין' }; },
     async vodSched(a) {
@@ -8339,7 +8398,9 @@ if (NATIVE_APP) (() => {
       catch (e) { return { ok: false, err: e.message || String(e) }; }
     },
     async watchAdd(a) { return addWatch(a.q, a.act); },
-    async catchName(a) { return queueCatchByName(a); },
+    async catchName(a) { if (a.movie && a.dub == null) a.dub = window.__recutDub.of(String(a.title || '')); return queueCatchByName(a); },
+    async dubOf(a) { return { ok: true, v: window.__recutDub.of(String(a.title || '')) }; },
+    async dubSet(a) { window.__recutDub.set(String(a.title || ''), /^(dub|sub)$/.test(a.v || '') ? a.v : ''); return { ok: true }; },
     async watchDel(a) { return delWatch(String(a.id || '')); }
   };
 

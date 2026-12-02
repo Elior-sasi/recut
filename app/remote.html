@@ -248,6 +248,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
       <div id="vdSeasons" class="vdchips" role="group" aria-label="עונות"></div>
       <p id="vdChk" class="m" role="status" aria-live="polite" style="margin:6px 0"></p>
       <ul id="vdEps" class="vdeps" aria-label="פרקים"></ul>
+      <label id="vdDubL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0" hidden>גרסת הסרט: <select id="vdDub" style="min-height:44px;font:inherit"><option value="">לא משנה</option><option value="dub">מדובב</option><option value="sub">מתורגם</option></select></label>
       <label id="vdCropL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0"><input type="checkbox" id="vdCrop" style="width:24px;height:24px"> ✂️ להסיר שוליים שחורים (למשל 4:3)</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
         <button id="vdGo" class="primary" style="flex:1">הקלט</button>
@@ -882,6 +883,7 @@ $('vdForm').onsubmit = async e => {
     b.onclick = () => vdOpen(h); li.appendChild(b); $('vdRes').appendChild(li);
   }
 };
+$('vdDub').onchange = () => { if (VD.hit) vdCall('dubSet', { title: VD.hit.title, v: $('vdDub').value }); };
 async function vdOpen(h) {
   Object.assign(VD, { hit: h, have: null, eps: [], movieMin: null });
   $('vdRes').innerHTML = ''; $('vdDet').hidden = false; $('vdChk').textContent = ''; $('vdEps').innerHTML = ''; $('vdSeasons').innerHTML = '';
@@ -893,6 +895,7 @@ async function vdOpen(h) {
   okReset($('vdGo')); delete $('vdGo').dataset.lbl; $('vdGo').removeAttribute('aria-label');
   $('vdAll').hidden = movie; $('vdFollow').hidden = movie; $('vdGo').textContent = movie ? 'הקלט את הסרט' : 'הקלט';
   $('vdWhen').hidden = movie; $('vdWhenL').hidden = movie; $('vdCropL').hidden = movie; $('vdCrop').checked = false; if (!movie) vdWhenFill();
+  $('vdDubL').hidden = true; // only after "בדוק ב-STING+" found both versions (Elior 2.12)
   if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + VD.runtime + ' דקות'; return; }
   for (const sn of (d.ok ? d.seasons : [])) { const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.onclick = () => vdSeason(sn.n); $('vdSeasons').appendChild(b); }
   if (d.ok && d.seasons.length) vdSeason(d.seasons[0].n);
@@ -921,10 +924,10 @@ $('vdSting').onclick = async () => {
   if (!VD.hit) return;
   $('vdChk').textContent = 'בודק ב-⁨STING+⁩… (הטלוויזיה תזוז כחצי דקה)'; $('vdSting').disabled = true;
   const movie = VD.hit.media === 'movie';
-  const r = await vdCall('vpCheck', { title: VD.hit.title, S: VD.S, movie });
+  const r = await vdCall('vpCheck', { title: VD.hit.title, S: VD.S, movie, year: VD.hit.year });
   $('vdSting').disabled = false;
   if (!r.ok) { $('vdChk').textContent = r.err || 'הבדיקה לא הצליחה'; return; }
-  if (movie) { VD.movieMin = r.min; $('vdChk').textContent = 'נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : ''); return; }
+  if (movie) { VD.movieMin = r.min; $('vdChk').textContent = 'נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : '') + (r.both ? ' · יש מדובב ומתורגם - בחר גרסה' : r.dubNote ? ' · ' + r.dubNote : ''); $('vdDubL').hidden = !r.both; if (r.both) $('vdDub').value = r.dub || ''; return; }
   VD.have = r.list || []; $('vdChk').textContent = VD.have.length ? 'ב-⁨STING+⁩: ' + VD.have.length + ' פרקים בעונה ' + VD.S : 'לא מצאתי את עונה ' + VD.S + ' ב-⁨STING+⁩'; vdEps();
 };
 // Elior 2.12: the pressed button itself shows it worked (green "✓ …"); a queued film's button cancels it on a second press
@@ -935,7 +938,7 @@ $('vdGo').onclick = async () => {
   const b = $('vdGo');
   if (b.dataset.qid) { const r = await cmd('cancel', { id: b.dataset.qid }); okReset(b); b.textContent = 'הקלט את הסרט'; return r; }
   if (VD.hit.media === 'movie') {
-    const r = await cmd('catchName', { title: VD.hit.title, which: '', len: VD.movieMin || VD.runtime || 120, movie: true, year: VD.hit.year });
+    const r = await cmd('catchName', { title: VD.hit.title, which: '', len: VD.movieMin || VD.runtime || 120, movie: true, year: VD.hit.year, dub: $('vdDubL').hidden ? undefined : $('vdDub').value });
     if (r && r.ok) { okBtn(b, '✓ בתור · ' + (r.when || '') + ' - לחץ לביטול', true); if (r.id) b.dataset.qid = r.id; b.setAttribute('aria-label', 'נוסף לתור. לחץ כדי לבטל'); }
     return;
   }
