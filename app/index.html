@@ -5925,9 +5925,9 @@ if (NATIVE_APP) (() => {
       // were missed): the buttons are lit over the DRM-black credits → LEFT to "צפייה עד הסוף" + OK, once per episode
       if (v.ftv && !v.navBusy && !v.shotBusy && now - lastEnd > v.L * 800 && now - (v.shotAt || 0) > 1500 && v.wtEnd !== v.live.length && !window.__recutUiSim && R.tv.litBox) {
         v.shotBusy = true; v.shotAt = now;
-        R.tv.litBox(v.host, [0.09, 0.86, 0.38, 0.93]).then(async r => {
+        R.tv.litBox(v.host, [0.27, 0.87, 0.37, 0.92]).then(async r => {
           if (!r || !r.ok || !v.ctl.recording() || v.stopped || v.wtEnd === v.live.length) return;
-          if (r.box > 45 && r.mid < 25) {
+          if (r.box > 90 && r.mid < 25) {
             v.wtEnd = v.live.length;
             await R.tv.keysFast(['left', 'ok'], v.host, 150);
             try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + v.live.length) + ': כפתורי הסיום של FREE TV - בחרתי "צפייה עד הסוף"'); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
