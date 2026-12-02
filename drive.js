@@ -19,6 +19,8 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   };
   let q = readJson('drive-queue.json', { items: [] });
   const saveQ = () => { q.items = q.items.slice(-300); writeJson('drive-queue.json', q); };
+  // an upload cut off by a restart (1.12: an update in the middle of episode 27's upload) goes back to the queue
+  for (const it of q.items) if (it.status === 'uploading') { it.status = 'queued'; it.pct = 0; }
   let running = false, authProc = null, current = null;
 
   const connected = () => !!MOCK || (fs.existsSync(conf) && /token\s*=/.test(fs.readFileSync(conf, 'utf8')));

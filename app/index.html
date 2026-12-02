@@ -3137,6 +3137,7 @@ if (NATIVE_APP) {
       const clips = document.querySelectorAll('[data-clip]').length;
       const idleMin = (Date.now() - lastInput) / 60000;
       if (busy || curProgFill || (clips && idleMin < 30) || idleMin < 2) return;
+      try { const ds = window.recut.drive && await window.recut.drive.status(); if (ds && ds.items.some(i => i.status === 'queued' || i.status === 'uploading')) return; } catch (_) {} // not in the middle of a Drive upload
       clearInterval(window.__autoUpdIv);
       bar.firstChild.textContent = 'מתקין את הגרסה החדשה - Recut ייפתח מחדש בעוד רגע';
       try { localStorage.setItem('recutAutoUpdated', String(v)); } catch (_) {}
