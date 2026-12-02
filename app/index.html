@@ -4846,7 +4846,7 @@ if (NATIVE_APP) (() => {
     return B.filter(x => A.has(x)).length / Math.max(B.length, T.length) >= 0.75;
   };
   const stingMap = () => { try { return JSON.parse(localStorage.getItem('recutStingNames') || '{}'); } catch (_) { return {}; } };
-  const stingName = t => stingMap()[U.loose(t)] || '';
+  const stingName = t => String(stingMap()[U.loose(t)] || '').replace(/\s*\([^()]*\)\s*$/, '').trim(); // never with "(מדובב)" - no brackets on STING+'s keyboard
   const rememberSting = (t, sp) => { if (!sp || sp.trim() === String(t || '').trim()) return; /* also ברוטו for בורוטו (same loosely) - typed right the next time */ const m = stingMap(); m[U.loose(t)] = sp; try { localStorage.setItem('recutStingNames', JSON.stringify(m)); } catch (_) {} };
   window.__recutStingName = t => stingName(t) || t;
   window.__recutNameMatch = nameMatch;
@@ -4878,7 +4878,8 @@ if (NATIVE_APP) (() => {
     const wantFree = !opt.air;
     // the show itself, or one of its episodes ("דרגון בול GT - פרק 58", seen live): either way STING+ knows the title - stop typing
     // (also spares typing Latin letters like "GT", which STING+'s Hebrew keyboard doesn't have)
-    const showOf = t => String(t || '').replace(/\s+-\s+פרק\s*\d+.*$/, '').trim();
+    // also without a trailing "(מדובב)" / "(מתורגם)" (Elior 2.12, a film: STING+'s keyboard has no brackets, so typing it ended in the settings)
+    const showOf = t => String(t || '').replace(/\s+-\s+פרק\s*\d+.*$/, '').replace(/\s*\([^()]*\)\s*$/, '').trim();
     const sugg = uu => uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && nameMatch(showOf(n.text), title, opt.alt));
     const typed = await uiType(host, title, sugg);
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
