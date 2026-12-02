@@ -4701,7 +4701,17 @@ if (NATIVE_APP) (() => {
         }
       }
       if (fk) {
-        await fast([...pre, ...pathTo(fk, keyFor(u, ch) || tk), 'ok']);
+        const mv = [...pre, ...pathTo(fk, keyFor(u, ch) || tk)];
+        // UP can leave the keyboard for STING+'s menu (2.12 live: OK landed on the gear → settings, twice) - when the way has an UP,
+        // check where the focus is before OK (the focus may also have jumped onto a suggestion after the read)
+        if (mv.includes('up')) {
+          await fast(mv); await U.sleep(300);
+          const cu = await uiRead(host);
+          const ck = cu && cu.nodes.find(n => n.focused && isKey(n));
+          if (!cu || !cu.nodes.some(isKey)) { uiType.failed = 'המקלדת נעלמה'; return false; }
+          if (!ck || ck.text !== (keyFor(cu, ch) || {}).text) { u = cu; if (pre.length) uiType.back = null; continue; } // not there: plan again from where it is
+          await fast(['ok']);
+        } else await fast([...mv, 'ok']);
         await U.sleep(cur == null ? 600 : 350);
       } else {
         const got = await uiMoveTo(host, uu => keyFor(uu, ch), 25);
