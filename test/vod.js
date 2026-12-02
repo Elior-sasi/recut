@@ -211,7 +211,7 @@ app.whenReady().then(() => setTimeout(async () => {
             if (fr === 4) { if (k === 'up') { fr = 2.5; fc = 0; } continue; } // seen live: the focus jumps onto a suggestion; UP = the buttons
             if (drop > 0 && /left|right/.test(k) && --drop === 0) continue; // one arrow lost on the way
             if (fr === 3) { if (k === 'ok') { screen = 'series'; inEps = false; epI = 0; } if (k === 'up') fr = 2.5; continue; }
-            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) screen = 'vodres'; if (k === 'ok' && fc === 0 && ['חבורת המערב הפרוע', 'סרט בתשלום', 'סרט שנקנה'].includes(typed)) { screen = 'filmres'; fi = 0; } continue; }
+            if (fr === 2.5) { if (k === 'left') fc = 1; if (k === 'right') fc = 0; if (k === 'up') { fr = 2; fc = 0; } if (k === 'down' && typed.includes('ברוטו')) fr = 3; if (k === 'ok' && fc === 1) typed = ''; if (k === 'ok' && fc === 0 && typed.includes('ברוטו')) screen = 'vodres'; if (k === 'ok' && fc === 0 && (['סרט בתשלום', 'סרט שנקנה'].includes(typed) || typed.length >= 5 && 'חבורת המערב הפרוע'.startsWith(typed))) { screen = 'filmres'; fi = 0; } continue; }
             if (k === 'left') fc = Math.min(14, fc + 1); if (k === 'right') fc = Math.max(0, fc - 1);
             if (k === 'up') fr = fr === 0 || (fr === 2 && fc === 0) ? -1 : fr - 1; // seen live 2.12: UP from row 1 and from ⌫ = the menu's magnifier
             if (k === 'down') { if (fr === 2) { fr = 2.5; fc = 0; } else fr = fr + 1; }

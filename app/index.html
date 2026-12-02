@@ -4789,7 +4789,8 @@ if (NATIVE_APP) (() => {
       return keys.find(k => k.text === ch) || null;
     };
     // the text in the search box as it is (trailing spaces kept); null when STING+ doesn't show the field
-    const boxText = uu => { const st = uu && uu.nodes.find(n => n.id === 'widget_search_text'); return st ? String(st.text || '').replace(/_+$/, '') : null; };
+    // no box node while the keyboard shows = an empty box (seen live 2.12 on a fresh search screen)
+    const boxText = uu => { const st = uu && uu.nodes.find(n => n.id === 'widget_search_text'); return st ? String(st.text || '').replace(/_+$/, '') : uu && uu.nodes.some(isKey) ? '' : null; };
     // Elior 2.12 ("much faster"): one screen read per letter (each read ~2s) - the arrows + OK go out together in one ADB call,
     // and the read after it shows the box (did the letter land?), the suggestions and where the focus is now
     const fast = ks => !ks.length ? Promise.resolve() : (!window.__recutUiSim && R.tv.keysFast) ? R.tv.keysFast(ks, host, 70) : uiKeys(ks, host);
@@ -5117,7 +5118,8 @@ if (NATIVE_APP) (() => {
     const boxNow = uu => String(((uu.nodes.find(n => n.id === 'widget_search_text') || {}).text) || '').replace(/_+$/, '');
     const sugg = uu => { const bx = U.norm(boxNow(uu)); return uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.norm(showOf(n.text)).startsWith(bx) && nameMatch(showOf(n.text), title, opt.alt)); };
     // a spelling being tried (vodOnly): type it whole - a loose match would just switch back to the spelling that had no VOD (2.12 live)
-    const typed = await uiType(host, title, opt.vodOnly ? null : sugg);
+    const typed = await uiType(host, title, opt.vodOnly || opt.whole ? null : sugg);
+    let partial = '';
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
     if (typed.hit && wantFree) {
       // STING+'s own spelling (ברוטו, not בורוטו): finish typing it, then take its free-text search (which has the VOD row)
@@ -5125,7 +5127,11 @@ if (NATIVE_APP) (() => {
       const uu = await uiRead(host);
       const cur = ((uu && uu.nodes.find(n => n.id === 'widget_search_text')) || {}).text || '';
       const done = cur.replace(/_+$/, '');
-      if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); if (!(await uiType(host, sp.slice(done.length)))) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (' + uiType.failed + ')' : '') }; }
+      // Elior 2.12 live (trace): typing on after the suggestion showed is where STING+ moved the focus by itself and the keys
+      // ended in the menu - the free-text search of what's typed so far already lists the title in its VOD row; the whole name
+      // is typed only when it isn't there (opt.whole)
+      if (sp.startsWith(done) && sp.length > done.length && !opt.whole) { partial = done; note('מחפש לפי "' + done + '"…'); }
+      else if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); if (!(await uiType(host, sp.slice(done.length)))) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (' + uiType.failed + ')' : '') }; }
       else if (!sp.startsWith(done)) { // typed "בו" but STING+ says "ברוטו": clear the box ("נקה") and type its own spelling (Elior 2.12)
         note('מתקן ל-"' + sp + '"…');
         const clr = uu2 => uu2.nodes.find(n => n.id === 'widget_notification_action_text' && /נקה/.test(n.text || ''));
@@ -5208,6 +5214,7 @@ if (NATIVE_APP) (() => {
           let t = null;
           for (let j = 0; j < order.length && !t; j++) { t = await uiRowWalk(host, /^\s*VOD\s*$/i, order[j]); if (!t && j === 1 && !prefGone) prefGone = true; }
           if (!t && dubRe) prefGone = true;
+          if (!t && partial && !tried.size) { note('"' + title + '" לא בתוצאות של "' + partial + '" - מקליד את כל השם…'); await uiKeys(['back'], host); await U.sleep(1500); return uiFindByName(host, asked, which, note, Object.assign({}, opt, { whole: true, asked })); }
           if (!t) return { ok: false, err: paidSeen ? '"' + title + '" נמצא רק בתשלום ולא נקנה - לא הקלטתי (לא קונה לבד)' : 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size && opt.year ? ' (משנה ' + opt.year + ')' : '') };
           tried.add(t.title + '|' + t.info);
           await uiKeys(['ok'], host); await U.sleep(2500);
