@@ -50,7 +50,7 @@ jobs:
         run: npx electron test/theme.js
       - name: Self test (phone remote on the home network)
         run: npx electron test/remote.js
-      - name: Prepare the release (one draft up front, so parallel uploads land in it)
+      - name: Clean up broken releases from earlier runs
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,30 +62,24 @@ jobs:
             $names = if ($r.isDraft) { @() } else { gh release view $r.tagName --repo ${{ github.repository }} --json assets --jq '.assets[].name' }
             if ($r.isDraft -or -not ($names -contains 'latest.yml')) { gh release delete $r.tagName --repo ${{ github.repository }} --yes --cleanup-tag; Write-Host "removed $($r.tagName)" }
           }
-          gh release create "v$v" --repo ${{ github.repository }} --draft --title "Recut $v" --notes "Recut $v" --target ${{ github.sha }}
-      - name: Package + publish release
+      - name: Package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --x64 --publish always
-      - name: Make the release public (the app updates from it)
+        run: npx electron-builder --win --x64 --publish never
+      - name: Publish the release (the app updates from it)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # 2.12: GitHub's release LIST stopped showing new releases (stuck at 1.181) - electron-builder looks its draft up there,
+          # didn't find it, made a second one and the installer never reached the published release (1.182-1.186).
+          # Now the files go up with the release itself (by id, no list lookup) and the step fails if latest.yml is missing.
           $v = (Get-Content package.json | ConvertFrom-Json).version
-          # 2.12: GitHub's release list lagged, electron-builder didn't see the prepared draft and made its own - the installer
-          # went into that one and the EMPTY draft was published (1.182-1.185: no update reached the app). So: of all the
-          # releases for this tag, publish the one that has latest.yml and delete the others (release only, the tag stays)
-          $all = @()
-          for ($i = 0; $i -lt 6 -and -not ($all | Where-Object { $_.assets -contains 'latest.yml' }); $i++) {
-            Start-Sleep 5
-            $all = @(gh api "repos/${{ github.repository }}/releases?per_page=30" | ConvertFrom-Json | Where-Object { $_.tag_name -eq "v$v" } | ForEach-Object { [pscustomobject]@{ id = $_.id; assets = @($_.assets | ForEach-Object { $_.name }) } })
-          }
-          $good = $all | Where-Object { $_.assets -contains 'latest.yml' } | Select-Object -First 1
-          if (-not $good) { Write-Host ($all | ConvertTo-Json -Depth 4); throw "no release of v$v has the installer + latest.yml" }
-          foreach ($r in $all) { if ($r.id -ne $good.id) { gh api -X DELETE "repos/${{ github.repository }}/releases/$($r.id)"; Write-Host "removed an empty duplicate $($r.id)" } }
-          gh api -X PATCH "repos/${{ github.repository }}/releases/$($good.id)" -F draft=false -f make_latest=true -f tag_name="v$v" -f target_commitish="${{ github.sha }}" | Out-Null
-          gh release view "v$v" --repo ${{ github.repository }} --json assets --jq '.assets[].name'
+          if (!(Test-Path dist\latest.yml)) { Get-ChildItem dist; throw "dist\latest.yml is missing" }
+          gh release create "v$v" dist\Recut-Setup.exe dist\Recut-Setup.exe.blockmap dist\latest.yml --repo ${{ github.repository }} --title "Recut $v" --notes "Recut $v" --target ${{ github.sha }} --latest
+          $names = gh release view "v$v" --repo ${{ github.repository }} --json assets --jq '.assets[].name'
+          Write-Host $names
+          if (-not ($names -contains 'latest.yml') -or -not ($names -contains 'Recut-Setup.exe')) { throw "v$v went up without the installer" }
       - name: Installer smoke test (silent install, start, uninstall)
         shell: pwsh
         run: |
