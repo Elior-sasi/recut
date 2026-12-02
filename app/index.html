@@ -2223,7 +2223,10 @@ const clipStore = {
 async function restoreClips() {
   const list = clipStore.all(); if (!list.length || !outDir) return 0;
   let n = 0;
-  for (const st of list) {
+  const seenRaw = new Set([...document.querySelectorAll('.card[data-clip]')].map(c => c.clipRaw).filter(Boolean));
+  for (const st of list.slice().reverse()) { // newest first; one card per recording (1.12: the same raw came back twice)
+    if (st.raw && seenRaw.has(st.raw)) { clipStore.del(st.id); continue; }
+    if (st.raw) seenRaw.add(st.raw);
     if (document.querySelector('.card[data-clip]') && [...document.querySelectorAll('.card[data-clip]')].some(c => c.clipId === st.id)) continue;
     try {
       const fh = await outDir.getFileHandle(st.raw);
@@ -2738,7 +2741,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
   // (localStorage recutClips) and opens again with them the next time (restoreClips)
   const clipRaw = opts.raw || (opts.restore && opts.restore.raw) || '';
   const clipId = (opts.restore && opts.restore.id) || ('c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
-  card.clipId = clipId;
+  card.clipId = clipId; card.clipRaw = clipRaw;
   if (opts.restore) {
     const r = opts.restore, ok = x => isFinite(x) && x >= 0 && x <= dur + 0.5;
     if (ok(r.inPt)) inPt = Math.min(r.inPt, dur); if (ok(r.outPt) && r.outPt > inPt) outPt = Math.min(r.outPt, dur);
@@ -3113,7 +3116,8 @@ if (NATIVE_APP) {
     if (sm) sm.insertAdjacentHTML('beforeend', ' · <span dir="ltr">v' + v + '</span>');
   });
   window.recut.onUpdateReady(v => {
-    const bar = document.createElement('div');
+    const old = document.getElementById('updBar'); if (old) old.remove(); // one bar, the newest version (1.12: they stacked)
+    const bar = document.createElement('div'); bar.id = 'updBar';
     bar.setAttribute('role', 'status');
     bar.style.cssText = 'display:flex;align-items:center;gap:12px;padding:10px 16px;background:#173a24;color:#d8ffe3;font-size:14px;border-bottom:1px solid #2c6b42';
     bar.innerHTML = '<span>⬆️ גרסה חדשה של Recut (<span dir="ltr">v' + String(v).replace(/[^\d.]/g, '') + '</span>) הורדה. היא תותקן אוטומטית כשתסגור את התוכנה.</span>';
