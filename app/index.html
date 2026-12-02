@@ -4921,7 +4921,7 @@ if (NATIVE_APP) (() => {
   window.__recutYesName = yesName;
   window.__recutNameMatch = nameMatch;
   async function uiFindByName(host, title, which, note, opt = {}) {
-    const asked = opt.asked || title; if (!opt.air) title = stingName(title) || (!opt.vodOnly && yesName(title)) || title; // a name STING+ spells its own way, learnt before (not for a guide airing: its CatchUp row keeps the channel's spelling - 2.12: CatchUp "בורוטו", VOD "ברוטו")
+    const asked = opt.asked || title; if (!opt.air && !opt.vodOnly) title = stingName(title) || yesName(title) || title; // a spelling being tried (vodOnly) is typed as it is - the remembered one is loosely the same and would replace it (2.12) // a name STING+ spells its own way, learnt before (not for a guide airing: its CatchUp row keeps the channel's spelling - 2.12: CatchUp "בורוטו", VOD "ברוטו")
     const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
     // already on this show (its page, or its all-episodes grid - e.g. right after the previous episode): skip the search
     if (E && !opt.air && !opt.movie && !opt.list) {
@@ -5014,7 +5014,8 @@ if (NATIVE_APP) (() => {
           note('אין שורת VOD ל-"' + title + '" - מנסה "' + v + '"…');
           await uiKeys(['back'], host); await U.sleep(1500);
           const r = await uiFindByName(host, v, which, note, Object.assign({}, opt, { noAlt: true, asked, vodOnly: true }));
-          if (r.ok) { if (!stingMap()[U.loose(asked)]) rememberSting(asked, v); return r; } // STING+'s suggestion was remembered inside; else the spelling that worked
+          // the spelling that has VOD wins, also over one remembered before (2.12 live: an older "בורוטו" stayed and every search went the long way)
+          if (r.ok) { const m = stingMap(); m[U.loose(asked)] = v; try { localStorage.setItem('recutStingNames', JSON.stringify(m)); } catch (_) {} return r; }
         }
         // none: back to this spelling's own results (CatchUp …)
         await uiKeys(['back'], host); await U.sleep(1500);

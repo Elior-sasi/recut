@@ -234,7 +234,7 @@ app.whenReady().then(() => setTimeout(async () => {
       out.grid += '|' + (g4.ok && g4.ep === 28 && typed === '' ? 'direct' : (g4.err || 'ep ' + g4.ep + ' typed ' + typed));
       EPS = 6;
       // TMDB's spelling has no VOD row (2.12 live: "בורוטו" = the channel's CatchUp, VOD = "ברוטו"): the spelling without a ו
-      localStorage.removeItem('recutStingNames');
+      localStorage.setItem('recutStingNames', JSON.stringify({ 'ברט': 'בורוטו' })); // an older wrong one (2.12 live) - replaced by the spelling that has VOD
       screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0;
       const rs0 = sim.reads; const sp1 = await window.__recutUi.find('h', 'בורוטו', 'פרק 3'); out.spellReads = sim.reads - rs0;
       out.spell = (sp1.ok && sp1.ep === 3 ? 'ok' : (sp1.err || 'ep ' + sp1.ep)) + '|' + (JSON.parse(localStorage.getItem('recutStingNames') || '{}')['ברט'] || '');
