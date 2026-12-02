@@ -4519,12 +4519,13 @@ if (NATIVE_APP) (() => {
     const adbFind = st.list && st.list.some(t => t.adb);
     if (adbFind) {
       const plain = String(it.title || '').replace(/\s*[-–:]?\s*(עונה\s*\d+\s*)?פרק\s*\d+.*$/, '').trim() || it.title;
-      if (it.movie) opt = { movie: true };
+      if (it.movie) opt = { movie: true, year: it.year || '' };
       else if (!it.byName) opt = Object.assign({}, opt, { air: it.air });
       let r = null, ftvTried = false; it.svc = '';
       // FREE TV first for the free channels (כאן 11 / 12 / 13 / 14 / i24 - 14 days back) and for titles found there before
       // (Elior 2.12); STING+ first for the rest, FREE TV after it for a title by name
-      const order = it.byName || it.movie ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
+      // films: STING+ first, FREE TV only when STING+ hasn't got it (Elior 2.12) - a remembered FREE TV doesn't change that
+      const order = it.movie ? ['sting', 'ftv'] : it.byName ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
       for (const sv of order) {
         if (it.abort) break;
         if (sv === 'ftv') {
@@ -4782,6 +4783,8 @@ if (NATIVE_APP) (() => {
     // and the read after it shows the box (did the letter land?), the suggestions and where the focus is now
     const fast = ks => !ks.length ? Promise.resolve() : (!window.__recutUiSim && R.tv.keysFast) ? R.tv.keysFast(ks, host, 70) : uiKeys(ks, host);
     const pathTo = (fk, tk) => {
+      // ⌫ is the first key of the bottom row: UP from it leaves for the menu (seen live 2.12) - step onto the space key first
+      if (tk.b.cy < fk.b.cy - 40 && fk.b.cy > 400 && fk.b.cx > 1650) { const sp = { b: { cx: fk.b.cx - 100, cy: fk.b.cy } }; return ['left', ...pathTo(sp, tk)]; }
       const rows = Math.round((tk.b.cy - fk.b.cy) / 102), cols = Math.round((tk.b.cx - fk.b.cx) / 100);
       return [...Array(Math.abs(rows)).fill(rows > 0 ? 'down' : 'up'), ...Array(Math.abs(cols)).fill(cols > 0 ? 'right' : 'left')];
     };
@@ -4806,6 +4809,10 @@ if (NATIVE_APP) (() => {
       if (i >= chars.length) return true;
       const ch = chars[i], tk = keyFor(u, ch);
       let fk = u.focus && u.nodes.find(n => n.focused && isKey(n)), pre = [];
+      if (!fk && u.focus && u.focus.b.cy < 170) { // the focus is up in STING+'s menu (seen live 2.12): DOWN back onto the keyboard
+        let uu = u; for (let d = 0; d < 3 && uu && uu.focus && uu.focus.b.cy < 170; d++) { await uiKeys(['down'], host); await U.sleep(400); uu = await uiRead(host); }
+        if (uu) u = uu; fk = u.focus && u.nodes.find(n => n.focused && isKey(n));
+      }
       if (!fk && u.focus) {
         // STING+ moved the focus onto a suggestion (seen live): back to the keyboard - learnt once (how many UPs, onto which key)
         // learnt per starting row (a suggestion vs. the "חיפוש"/"נקה" buttons need a different number of UPs - 2.12 live: the
@@ -5115,7 +5122,10 @@ if (NATIVE_APP) (() => {
       } else if (!(await uiMoveTo(host, pickRes, 30))) return { ok: false, err: 'לא הצלחתי להגיע לתוצאה' };
     }
     await uiKeys(['ok'], host); await U.sleep(2500);
-    if (opt.movie) { // a film: its page is the target (the watch button has the focus); its length from the info line
+    // a film: its page is the target (the watch button has the focus); its length from the info line. Mapped live 2.12: "חיפוש"
+    // opens the free-text results page (a "VOD" row of films, "אומץ אמיתי / 106 דקות") - not the film's page; the VOD row below opens it
+    const filmPage = uu => uu && uu.nodes.some(n => n.id === 'widget_actionmenu_content_info_title') && uu.nodes.some(n => n.id === 'widget_actionmenu_action_text' && /לצפייה/.test(n.text || ''));
+    if (opt.movie && filmPage(await uiRead(host))) {
       const u = await uiRead(host);
       const info = u ? u.nodes.map(n => n.text || '').join(' | ') : '';
       const m = /(\d+)\s*דק/.exec(info), h = /(\d+)\s*(?:שעות|שעה|ש')\s*(?:ו?-?\s*(\d+)\s*דק)?/.exec(info);
@@ -5144,10 +5154,22 @@ if (NATIVE_APP) (() => {
       if (u0 && u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) {
         note('בוחר את ' + (S ? 'עונה ' + S : 'התוצאה') + ' בשורת VOD…');
         const sRe = S ? new RegExp('עונה\\s*' + S + '(\\D|$)') : null;
-        const t = await uiRowWalk(host, /^\s*VOD\s*$/i, t => (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) && (!sRe || sRe.test(t.title + ' ' + t.info)));
-        if (!t) return { ok: false, err: 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' };
-        await uiKeys(['ok'], host); await U.sleep(2500);
-        if (opt.movie) { const u = await uiRead(host); const info = u ? u.nodes.map(n => n.text || '').join(' | ') : ''; const m = /(\d+)\s*דק/.exec(info); return { ok: true, ep: null, min: m ? +m[1] : null, tileTitle: t.title, onPage: true }; }
+        const tried = new Set();
+        for (let k = 0; k < 4; k++) {
+          const t = await uiRowWalk(host, /^\s*VOD\s*$/i, t => !tried.has(t.title + '|' + t.info) && (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) && (!sRe || sRe.test(t.title + ' ' + t.info)));
+          if (!t) return { ok: false, err: 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size ? ' (משנה ' + opt.year + ')' : '') };
+          tried.add(t.title + '|' + t.info);
+          await uiKeys(['ok'], host); await U.sleep(2500);
+          if (!opt.movie) break;
+          // the film's page: "מערבון, 2010, 106 דקות" - another film with the same name (a remake) → back, the next tile
+          const u = await uiRead(host);
+          if (!filmPage(u)) return { ok: false, err: 'דף הסרט לא נפתח' };
+          const sub = ((u.nodes.find(n => n.id === 'widget_actionmenu_content_info_sub_action_title') || {}).text) || '';
+          const yr = (/\b(19|20)\d\d\b/.exec(sub) || [])[0];
+          if (opt.year && yr && Math.abs(+yr - +opt.year) > 1) { note('זה מ-' + yr + ', לא מ-' + opt.year + ' - בודק את הבא…'); await uiKeys(['back'], host); await U.sleep(1800); continue; }
+          const info = u.nodes.map(n => n.text || '').join(' | '); const m = /(\d+)\s*דק/.exec(info);
+          return { ok: true, ep: null, min: m ? +m[1] : null, tileTitle: ((u.nodes.find(n => n.id === 'widget_actionmenu_content_info_title') || {}).text) || t.title, onPage: true };
+        }
       }
     }
     // a search-results page with a "CatchUp" row: the exact airing by its date and time (guide catch-up), or the episode number
