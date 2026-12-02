@@ -124,7 +124,7 @@ app.whenReady().then(() => setTimeout(async () => {
     const SYN = { 1: 'ברוטו מגיע לאקדמיה הראשונה', 2: 'מפגש עם הנינג׳ות הזקנים בכפר', 3: 'שיעור ראשון בזריקת כוכבים', 4: 'שרדה מגלה סוד על אביו של ברוטו בלילה', 5: 'מבחן הסיום מתקרב והלחץ עולה', 6: 'קרב גדול בשער הכפר בבוקר' };
     const menu = ['ראשי', 'ערוצים', 'ישראלי', 'סרטים', 'סדרות', 'דוקו', 'ילדים', 'CatchUp', '⌕', '⚙'];
     const menuX = i => 1600 - i * 150;
-    let EPS = 6, gi = 0, jump = false, drop = 0, fi = 0;
+    let EPS = 6, gi = 0, jump = false, drop = 0, fi = 0, trimSp = false;
     // mapped live 2.12: "חיפוש" → a results page with a VOD row of films; OK → the film's page ("מערבון, 2010, 106 דקות", "לצפייה" focused)
     const FILMS = [['אומץ אמיתי', 106, 2010], ['חבורת המערב הפרוע (מדובב)', 98, 1990], ['חבורת המערב הפרוע (מדובב)', 92, 2021], ['חבורת המערב הפרוע (מתורגם)', 92, 2021], ['אקדוחנים צעירים', 102, 1988], ['סרט בתשלום', 100, 2020, true], ['סרט שנקנה', 95, 2019, true, true]];
     const sim = {
@@ -137,7 +137,7 @@ app.whenReady().then(() => setTimeout(async () => {
         if (screen === 'search') {
           hub();
           rows.forEach((r, ri) => [...r].forEach((ch, ci) => nodes.push({ text: ch === '␣' ? '⊟' : ch === '⌫' ? '⊠' : ch, id: 'widget_search_CTextView', bounds: B(1683 - ci * 100, 224 + ri * 102, 1767 - ci * 100, 308 + ri * 102), focused: fr === ri && fc === ci })));
-          nodes.push({ text: typed + '_', id: 'widget_search_text', bounds: B(955, 553, 1775, 639) });
+          nodes.push({ text: (trimSp ? typed.replace(/ +$/, '') : typed) + '_', id: 'widget_search_text', bounds: B(955, 553, 1775, 639) });
           nodes.push({ text: 'חיפוש', id: 'widget_notification_action_text', bounds: B(740, 574, 875, 614), focused: fr === 2.5 && fc === 0 });
           nodes.push({ text: 'נקה', id: 'widget_notification_action_text', bounds: B(587, 574, 722, 614), focused: fr === 2.5 && fc === 1 });
           if (typed.includes('ברוטו')) nodes.push({ text: 'ברוטו', id: 'res_title', bounds: B(1400, 700, 1700, 740), focused: fr === 3 });
@@ -275,7 +275,7 @@ app.whenReady().then(() => setTimeout(async () => {
       out.yes = (yy.ok && yy.ep === 2 ? 'ok' : (yy.err || 'ep ' + yy.ep)) + '|' + (sim.reads - rd0 < (out.spellReads || 999) ? 'shorter' : 'longer');
       localStorage.removeItem('recutYesNames');
       // faster typing (Elior 2.12): the focus jumps onto a suggestion after every letter, and one arrow gets lost - still typed right
-      screen = 'search'; typed = ''; fr = 0; fc = 0; jump = true; drop = 3;
+      screen = 'search'; typed = ''; fr = 0; fc = 0; jump = true; drop = 3; trimSp = true; // live 1.181: a trailing space isn't shown in the box
       const reads0 = sim.reads;
       const tt = await window.__recutUi.type('h', 'החברים שלי');
       out.fast = (tt ? 'ok' : 'fail') + '|' + typed + '|' + (sim.reads - reads0);

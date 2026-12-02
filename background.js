@@ -106,11 +106,16 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:code', (_e, code) => tvCode(code));
   ipcMain.handle('tv:tune', (_e, opts) => tvTune(opts));
   ipcMain.handle('tv:key', (_e, key, host) => tvKey(key, host));
-  ipcMain.handle('tv:keys', (_e, keys, host) => tvKeysLive(keys, host));
+  // a trace of every key sent and every screen read (userData/ui-trace.log, ~1MB, the older half kept as .old) - to see later
+  // where a search wandered off to (2.12 live: typing ended in STING+'s settings and nothing showed why)
+  const uiTrace = line => { try { const p = path.join(app.getPath('userData'), 'ui-trace.log'); if (fs.existsSync(p) && fs.statSync(p).size > 1e6) fs.renameSync(p, p + '.old'); fs.appendFileSync(p, new Date().toISOString().slice(11, 23) + ' ' + line + '\n'); } catch (_) {} };
+  const traceKeys = (how, keys) => uiTrace(how + ' ' + (keys || []).join(','));
+  ipcMain.handle('tv:trace', (_e, line) => { uiTrace('note ' + String(line || '').slice(0, 300)); return true; });
+  ipcMain.handle('tv:keys', (_e, keys, host) => { traceKeys('keys', keys); return tvKeysLive(keys, host); });
   ipcMain.handle('tv:text', (_e, text, host) => tvText(text, host));
   // open the live remote before a text box's keyboard opens, so its announcement (field counters) is heard (FREE TV, 2.12)
   ipcMain.handle('tv:imeArm', async (_e, host) => { try { hookIme(); await liveRemote(host); return { ok: true }; } catch (e) { return { ok: false, err: String(e && e.message || e) }; } });
-  ipcMain.handle('tv:keysLive', (_e, keys, host) => tvKeysLive(keys, host));
+  ipcMain.handle('tv:keysLive', (_e, keys, host) => { traceKeys('keysLive', keys); return tvKeysLive(keys, host); });
   // the streamer's on-screen UI through ADB (texts, ids, bounds, which element has focus)
   // STING+ pre-roll ads (Elior 2.12, "הטבח"): the ad is not DRM - ADB's screenshot shows it; the programme itself is black there
   ipcMain.handle('tv:adLit', async (_e, host) => {
@@ -147,7 +152,13 @@ function setup(getWin, iconDir) {
   ipcMain.handle('tv:ui', async (_e, host) => {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t || !t.adb) return { ok: false, err: 'ADB לא מחובר' };
-    try { const r = await adb().uiTree(t.host); if (r) delete r.xml; return r; } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+    try {
+      const r = await adb().uiTree(t.host); if (r) delete r.xml;
+      if (r && r.nodes) { const f = r.nodes.find(n => n.focused), box = r.nodes.find(n => n.id === 'widget_search_text'), sg = r.nodes.filter(n => n.id === 'widget_suggestion_text').map(n => n.text);
+        uiTrace('ui focus=' + (f ? (f.id || f.cls || '') + ':' + JSON.stringify(f.text || '') + f.bounds : '-') + (box ? ' box=' + JSON.stringify(box.text) : '') + (sg.length ? ' sugg=' + JSON.stringify(sg.slice(0, 4)) : '') + ' n=' + r.nodes.length); }
+      else uiTrace('ui fail ' + (r && r.err || ''));
+      return r;
+    } catch (e) { uiTrace('ui err ' + (e && e.message)); return { ok: false, err: String(e && e.message || e) }; }
   });
   // series / season / episode names: TMDB through Unwatch's server (the key stays there, not in this public app)
   const META = 'https://unwatch-one.vercel.app/api/';
@@ -237,6 +248,7 @@ function setup(getWin, iconDir) {
     const list = tvList(), t = (host && list.find(x => x.host === host)) || list[0];
     if (!t || !t.adb) return tvKeysLive(keys, host);
     const map = { ok: 'KEYCODE_DPAD_CENTER', back: 'KEYCODE_BACK', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN' };
+    traceKeys('fast', keys);
     try { return await adb().keys(t.host, (keys || []).map(k => map[k]).filter(Boolean), Math.max(40, Math.min(1000, +gap || 120))); } catch (e) { return { ok: false, err: String(e.message || e) }; }
   });
   ipcMain.handle('tv:status', () => { const l = tvList(); return l.length ? { host: l[0].host, paired: true, list: l.map(t => ({ host: t.host, name: t.name || t.host, adb: !!t.adb })) } : null; });

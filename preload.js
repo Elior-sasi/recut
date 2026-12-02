@@ -67,6 +67,7 @@ contextBridge.exposeInMainWorld('recut', {
     litBox: (host, box) => ipcRenderer.invoke('tv:litBox', host, box),
     anim: (host, off) => ipcRenderer.invoke('tv:anim', host, off),
     keysFast: (keys, host, gap) => ipcRenderer.invoke('tv:keysFast', keys, host, gap),
+    trace: line => ipcRenderer.invoke('tv:trace', String(line || '').slice(0, 300)),
     adb: (host, on) => ipcRenderer.invoke('tv:adb', host, on),
     adbProbe: host => ipcRenderer.invoke('tv:adbProbe', host),
     pullApk: pkg => ipcRenderer.invoke('tv:pullApk', pkg),

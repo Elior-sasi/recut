@@ -4802,7 +4802,7 @@ if (NATIVE_APP) (() => {
     const chars = [...String(text)].filter(ch => keyFor(u, ch)); // not on this keyboard (punctuation): skipped
     const base = boxText(u);
     const goal = base == null ? null : base + chars.join('');
-    let i = 0, fixes = 0;
+    let i = 0, fixes = 0, spaceAt = -1;
     for (let step = 0; step < chars.length * 3 + 12; step++) {
       // where the box stands: known from the read (a wrong letter = ⌫ first), else counted
       const cur = goal == null ? null : boxText(u);
@@ -4816,6 +4816,9 @@ if (NATIVE_APP) (() => {
           await U.sleep(350); u = (await uiRead(host)) || u; uiType.back = null; continue;
         }
         i = cur.length - base.length;
+        // a space just sent may not show at the end of the box until the next letter (seen live 1.181: "חבורת המערב_") - count it
+        if (spaceAt === i && chars[i] === ' ') i++;
+        if (cur === goal.slice(0, base.length + i) && i >= chars.length) return true;
       }
       if (i >= chars.length) return true;
       const ch = chars[i], tk = keyFor(u, ch);
@@ -4850,6 +4853,7 @@ if (NATIVE_APP) (() => {
           if (!cu || !cu.nodes.some(isKey)) { uiType.failed = 'המקלדת נעלמה'; return false; }
           if (!ck || ck.text !== (keyFor(cu, ch) || {}).text) { u = cu; if (pre.length) uiType.back = null; continue; } // not there: plan again from where it is
           await fast(['ok']);
+          spaceAt = ch === ' ' ? i : -1;
         }
         await U.sleep(700); // let STING+ move the focus onto its suggestion before the next read
       } else {
@@ -5060,6 +5064,7 @@ if (NATIVE_APP) (() => {
   window.__recutYesName = yesName;
   window.__recutNameMatch = nameMatch;
   async function uiFindByName(host, title, which, note, opt = {}) {
+    { const n0 = note; note = m => { try { if (R.tv && R.tv.trace) R.tv.trace(m); } catch (_) {} return n0(m); }; }
     const asked = opt.asked || title; if (!opt.air && !opt.vodOnly) title = stingName(title) || yesName(title) || title; // a spelling being tried (vodOnly) is typed as it is - the remembered one is loosely the same and would replace it (2.12) // a name STING+ spells its own way, learnt before (not for a guide airing: its CatchUp row keeps the channel's spelling - 2.12: CatchUp "בורוטו", VOD "ברוטו")
     const S = (/עונה\s*(\d+)/.exec(which || '') || [])[1], E = (/פרק\s*(\d+)/.exec(which || '') || /^\s*(\d+)\s*$/.exec(which || '') || [])[1];
     // already on this show (its page, or its all-episodes grid - e.g. right after the previous episode): skip the search
@@ -5101,7 +5106,7 @@ if (NATIVE_APP) (() => {
       const uu = await uiRead(host);
       const cur = ((uu && uu.nodes.find(n => n.id === 'widget_search_text')) || {}).text || '';
       const done = cur.replace(/_+$/, '');
-      if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); await uiType(host, sp.slice(done.length)); }
+      if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); if (!(await uiType(host, sp.slice(done.length)))) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (' + uiType.failed + ')' : '') }; }
       else if (!sp.startsWith(done)) { // typed "בו" but STING+ says "ברוטו": clear the box ("נקה") and type its own spelling (Elior 2.12)
         note('מתקן ל-"' + sp + '"…');
         const clr = uu2 => uu2.nodes.find(n => n.id === 'widget_notification_action_text' && /נקה/.test(n.text || ''));
