@@ -275,6 +275,34 @@ function setupIpc() {
   let profs = null; const profLoad = () => { if (!profs) { try { profs = JSON.parse(fs.readFileSync(PROF, 'utf8')); } catch (_) { profs = {}; } } return profs; };
   ipcMain.handle('prof:get', (_e, k) => { const v = profLoad()[String(k)]; return v === undefined ? null : v; });
   ipcMain.handle('prof:set', (_e, k, v) => { const o = profLoad(); if (v == null) delete o[String(k)]; else o[String(k)] = v; try { fs.writeFileSync(PROF + '.tmp', JSON.stringify(o)); fs.renameSync(PROF + '.tmp', PROF); } catch (_) {} return true; });
+  // the start of a saved episode (Elior 3.12: GT episode 2 began with episode 1's credits + STING+'s pages): black breaks in
+  // the first 90s and the keyframe times there (a stream-copy cut can only start on one)
+  ipcMain.handle('ff:head', async (_e, file) => {
+    try {
+      if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
+      const run = (args, bin) => new Promise(res => { let out = ''; const p = spawn(bin || FF, bin ? args : ['-hide_banner', '-nostdin', ...args], { windowsHide: true }); p.stdout.on('data', d => { out += d.toString(); }); p.stderr.on('data', d => { if (!bin) { out += d.toString(); if (out.length > 2e6) out = out.slice(-1e6); } }); p.on('error', () => res('')); p.on('close', () => res(out)); });
+      const v = await run(['-t', '90', '-an', '-i', file, '-vf', 'scale=64:36,blackdetect=d=0.08:pix_th=0.10', '-f', 'null', '-']);
+      const blacks = []; for (const m of v.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) blacks.push({ s: +m[1], e: +m[2] });
+      const k = await run(['-skip_frame', 'nokey', '-t', '95', '-an', '-i', file, '-map', '0:v:0', '-vf', 'showinfo', '-f', 'null', '-']); // ffprobe isn't shipped
+      const keys = [...k.matchAll(/pts_time:([\d.]+)/g)].map(m => +m[1]).filter(x => isFinite(x)).sort((a, b) => a - b);
+      return { ok: true, blacks, keys };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // cut the first t seconds off a saved file (t = a keyframe; stream copy, in place)
+  // exact: no keyframe in the right place - the picture is encoded again (HEVC on the GPU, else H.264), the sound copied
+  ipcMain.handle('ff:trimStart', async (_e, file, t, exact) => {
+    try {
+      if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 0.2 && t < 120)) return { ok: false, err: 'bad' };
+      const tmp = file.replace(/(\.[^.]+)$/, '.trim$1');
+      const go = vargs => new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-ss', String(t), '-i', file, '-map', '0:v:0', '-map', '0:a?', ...vargs, '-c:a', 'copy', '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', tmp], { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      let code;
+      if (!exact) code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-ss', String(t), '-i', file, '-map', '0', '-c', 'copy', '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', tmp], { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      else { code = await go(['-c:v', 'hevc_nvenc', '-preset', 'p5', '-cq', '21', '-tag:v', 'hvc1']); if (code !== 0) code = await go(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18']); }
+      if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * (exact ? 0.3 : 0.7)) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
+      fs.renameSync(tmp, file);
+      return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('ff:trimEnd', async (_e, file, t) => {
     try {
       if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 60)) return { ok: false, err: 'bad' };

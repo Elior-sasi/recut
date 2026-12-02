@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('recut', {
   check: file => ipcRenderer.invoke('ff:check', file),
   tail: file => ipcRenderer.invoke('ff:tail', file),
   trimEnd: (file, t) => ipcRenderer.invoke('ff:trimEnd', file, t),
+  head: file => ipcRenderer.invoke('ff:head', file),
+  trimStart: (file, t, exact) => ipcRenderer.invoke('ff:trimStart', file, t, exact),
   join: (files, out) => ipcRenderer.invoke('ff:join', files, out),
   analyze: file => ipcRenderer.invoke('ff:analyze', file),
   pcm: (file, t, len) => ipcRenderer.invoke('ff:pcm', file, t, len),

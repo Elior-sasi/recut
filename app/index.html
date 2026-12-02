@@ -7778,6 +7778,32 @@ if (NATIVE_APP) (() => {
     } catch (_) { return null; }
   }
   window.__recutTailFix = tailFix;
+  // the start of a saved episode (Elior 3.12: Dragon Ball GT 2 began with episode 1's credits + STING+'s show / episode pages,
+  // ~35s): stills every 2s of the first 70s read by OCR; STING+'s page in them → the episode starts at the end of the black
+  // after the last page still. Cut by stream copy on a keyframe inside that black (the black or the page's last second may
+  // stay), else the picture is encoded again from the exact point
+  async function headFix(p, name) {
+    if (cfg.epTail === false || !R.head || !R.trimStart || !R.stills || !R.ocr) return null;
+    try {
+      const st = await R.stills(p, 0, 70, 2); if (!st || !st.ok) return null;
+      let lastPage = -1;
+      for (const s of st.list) { const txt = await R.ocr(s.png).catch(() => ''); if (window.__recutStingPage(txt)) lastPage = s.t; }
+      if (lastPage < 0) return null;
+      const h = await R.head(p); if (!h || !h.ok) return null;
+      const bl = (h.blacks || []).find(b => b.e > lastPage && b.s < lastPage + 6);
+      const start = bl ? bl.e : lastPage + 2;
+      if (start > 75) return null;
+      // a keyframe from the page's last still on, up to the start (only black / page between them), else just after the start
+      const ok = (h.keys || []).filter(k => k >= lastPage + 0.5 && k <= start + 0.4).pop();
+      const res = ok != null ? await R.trimStart(p, ok, false) : await R.trimStart(p, start, true);
+      const cut = ok != null ? ok : start;
+      const log = LS.get('recutChecks', []);
+      log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף STING+ בהתחלה: ' + Math.round(cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
+      if (res && res.ok) notify('Recut - ההתחלה תוקנה', name + ': נחתכו ' + Math.round(cut) + ' שניות לפני הפרק (דף STING+' + (lastPage > 4 ? ' וסוף הפרק הקודם' : '') + ')');
+      return res && res.ok ? cut : null;
+    } catch (_) { return null; }
+  }
+  window.__recutHeadFix = headFix;
   /* ---------- round 2 (Elior 2.12): the right episode? whole? did it stall? did the picture drop? ----------
      one series profile per show (main profiles.json - survives updates): audio fingerprints of each saved episode (3 windows
      from the middle - recaps / previews at the edges don't count), its first 150s / last 90s (opening / ending), its usual
@@ -8074,6 +8100,7 @@ if (NATIVE_APP) (() => {
       const poster = ep ? await showPoster(ep.show) : mv ? await showPoster(mv[1]) : '';
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
+    if (ep) await headFix(p, name); // before the end check (Elior 3.12: an episode that began with the previous one's end + STING+'s pages)
     if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await tailFix(p, name); // before the check, the Drive upload and the raw's deletion (a film "<title> (<year>)" too: STING+'s page after its end)
     const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
     if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
