@@ -138,6 +138,20 @@ app.whenReady().then(() => setTimeout(async () => {
   })()`).catch(e => 'ERR ' + e.message);
   console.log('CHECK', chk);
   if (!/^12\|true\|1[12]\|בדיקה\/2\/5\/true\|2\|בלי קול.*\|בדיקה\|2\|5\|false\|-\/raw_x\.mp4$/.test(chk)) bad.push('episode check ' + chk);
+  // the episode's end: a short tail after a black break is found, the regex knows STING+'s page, the file is cut there
+  const TL = path.join(require('os').tmpdir(), 'recut-tail-' + Date.now() + '.mp4');
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=75', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=0.6', '-f', 'lavfi', '-i', 'color=0x3060a0:s=320x180:r=25:d=6', '-filter_complex', '[0][1][2]concat=n=3:v=1:a=0', '-c:v', 'libx264', '-g', '25', TL]);
+  const tail = await win.webContents.executeJavaScript(`(async () => {
+    const r = await window.recut.tail(${JSON.stringify(TL)});
+    const b = (r.blacks || []).pop() || {};
+    const re = [window.__recutStingPage('בורוטו - פרק 28\\nפרק 28 | 23 דקות'), window.__recutStingPage('לצפייה'), window.__recutStingPage('Directed by\\nAnimation')].join();
+    const t = await window.recut.trimEnd(${JSON.stringify(TL)}, b.s + 0.3);
+    const r2 = await window.recut.tail(${JSON.stringify(TL)});
+    return [Math.round(r.dur), Math.round(b.s), Math.round(r.dur - b.e), !!r.png, re, t.ok, Math.round(r2.dur)].join('|');
+  })()`).catch(e => 'ERR ' + e.message);
+  try { fs.unlinkSync(TL); } catch (_) {}
+  console.log('TAIL', tail);
+  if (tail !== '82|75|6|true|true,true,false|true|75') bad.push('tail ' + tail);
   const dupIds = await win.webContents.executeJavaScript(`(()=>{const m={};for(const e of document.querySelectorAll('[id]'))m[e.id]=(m[e.id]||0)+1;return Object.keys(m).filter(k=>m[k]>1)})()`);
   if (dupIds.length) bad.push('duplicate ids: ' + dupIds.join(' '));
   console.log(bad.length ? 'SELFTEST FAILED: ' + bad.join(', ') : 'SELFTEST OK');

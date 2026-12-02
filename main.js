@@ -184,6 +184,36 @@ function setupIpc() {
       return { ok: true, dur, sil, silMax, blk, hasAudio };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // the end of a saved episode (Elior 2.12: 57/64 ended with ~3s of STING+'s show page): black breaks in the last 30s
+  // (every frame, 64x36) + a PNG of the picture after the last break, for OCR in the page
+  ipcMain.handle('ff:tail', async (_e, file) => {
+    try {
+      if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
+      const run = (args, bin) => new Promise(res => { let out = ''; const ch = []; const p = spawn(FF, ['-hide_banner', '-nostdin', ...args], { windowsHide: true }); if (bin) p.stdout.on('data', d => ch.push(d)); p.stderr.on('data', d => { out += d.toString(); if (out.length > 2e6) out = out.slice(-1e6); }); p.on('error', () => res(bin ? null : '')); p.on('close', () => res(bin ? Buffer.concat(ch) : out)); });
+      const pr = await run(['-i', file]);
+      const dm = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(pr); const dur = dm ? +dm[1] * 3600 + +dm[2] * 60 + +dm[3] : 0;
+      if (!dur) return { ok: false, err: 'no duration' };
+      const from = Math.max(0, dur - 30);
+      const v = await run(['-ss', String(from), '-an', '-i', file, '-vf', 'scale=64:36,blackdetect=d=0.08:pix_th=0.10', '-f', 'null', '-']);
+      const blacks = [];
+      for (const m of v.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) blacks.push({ s: from + +m[1], e: from + +m[2] });
+      const last = blacks.filter(b => b.e < dur - 0.5).pop();
+      const at = last ? Math.min(dur - 0.6, last.e + 1.5) : dur - 1;
+      const img = await run(['-ss', String(Math.max(0, at)), '-i', file, '-frames:v', '1', '-vf', 'scale=1280:-2', '-f', 'image2pipe', '-c:v', 'png', '-'], true);
+      return { ok: true, dur, blacks, at, png: img && img.length > 100 ? 'data:image/png;base64,' + img.toString('base64') : '' };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // cut a saved file at t seconds (stream copy, in place) - only when the result is long enough
+  ipcMain.handle('ff:trimEnd', async (_e, file, t) => {
+    try {
+      if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 60)) return { ok: false, err: 'bad' };
+      const tmp = file.replace(/(\.[^.]+)$/, '.trim$1');
+      const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-i', file, '-map', '0', '-c', 'copy', '-t', String(t), '-map_metadata', '0', '-movflags', '+faststart', tmp], { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * 0.8) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
+      fs.renameSync(tmp, file);
+      return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   ipcMain.handle('ff:cancel', (_e, id) => { const p = procs.get(id); if (p) p.kill(); return true; });
 
   ipcMain.handle('ff:exec', (e, args) => new Promise(resolve => {

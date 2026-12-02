@@ -705,6 +705,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="sLibDirs"> לסדר פרקים בתיקיות: "סדרה/עונה 1/" (גם ב-Drive)</label>
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
       <label class="tvchk"><input type="checkbox" id="sEpCheck"> לבדוק כל פרק אחרי השמירה (אורך, קול, תמונה)</label>
+      <label class="tvchk"><input type="checkbox" id="sEpTail"> לחתוך דף של STING+ שנשאר בסוף פרק</label>
       <label class="tvchk"><input type="checkbox" id="sEpRedo"> פרק פגום - להקליט אותו שוב מ-STING+ אוטומטית (פעם אחת)</label>
       <label class="tvchk"><input type="checkbox" id="sVodRawDel"> סדרות VOD: למחוק את ההקלטה הגולמית ("מקור") אחרי שכל הפרקים שלה נשמרו, עברו בדיקה ועלו ל-Drive (שידורים חיים לא נמחקים)</label>
       <h4>לוגואים של ערוצים שנלמדו</h4>
@@ -3602,7 +3603,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, epCheck: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20 };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, epCheck: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20 };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -6300,7 +6301,7 @@ if (NATIVE_APP) (() => {
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -6524,6 +6525,27 @@ if (NATIVE_APP) (() => {
   }
   // Elior 1.12 (feature 1): every saved episode is checked - length, sound, picture. A broken one (episode 28 came out
   // silent) is re-recorded from STING+'s VOD once, by itself; the broken file stays (the new one is "(2)")
+  // STING+'s page after the episode (Elior 2.12): a short tail (≤ 20s) after the last black break whose picture OCR reads as
+  // STING+'s show page ("לצפייה", "פרק N | 23 דקות", "עונה N") is cut off at the break, before the upload and the raw's deletion
+  const STING_PAGE = /לצפייה|\d+\s*דקות|פרק\s*\d+\s*\||עונה\s*\d+.*פרק|CatchUp|ישודר בקרוב/;
+  window.__recutStingPage = t => STING_PAGE.test(String(t || '').replace(/\s+/g, ' '));
+  async function tailFix(p, name) {
+    if (cfg.epTail === false || !R.tail || !R.trimEnd) return null;
+    try {
+      const r = await R.tail(p); if (!r || !r.ok || !r.png) return null;
+      const last = (r.blacks || []).filter(b => b.e < r.dur - 0.5).pop();
+      if (!last || r.dur - last.e > 20) return null;
+      const txt = R.ocr ? await R.ocr(r.png) : '';
+      if (!window.__recutStingPage(txt)) return null;
+      const cut = +(last.s + Math.min(0.3, (last.e - last.s) / 2)).toFixed(2);
+      const res = await R.trimEnd(p, cut);
+      const log = LS.get('recutChecks', []);
+      log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף STING+ בסוף: ' + Math.round(r.dur - cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
+      if (res && res.ok) notify('Recut - הסוף תוקן', name + ': נחתכו ' + Math.round(r.dur - cut) + ' שניות של דף STING+ אחרי הפרק');
+      return res && res.ok ? r.dur - cut : null;
+    } catch (_) { return null; }
+  }
+  window.__recutTailFix = tailFix;
   async function checkEp(p, name, ep) {
     try {
       const r = await R.check(p); if (!r || !r.ok || !r.dur) return;
@@ -6588,6 +6610,7 @@ if (NATIVE_APP) (() => {
       const poster = ep ? await showPoster(ep.show) : mv ? await showPoster(mv[1]) : '';
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
+    if (ep) await tailFix(p, name); // before the check, the Drive upload and the raw's deletion
     const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
     if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
       if (await checkEp(p, name, ep) === true) {
