@@ -6669,7 +6669,17 @@ if (NATIVE_APP) (() => {
   }
   window.__recutLogoModel = logoModel; window.__recutLogoSpan = logoSpan; window.__recutLogoExact = (c, sp) => logoExact(c, sp); // tests
   // after recording: find the exact break near each expected episode end and queue one file per episode
+  // Elior 3.12 live: Boruto 27-29 ended at 02:56, and while the breaks were being looked for (vod already null, nothing in the
+  // save list yet, nobody at the computer for 30 min) the downloaded update installed itself - no episode was saved and 57-58, 64
+  // never started. From the end of a run until its episodes are in the save list / the next run has started, Recut is busy
+  let vodHold = 0;
+  window.__recutVodHold = () => Date.now() < vodHold;
   async function vodSplit(card) {
+    vodHold = Date.now() + 45 * 60e3;
+    try { return await vodSplitRun(card); }
+    finally { vodHold = Date.now() + 10 * 60e3; } // the next run's search starts 4s later and takes a few minutes
+  }
+  async function vodSplitRun(card) {
     const v = vod; vod = null;
     if (v && v.ftv) ftvAnim(v.host, false); // Android's animations back as they were
     try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' עצירה: ' + ((v && v.stopWhy) || 'ידני / מגבלת זמן') + (v ? ' · פרקים ' + v.live.length + '/' + v.N : '')); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
@@ -7560,7 +7570,7 @@ if (NATIVE_APP) (() => {
   // what the phone sees
   const recSeen = new Map();
   // anything that an update restart would interrupt
-  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || !!(pendingNext && Date.now() - (pendingNext.at || 0) < 2 * 3600e3)
+  window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || navigating > 0 || window.__recutVodHold() || !!(pendingNext && Date.now() - (pendingNext.at || 0) < 2 * 3600e3)
     || (window.__recutFinalizing && window.__recutFinalizing()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
     || queue.some(q => q.status === 'encoding' || q.status === 'pending'); // 1.12: an update installed between a split and its save and 57 / 64 were never saved
