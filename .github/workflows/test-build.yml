@@ -1,0 +1,78 @@
+name: Test build (branch, no release)
+on:
+  push:
+    branches: [stability]
+permissions:
+  contents: read
+# a newer push replaces a build still running
+concurrency:
+  group: testbuild-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Version (1.199.<n>: above the installed 1.199.0, below main's next release)
+        shell: pwsh
+        run: npm version "1.199.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      - name: FFmpeg (BtbN GPL build - NVENC, x265, SVT-AV1)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          New-Item -ItemType Directory -Force resources/ffmpeg | Out-Null
+          Get-ChildItem ff -Recurse -Include ffmpeg.exe | Copy-Item -Destination resources/ffmpeg
+          Get-ChildItem ff -Recurse -Include ffprobe.exe | Copy-Item -Destination test
+          resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
+      - name: rclone (Google Drive upload)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/rclone/rclone/releases/download/v1.71.2/rclone-v1.71.2-windows-amd64.zip -OutFile rc.zip
+          Expand-Archive rc.zip -DestinationPath rc
+          New-Item -ItemType Directory -Force resources/rclone | Out-Null
+          Get-ChildItem rc -Recurse -Include rclone.exe | Copy-Item -Destination resources/rclone
+          resources/rclone/rclone.exe version
+      - name: Self test (real app window + export engine on Windows)
+        run: npx electron test/run.js
+      - name: Self test (TV guide + a scheduled recording from a fake capture card)
+        run: npx electron test/sched.js
+      - name: Self test (VOD series recording is split into episodes)
+        run: npx electron test/vod.js
+      - name: Self test (screen text + episode borders from the opening song)
+        run: npx electron test/theme.js
+      - name: Self test (sound replaced from another file - sync, plan, one MP4)
+        run: npx electron test/swap.js
+      - name: Self test (phone remote on the home network)
+        run: npx electron test/remote.js
+      - name: Package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win --x64 --publish never
+      - name: The installer as a download (no release - the app's updater never sees it)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Recut-Setup-test
+          path: dist/Recut-Setup.exe
+          retention-days: 14
+      - name: Installer smoke test (silent install, start, uninstall)
+        shell: pwsh
+        run: |
+          $p = Start-Process .\dist\Recut-Setup.exe -ArgumentList "/S" -PassThru
+          $p.WaitForExit()
+          $exe = "$env:LOCALAPPDATA\Programs\recut\Recut.exe"
+          if (!(Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" ; throw "not installed" }
+          $a = Start-Process $exe -PassThru
+          Start-Sleep 15
+          if ($a.HasExited) { throw "app exited right after start" }
+          Stop-Process -Id $a.Id -Force
+          Get-Process Recut -ErrorAction SilentlyContinue | Stop-Process -Force
+          $u = Get-ChildItem "$env:LOCALAPPDATA\Programs\recut" -Filter "Uninstall*.exe" | Select-Object -First 1
+          if ($u) { Start-Process $u.FullName -ArgumentList "/S" -Wait }
+          Write-Host "INSTALLER SMOKE OK"
