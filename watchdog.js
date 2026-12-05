@@ -49,10 +49,69 @@ function create({ getWin, iconDir }) {
 
   ipcMain.handle('wd:beat', (_e, b) => { beat = b || {}; beatAt = Date.now(); warned = false; });
   ipcMain.handle('wd:log', (_e, what, o) => { log(String(what || 'page').slice(0, 60), o && typeof o === 'object' ? o : { note: String(o || '').slice(0, 2000) }); });
-  ipcMain.handle('wd:info', () => { let tail = ''; try { tail = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).slice(-30).join('\n'); } catch (_) {} return { log: logFile, health: healthFile, tail }; });
+  /* ---------- safe updates (Elior 5.12): a version counts as good once a recording (or the daily test recording) worked on
+     it; a new version that crashes 3 times in its first 30 minutes, or fails the test recording twice, is marked bad and the
+     last good one is installed back (its installer from the GitHub release, checked against that release's latest.yml) ---------- */
+  const verFile = F('versions.json');
+  let V = { good: '', bad: [], cur: '', curSince: 0, crashes: [], canary: null, canaryFails: 0, rolled: '' };
+  try { V = Object.assign(V, JSON.parse(fs.readFileSync(verFile, 'utf8'))); } catch (_) {}
+  const saveV = () => { try { fs.writeFileSync(verFile, JSON.stringify(V)); } catch (_) {} };
+  const ver = app.getVersion();
+  if (V.cur !== ver) { log('version', { from: V.cur, to: ver }); V.cur = ver; V.curSince = Date.now(); V.crashes = []; V.canaryFails = 0; saveV(); }
+  const REPO = 'Elior-sasi/recut';
+  const get = (url, n = 0) => new Promise((resolve, reject) => { // GitHub release assets redirect
+    https.get(url, { headers: { 'User-Agent': 'Recut' }, timeout: 30000 }, r => {
+      if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location && n < 5) { r.resume(); resolve(get(r.headers.location, n + 1)); return; }
+      if (r.statusCode !== 200) { r.resume(); reject(new Error('HTTP ' + r.statusCode)); return; }
+      const parts = []; r.on('data', d => parts.push(d)); r.on('end', () => resolve(Buffer.concat(parts))); r.on('error', reject);
+    }).on('error', reject).on('timeout', function () { this.destroy(new Error('timeout')); });
+  });
+  let rolling = false;
+  async function rollback(why) {
+    if (rolling || !V.good || V.good === ver || V.rolled === ver) return false;
+    rolling = true; V.rolled = ver; if (!V.bad.includes(ver)) V.bad.push(ver); V.bad = V.bad.slice(-10); saveV();
+    log('rollback', { from: ver, to: V.good, why });
+    if (!app.isPackaged || process.platform !== 'win32') { rolling = false; return false; }
+    tell('Recut חוזר לגרסה הקודמת', 'גרסה ' + ver + ' לא יציבה אצלך (' + why + '). מתקין בחזרה את ' + V.good + '.');
+    try {
+      const base = 'https://github.com/' + REPO + '/releases/download/v' + V.good + '/';
+      const yml = (await get(base + 'latest.yml')).toString('utf8');
+      const want = (/sha512:\s*(\S+)/.exec(yml) || [])[1];
+      const exe = await get(base + 'Recut-Setup.exe');
+      const got = require('crypto').createHash('sha512').update(exe).digest('base64');
+      if (!want || want !== got) throw new Error('the installer does not match its release');
+      const to = path.join(app.getPath('temp'), 'Recut-Setup-' + V.good + '.exe'); fs.writeFileSync(to, exe);
+      for (let i = 0; i < 360 && beat && (beat.rec || []).length; i++) await new Promise(r => setTimeout(r, 10e3)); // never under a recording
+      spawn(to, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+      writeAlive(true); setTimeout(() => app.quit(), 500);
+      return true;
+    } catch (e) { log('rollback-failed', { err: String(e && e.message || e) }); tell('Recut - החזרה לגרסה הקודמת נכשלה', String(e && e.message || e)); rolling = false; return false; }
+  }
+  const crashSeen = () => {
+    const now = Date.now(); V.crashes = (V.crashes || []).filter(t => now - t < 30 * 60e3); V.crashes.push(now); saveV();
+    if (V.good && V.good !== ver && now - V.curSince < 24 * 3600e3 && V.crashes.length >= 3) rollback('3 קריסות בחצי שעה');
+  };
+  if (prev && !prev.clean && (prev.rec || []).length) crashSeen();
+  ipcMain.handle('wd:good', (_e, what) => { if (V.good !== ver) { V.good = ver; V.canaryFails = 0; saveV(); log('version-good', { by: String(what || '').slice(0, 40) }); } return true; });
+  ipcMain.handle('wd:canary', (_e, r) => {
+    V.canary = { t: Date.now(), ok: !!(r && r.ok), why: String((r && r.why) || '').slice(0, 300), v: ver };
+    if (V.canary.ok) { V.canaryFails = 0; if (V.good !== ver) { V.good = ver; log('version-good', { by: 'canary' }); } }
+    else { V.canaryFails = (V.canaryFails || 0) + 1; log('canary-failed', { why: V.canary.why, n: V.canaryFails }); if (V.canaryFails >= 2 && V.good && V.good !== ver) rollback('הקלטת הבדיקה נכשלה פעמיים'); }
+    saveV(); return true;
+  });
+  const skipVersion = v => (V.bad || []).includes(String(v || ''));
+  ipcMain.handle('wd:info', () => {
+    let lines = []; try { lines = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).slice(-400).map(l => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean); } catch (_) {}
+    const week = Date.now() - 7 * 864e5, bad = lines.filter(l => /^(page-gone|app-died|hung-kill|no-beat)$/.test(l.what) && Date.parse(l.t) > week);
+    return { dir, packaged: app.isPackaged, version: ver, good: V.good, bad: V.bad, newSince: V.curSince, canary: V.canary, mem: mem(), heapMb: beat && beat.heapMb, upMin: Math.round((Date.now() - started) / 60e3),
+      crashes7: bad.filter(l => l.what !== 'no-beat').length, hangs7: bad.filter(l => l.what === 'no-beat').length,
+      last: bad.slice(-6).reverse().map(l => ({ t: l.t, what: l.what, reason: l.reason || '', rec: ((l.rec || []).map(r => r.name).join(', ')), v: l.v })) };
+  });
+  ipcMain.handle('wd:openDir', () => { try { require('electron').shell.openPath(dir); } catch (_) {} return true; });
 
   const crashed = (win, reason, extra) => {
     const b = beat || {}, rec = b.rec || [], now = Date.now();
+    crashSeen();
     log('page-gone', Object.assign({ reason, rec, heapMb: b.heapMb, mem: mem(), upMin: Math.round((now - started) / 60e3), lastBeatSec: beatAt ? Math.round((now - beatAt) / 1000) : null }, extra || {}));
     reloads = reloads.filter(t => now - t < 10 * 60e3); reloads.push(now);
     if (reloads.length > 5) { // something breaks it again and again: stop, say so
@@ -118,7 +177,7 @@ process.exit(0)},3000);`);
   };
   helper();
 
-  return { watch, log };
+  return { watch, log, skipVersion };
 }
 
 module.exports = { create };

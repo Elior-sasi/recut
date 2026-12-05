@@ -682,6 +682,13 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <div class="tvrow"><label>Client secret <input type="password" id="gcSecret" autocomplete="off" style="width:220px" aria-label="Client secret"></label> <button class="btn" id="gcSaveId">שמור</button></div>
       </details>
     </div>
+    <div class="tvbox" id="wdBox" hidden>
+      <h4>🛡️ מצב התוכנה</h4>
+      <div class="tvnote" id="wdSum" role="status" aria-live="polite"></div>
+      <ul id="wdList" style="margin:6px 0;padding-inline-start:20px"></ul>
+      <div class="tvrow"><button class="btn" id="wdTest">הרץ הקלטת בדיקה עכשיו</button><button class="btn" id="wdOpen">פתח את תיקיית היומנים</button></div>
+      <label class="tvchk"><input type="checkbox" id="sCanary"> הקלטת בדיקה קצרה פעם ביום כשהמחשב פנוי (20 שניות מכרטיס הלכידה, נמחקת מיד) - התראה רק אם משהו לא עובד</label>
+    </div>
     <div class="tvbox">
       <h4>🧹 מקום בדיסק</h4>
       <div class="tvnote" id="dkFree" role="status"></div>
@@ -2237,7 +2244,13 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         { const b0 = base.replace(/ \(המשך(?: \d+)?\)$/, '');
           for (let k = 1; k < 30; k++) { let there = false; for (const n of [`${base}.part1.${ext}`, `${base}.part1.${ext}.crswap`]) { try { await outDir.getFileHandle(n); there = true; } catch (_) {} } if (!there) break; base = b0 + ' (המשך' + (k > 1 ? ' ' + k : '') + ')'; } }
         const s2 = { base, ext, partNames: [], parts: [], fh: null, w: null, partBytes: 0, partStart: Date.now(), chain: Promise.resolve(), failed: false };
+        // Elior 5.12: straight into the final file, written by the main process (no parts, nothing to join, a crash costs a
+        // second). Needs the folder's real path; anything going wrong here → the parts below, as before
+        if (NATIVE_APP && window.recut.rec && localStorage.getItem('recutDirect') !== '0') {
+          try { const dp = await outDirPath(); const r = dp ? await window.recut.rec.open(dp, base, ext) : null; if (r && r.ok) { s2.direct = r; s2.path = r.path; } } catch (_) {}
+        }
         const openPart = async () => {
+          if (s2.direct) return;
           const pn = `${base}.part${s2.partNames.length + 1}.${ext}`;
           s2.fh = await outDir.getFileHandle(pn, { create: true });
           s2.w = await s2.fh.createWritable();
@@ -2246,11 +2259,11 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
           s2.partBytes = 0;
           s2.partStart = Date.now();
         };
-        s2.rotate = async () => { await s2.w.close(); await openPart(); };
+        s2.rotate = async () => { if (s2.direct) return; await s2.w.close(); await openPart(); };
         await openPart();
         sink = s2; sinkBusy.add(base);
         if (NATIVE_APP) checkDisk(s2, bitrateFor(st.width, st.height) * q * REC_BITRATE[usedRc], recOpts.stopAfter || 3600, label);
-        sinkSt.textContent = '💾 מקליט ישירות לתיקייה "' + outDir.name + '" — עמיד גם בקריסה';
+        sinkSt.textContent = '💾 מקליט ישירות ' + (s2.direct ? 'לקובץ "' + s2.direct.name + '"' : 'לתיקייה "' + outDir.name + '"') + ' — עמיד גם בקריסה';
       } catch (_) { sink = null; }
     }
     if (!sink) sinkSt.textContent = outDir ? '' : 'טיפ: קבע תיקיית שמירה (📁 למעלה) להקלטה ישירה לדיסק — חובה להקלטות ארוכות';
@@ -2260,6 +2273,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       if (sink && !sink.failed) {
         const chunk = e.data, s2 = sink;
         s2.chain = s2.chain.then(async () => {
+          if (s2.direct) { if (!(await window.recut.rec.write(s2.direct.id, await chunk.arrayBuffer()))) throw new Error('write'); return; }
           await s2.w.write(chunk);
           s2.partBytes += chunk.size;
           if (Date.now() - s2.partStart > PART_MS || s2.partBytes > 4e8) await s2.rotate(); // a part is only safe on disk once it is closed
@@ -2291,14 +2305,21 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         try {
           s2.closed = true; clearInterval(s2.diskIv);
           await s2.chain;
+          let finalName, outFh;
+          if (s2.direct) { // already one file on disk
+            await window.recut.rec.close(s2.direct.id);
+            finalName = s2.direct.name; outFh = await outDir.getFileHandle(finalName);
+          } else {
           await s2.w.close();
           sinkSt.textContent = '⏳ מאחד את חלקי ההקלטה לקובץ אחד...';
-          const finalName = await freeName(s2.base + '.' + s2.ext);
-          const outFh = await outDir.getFileHandle(finalName, { create: true });
+          finalName = await freeName(s2.base + '.' + s2.ext);
+          outFh = await outDir.getFileHandle(finalName, { create: true });
           const w2 = await outFh.createWritable();
           for (const p of s2.parts) await w2.write(await p.getFile()); // streamed, one pass
           await w2.close();
           for (const pn of s2.partNames) { try { await outDir.removeEntry(pn); } catch (_) {} }
+          }
+          try { if (recSec > 60 && window.recut && window.recut.wd) window.recut.wd.good('recording'); } catch (_) {}
           sinkSt.textContent = '';
           let file = await outFh.getFile(); // disk-backed, memory-cheap
           try { if (window.__recutRawDone) window.__recutRawDone(finalName, file.size); } catch (_) {}
@@ -2500,8 +2521,8 @@ async function autoRecName() {
 function betweenName() { const d = new Date(); return sanitize('הקלטה ' + d.getDate() + '.' + (d.getMonth() + 1) + ' ' + pad(d.getHours()) + '.' + pad(d.getMinutes())); }
 /* warn before the disk fills up - checks now and every minute while recording */
 async function checkDisk(s2, bps, secs, label) {
-  let p = '';
-  try { const f = await s2.fh.getFile(); p = await diskPathOf(f, f.name); } catch (_) {}
+  let p = s2.path || '';
+  if (!p) try { const f = await s2.fh.getFile(); p = await diskPathOf(f, f.name); } catch (_) {}
   if (!p) return;
   window.__recutDiskPath = p;
   const need = bps / 8 * secs * 1.1;
@@ -4317,6 +4338,70 @@ if (NATIVE_APP) (() => {
     const perr = (what, m) => { if (errN++ < 25) try { R.wd.log(what, { note: String(m || '').slice(0, 1200) }); } catch (_) {} };
     window.addEventListener('error', e => perr('page-error', (e.message || '') + ' @ ' + (e.filename || '').split('/').pop() + ':' + e.lineno));
     window.addEventListener('unhandledrejection', e => perr('page-rejection', (e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+    /* the daily test recording (Elior 5.12): 20s from the capture card when nothing else happens and nobody is at the keyboard,
+       the file is checked and deleted; said only when it fails. Also right after a new version starts (the guard rolls a
+       version back when this fails twice). Status box in the settings (`renderWd`) */
+    let lastTouch = Date.now(), canaryBusy = false;
+    ['pointerdown', 'keydown', 'wheel'].forEach(ev => window.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true }));
+    async function canary(force) {
+      if (canaryBusy) return null; canaryBusy = true;
+      const done = async (ok, why) => { try { await R.wd.canary({ ok, why: why || '' }); } catch (_) {} LS.set('recutCanaryDay', new Date().toDateString()); if (!ok) notify('Recut - הקלטת הבדיקה נכשלה', (why || 'סיבה לא ידועה') + '. כדאי לבדוק לפני ההקלטה הבאה (📺 ← הגדרות ← מצב התוכנה).'); try { renderWd(); } catch (_) {} return { ok, why }; };
+      try {
+        if (!outDir || !(await dirReady().catch(() => false))) return await done(false, 'תיקיית השמירה לא זמינה');
+        let ctl; try { ctl = await freeCard(); } catch (e) { return force ? await done(false, 'כרטיס הלכידה לא נפתח: ' + (e.message || e)) : null; } // no card plugged in = nothing to test, not a failure
+        if (ctl.recording()) return null;
+        const d = new Date(), nm = 'בדיקת Recut ' + d.getDate() + '.' + (d.getMonth() + 1) + ' ' + pad(d.getHours()) + '.' + pad(d.getMinutes());
+        const res = await new Promise(resolve => {
+          const to = setTimeout(() => resolve({ err: 'ההקלטה לא הסתיימה תוך דקה וחצי' }), 90e3);
+          ctl.itemId = 'canary';
+          ctl.start({ name: nm, stopAfter: 20, onDone: (card, sec) => { clearTimeout(to); resolve({ card, sec }); } }).catch(e => { clearTimeout(to); resolve({ err: 'ההקלטה לא התחילה: ' + (e.message || e) }); });
+        });
+        ctl.itemId = '';
+        if (res.err) return await done(false, res.err);
+        const raw = res.card && res.card.clipRaw; let size = 0, dur = 0, vc = '', probed = false;
+        try { const f = await (await outDir.getFileHandle(raw)).getFile(); size = f.size; const dp = await diskPathOf(f, raw); if (dp && window.__recutSwap) { probed = true; const pr = await window.__recutSwap.probe(await window.__recutSwap.ff(), dp); dur = pr.dur || 0; vc = pr.vcodec || ''; } } catch (_) {}
+        try { res.card.dropQuiet(); } catch (_) {}
+        try { if (raw) { if (window.__recutDelRaw) await window.__recutDelRaw(raw); else await outDir.removeEntry(raw); } } catch (_) {}
+        if (!raw || size < 20000) return await done(false, 'הקובץ לא נכתב לדיסק (' + size + ' בייט)');
+        if (probed && (!vc || dur < 12 || dur > 40)) return await done(false, 'הקובץ לא תקין: ' + (vc ? 'אורך ' + dur.toFixed(1) + ' שנ\' במקום 20' : 'אין בו תמונה'));
+        return await done(true, '');
+      } catch (e) { return await done(false, String(e && e.message || e)); } finally { canaryBusy = false; }
+    }
+    window.__recutCanary = () => canary(true);
+    const canaryIdle = () => !sources.some(x => x.recording && x.recording()) && !vod && !catchRun && !window.__recutFinalizing() && !store.items.some(i => ['recording', 'starting'].includes(i.status) || (i.status === 'pending' && i.start - Date.now() < 30 * 60e3));
+    let wdNew = null; // a version that hasn't proved itself here yet: tested 3 minutes after it starts
+    let wdPacked = false; // the test recording runs by itself only in the installed app
+    R.wd.info().then(i => { wdNew = i && i.good !== i.version; wdPacked = !!(i && i.packaged); }).catch(() => {});
+    const bootAt = Date.now();
+    setInterval(() => {
+      if (!NATIVE || window.__recutUiSim || (!wdPacked && !window.__recutCanaryOn)) return;
+      if (!canaryIdle()) return;
+      if (wdNew && Date.now() - bootAt > 3 * 60e3) { wdNew = false; canary(false); return; }
+      if (cfg.canary === false || LS.get('recutCanaryDay', '') === new Date().toDateString()) return;
+      if (Date.now() - bootAt < 10 * 60e3 || Date.now() - lastTouch < 5 * 60e3) return;
+      canary(false);
+    }, 60e3);
+    async function renderWd() {
+      const box = $('wdBox'); if (!box) return; box.hidden = false;
+      const i = await R.wd.info().catch(() => null); if (!i) return;
+      const week = Date.now() - 7 * 864e5, its = store.items.filter(x => (x.end || 0) > week && ['done', 'failed', 'missed'].includes(x.status)), okN = its.filter(x => x.status === 'done').length;
+      const when = t => { const d = new Date(t); return d.getDate() + '.' + (d.getMonth() + 1) + ' ' + hhmm(d.getTime()); };
+      const what = { 'page-gone': 'קריסה', 'app-died': 'התוכנה נסגרה באמצע', 'hung-kill': 'תקיעה - נטען מחדש', 'no-beat': 'לא הגיב' };
+      const c = i.canary;
+      $('wdSum').textContent = 'גרסה ' + i.version + (i.good === i.version ? ' (נבדקה אצלך)' : ' (עוד לא נבדקה אצלך' + (i.good ? ', האחרונה שנבדקה: ' + i.good : '') + ')')
+        + ' · ב-7 הימים האחרונים: ' + i.crashes7 + ' קריסות, ' + i.hangs7 + ' תקיעות' + (its.length ? ', ' + okN + ' מתוך ' + its.length + ' הקלטות מתוזמנות הצליחו' : '')
+        + ' · הקלטת בדיקה: ' + (c ? (c.ok ? 'תקינה' : 'נכשלה - ' + c.why) + ' (' + when(c.t) + ')' : 'עוד לא רצה')
+        + ' · זיכרון עכשיו: ' + Math.round(((i.mem.page || 0) + (i.mem.main || 0) + (i.mem.gpu || 0) + (i.mem.other || 0))) + 'MB'
+        + ((i.bad || []).length ? ' · גרסאות שדולגו כי לא היו יציבות: ' + i.bad.join(', ') : '');
+      const ul = $('wdList'); ul.textContent = '';
+      for (const l of i.last) { const li = document.createElement('li'); li.textContent = when(Date.parse(l.t)) + ' - ' + (what[l.what] || l.what) + (l.reason ? ' (' + l.reason + ')' : '') + (l.rec ? ' בזמן "' + l.rec + '"' : '') + ' · גרסה ' + l.v; ul.appendChild(li); }
+      if (!i.last.length) { const li = document.createElement('li'); li.textContent = 'אין קריסות או תקיעות בשבוע האחרון.'; ul.appendChild(li); }
+      $('sCanary').checked = cfg.canary !== false;
+    }
+    window.__recutRenderWd = renderWd;
+    $('wdOpen').onclick = () => R.wd.openDir();
+    $('sCanary').onchange = () => { cfg.canary = $('sCanary').checked; LS.set('recutBg', cfg); };
+    $('wdTest').onclick = async () => { const b = $('wdTest'); if (!canaryIdle()) { $('wdSum').textContent = 'יש עכשיו הקלטה או הקלטה קרובה - הבדיקה תרוץ כשהמחשב יהיה פנוי.'; return; } b.disabled = true; b.textContent = 'מקליט 20 שניות…'; const r = await canary(true); b.disabled = false; b.textContent = r && r.ok ? '✓ הבדיקה עברה' : r ? '✕ הבדיקה נכשלה' : 'הרץ הקלטת בדיקה עכשיו'; setTimeout(() => { b.textContent = 'הרץ הקלטת בדיקה עכשיו'; }, 8000); };
     window.__recutCrashResume = async info => {
       const out = [];
       try {
@@ -7404,7 +7489,7 @@ if (NATIVE_APP) (() => {
   /* ---------- the dialog ---------- */
   const dlgT = $('tvDlg');
   // the phone's settings tab reads these controls: fill them first, like opening the tab does
-  window.__recutSetFresh = () => { try { renderAiStat(); renderLocalAi(); renderSet(); renderDisk(); if (R.drive) R.drive.status().then(renderDrive); } catch (e) { console.warn(e); } };
+  window.__recutSetFresh = () => { try { renderAiStat(); renderLocalAi(); renderSet(); renderDisk(); if (window.__recutRenderWd) window.__recutRenderWd(); if (R.drive) R.drive.status().then(renderDrive); } catch (e) { console.warn(e); } };
   const tabs = ['Guide', 'Sched', 'Vod', 'Tv', 'Set'];
   const showTab = name => {
     for (const t of tabs) {

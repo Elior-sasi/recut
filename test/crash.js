@@ -6,7 +6,7 @@ process.env.RECUT_EPG_MOCK = '1'; process.env.RECUT_WD_TEST = '1';
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 const UD = app.getPath('userData');
-for (const f of ['crash.log', 'alive.json', 'health.log']) { try { fs.unlinkSync(path.join(UD, f)); } catch (_) {} }
+for (const f of ['crash.log', 'alive.json', 'health.log', 'versions.json']) { try { fs.unlinkSync(path.join(UD, f)); } catch (_) {} }
 if (!app.requestSingleInstanceLock()) { console.log('CRASHTEST FAILED: another Recut is still running'); process.exit(1); }
 require('../main.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -76,6 +76,18 @@ app.whenReady().then(() => setTimeout(async () => {
     out.swap = await js(`window.recut.wd.swapRecover(${JSON.stringify(tmp)}, ['ב'])`);
     out.swapDir = fs.readdirSync(tmp).sort();
     if (JSON.stringify(out.swapDir) !== JSON.stringify(['א.part1.mp4', 'א.part2.mp4', 'ב.part1.mp4.crswap', 'ג.mp4.crswap'].sort())) bad.push('crswap recovery: ' + out.swapDir.join(' | '));
+    // 4. the recording file written by main (rec:*): appended chunk by chunk, a free name, closed when the page goes away
+    fs.writeFileSync(path.join(tmp, 'הקלטה.mp4'), 'x');
+    out.rec = await js(`(async()=>{ const R=window.recut.rec; const o=await R.open(${JSON.stringify(path.join(tmp, 'a.txt'))},'הקלטה','mp4'); const w1=await R.write(o.id,new Uint8Array([1,2,3]).buffer), w2=await R.write(o.id,new Uint8Array(1000).buffer); const c=await R.close(o.id); const o2=await R.open(${JSON.stringify(tmp)},'פתוח','webm'); await R.write(o2.id,new Uint8Array(500).buffer); return {name:o.name,w1,w2,size:c.size,again:await R.write(o.id,new Uint8Array(1).buffer),open2:o2.name}; })()`);
+    const st = n => { try { return fs.statSync(path.join(tmp, n)).size; } catch (_) { return -1; } };
+    if (!(out.rec.name === 'הקלטה (2).mp4' && out.rec.w1 && out.rec.w2 && out.rec.size === 1003 && st('הקלטה (2).mp4') === 1003 && out.rec.again === false && st('פתוח.webm') === 500)) bad.push('direct recording file: ' + JSON.stringify(out.rec));
+    // 5. the status the settings show, the test recording (20s from the fake card: checked, deleted) and the versions file
+    out.canary = await js(`window.__recutCanary()`);
+    out.info = await js(`window.recut.wd.info()`);
+    out.left = (await files()).filter(n => /בדיקת Recut/.test(n));
+    if (!(out.canary && out.canary.ok)) bad.push('test recording: ' + JSON.stringify(out.canary));
+    if (out.left.length) bad.push('the test recording was not deleted: ' + out.left.join(' | '));
+    if (!(out.info && out.info.crashes7 >= 2 && out.info.canary && out.info.canary.ok && out.info.good === out.info.version && out.info.last.length)) bad.push('status: ' + JSON.stringify(out.info).slice(0, 300));
     out.health = fs.existsSync(path.join(UD, 'health.log')) && fs.readFileSync(path.join(UD, 'health.log'), 'utf8').split('\n').filter(Boolean).length;
     if (!out.health) bad.push('no memory log while recording');
   } catch (e) { bad.push('test error: ' + (e && e.message)); }
