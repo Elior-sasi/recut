@@ -6851,15 +6851,26 @@ if (NATIVE_APP) (() => {
   // so the episode starts where the lit screen ended. Runs beside the recording; moves the episode's start (playAts)
   async function adWatch(v, idx, base) {
     if (!R.tv.adLit || !v.host) return;
-    const t0 = Date.now(); let seen = false, lastLit = 0;
+    const t0 = Date.now(); let seen = false, lastLit = 0, isAd = false, looks = 0;
+    const vlog = m => { try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + idx) + ': ' + m); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} };
     while (Date.now() - t0 < 240000 && vod === v && !v.stopped) {
+      const ts = Date.now();
       const r = await R.tv.adLit(v.host).catch(() => null);
       if (!r || !r.ok) return;
-      const now = Date.now();
-      if (r.lit) { if (!seen) vStat('📺 פרסומת לפני הפרק - לא תיכנס לקובץ'); seen = true; lastLit = now; }
-      else if (seen && now - lastLit > 2500) {
+      const now = Date.now(), at = ts + (now - ts) / 2; // the screenshot was taken somewhere inside the call (it takes seconds)
+      if (r.lit) {
+        seen = true; lastLit = at;
+        // Elior 5.12 (live, "פוקימון אופקים" 111): the kids channel's own opener ("אתם צופים בעוד תוכנית של ערוץ הילדים", ~9s) is as
+        // visible to ADB as an ad, was cut as one - and with the screenshot's delay 5s of the episode went with it. He chose to keep
+        // the channel's opener: only a real ad (STING+ writes "פרסומת" + a countdown on it) is cut
+        if (!isAd && looks < 4) {
+          looks++;
+          try { const video = v.ctl && v.ctl.card && v.ctl.card.querySelector('video'); const t = video ? await R.ocr(grab(video, 1280)) : ''; if (/פרסומ|פירסומ/.test(t || '')) { isAd = true; vStat('📺 פרסומת לפני הפרק - לא תיכנס לקובץ'); } } catch (_) {}
+        }
+      } else if (seen && now - lastLit > 2500) {
+        if (!isAd) { vlog('פתיח של הערוץ לפני הפרק (לא פרסומת) - נשאר בקובץ'); return; }
         (v.playAts = v.playAts || {})[idx] = Math.max(0, (lastLit + 600 - base) / 1000);
-        v.adCut = (v.adCut || 0) + 1; try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + idx) + ': פרסומת עד ' + Math.round((lastLit - base) / 1000) + ' שנ\' - הפרק מתחיל אחריה'); LS.set('recutVodLog', L.slice(-60)); } catch (_) {}
+        v.adCut = (v.adCut || 0) + 1; vlog('פרסומת עד ' + Math.round((lastLit - base) / 1000) + ' שנ\' - הפרק מתחיל אחריה');
         return;
       } else if (!seen && now - t0 > 15000) return; // no ad
       await U.sleep(1200);
