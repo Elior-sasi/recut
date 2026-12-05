@@ -531,6 +531,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <label class="tvchk"><input type="checkbox" id="vCutEnd"> להוריד את כתוביות הסיום מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vAutoSave" checked> לשמור כל פרק אוטומטית לתיקיית השמירה בסוף</label>
       <label class="tvchk"><input type="checkbox" id="vCrop"> ✂️ להסיר שוליים שחורים (למשל סדרה ב-4:3) - נזכר לכל סדרה</label>
+      <label class="tvchk"><input type="checkbox" id="vMapDb"> 🗂️ לחלק לעונות לפי המאגר (כשב-STING+ הסדרה מחוברת לעונה אחת או במספור רציף) - נזכר לכל סדרה</label>
       <div class="tvrow">
         <span>לתזמן:</span>
         <button class="btn" id="vQNight" type="button">🌙 הלילה 02:00</button>
@@ -5400,6 +5401,7 @@ if (NATIVE_APP) (() => {
   }
   // in a series page: go down to the episodes row (of season S, if given) and to episode E (or the last one)
   async function uiPickEpisode(host, S, E, fromLast = 0) {
+    uiPickEpisode.range = null;
     let u = await uiRead(host);
     for (let i = 0; i < 8 && !focusedTile(u); i++) { await uiKeys(['down'], host); await U.sleep(700); u = await uiRead(host); if (!u) return null; }
     if (!focusedTile(u)) return null;
@@ -5418,6 +5420,7 @@ if (NATIVE_APP) (() => {
     let lastSig = '', stuck = 0;
     for (let i = 0; i < 80; i++) {
       const t = focusedTile(u); if (!t) return null;
+      if (t.ep) { const rg = uiPickEpisode.range || (uiPickEpisode.range = { min: t.ep, max: t.ep }); rg.min = Math.min(rg.min, t.ep); rg.max = Math.max(rg.max, t.ep); }
       if (E && t.ep === E) return t;
       if (isMore(t)) return uiGridPick(host, E, fromLast);
       const sig = u.focus.bounds + t.title;
@@ -5666,7 +5669,10 @@ if (NATIVE_APP) (() => {
         note('בוחר את ' + (S ? 'עונה ' + S : 'התוצאה') + ' בשורת VOD…');
         const sRe = S ? new RegExp('עונה\\s*' + S + '(\\D|$)') : null;
         const tried = new Set();
-        const named = t => (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) && (!sRe || sRe.test(t.title + ' ' + t.info));
+        // Elior 5.12 (live: "פוקימון אופקים" - STING+ has only "עונה 3", Recut asked for TMDB's season 1, walked left / right for
+        // minutes, typed the name again and went to FREE TV): the seasons STING+ shows for this name are remembered and said
+        const seasonsSeen = new Set();
+        const named = t => { const nmOk = U.loose(t.title) === wl || U.loose(t.title).startsWith(wl); if (nmOk) { const sm = /עונה\s*(\d+)/.exec(t.title + ' ' + t.info); if (sm) seasonsSeen.add(+sm[1]); } return nmOk && (!sRe || sRe.test(t.title + ' ' + t.info)); };
         // Elior 2.12: dubbed / subtitled chosen per film - that version first; the other one only when it isn't there (noted)
         const dubRe = opt.dub === 'dub' ? /מדובב/ : opt.dub === 'sub' ? /מתורגם/ : null;
         let prefGone = !dubRe;
@@ -5682,6 +5688,7 @@ if (NATIVE_APP) (() => {
           let t = null;
           for (let j = 0; j < order.length && !t; j++) { t = await uiRowWalk(host, /^\s*VOD\s*$/i, order[j]); if (!t && j === 1 && !prefGone) prefGone = true; }
           if (!t && dubRe) prefGone = true;
+          if (!t && S && seasonsSeen.size && !seasonsSeen.has(+S)) { const ss = [...seasonsSeen].sort((a, b) => a - b); return { ok: false, have: true, seasons: ss, err: 'ב-STING+ אין עונה ' + S + ' של "' + title + '" - יש שם ' + (ss.length > 1 ? 'עונות ' + ss.join(', ') : 'רק עונה ' + ss[0]) + '. בחר את העונה כמו שהיא כתובה ב-STING+.' }; }
           if (!t && partial && !tried.size) { note('"' + title + '" לא בתוצאות של "' + partial + '" - מקליד את כל השם…'); await uiKeys(['back'], host); await U.sleep(1500); return uiFindByName(host, asked, which, note, Object.assign({}, opt, { whole: true, asked })); }
           if (!t) return { ok: false, err: paidSeen ? '"' + title + '" נמצא רק בתשלום ולא נקנה - לא הקלטתי (לא קונה לבד)' : 'לא מצאתי ' + (S ? 'את עונה ' + S + ' של ' : 'את ') + title + ' בשורת VOD' + (tried.size && opt.year ? ' (משנה ' + opt.year + ')' : '') };
           tried.add(t.title + '|' + t.info);
@@ -5720,7 +5727,7 @@ if (NATIVE_APP) (() => {
     if (opt.list) return { ok: true, list: await uiListEpisodes(host, S ? +S : null) };
     note('בוחר פרק…');
     let t = await uiPickEpisode(host, S ? +S : null, E ? +E : null, opt.fromLast || 0);
-    if (!t) return { ok: false, err: 'לא מצאתי את הפרק בדף של התוכנית' };
+    if (!t) { const rg = uiPickEpisode.range; return { ok: false, have: true, err: E && rg ? 'פרק ' + E + ' לא נמצא ב' + (S ? 'עונה ' + S : 'סדרה') + ' ב-STING+ - ראיתי שם פרקים ' + rg.min + (rg.max > rg.min ? '-' + rg.max : '') + '. בחר פרקים לפי המספור של STING+.' : 'לא מצאתי את הפרק בדף של התוכנית' }; }
     // the guide's description of the airing vs. each episode's own text: check this one and its neighbours
     if (opt.desc && U.norm(opt.desc).length > 25) {
       note('בודק שזה הפרק ששודר…');
@@ -6182,7 +6189,7 @@ if (NATIVE_APP) (() => {
   const epsLabel = eps => runsOf(eps, Infinity).map(r => r.length > 1 ? r[0] + '-' + r[r.length - 1] : String(r[0])).join(', ');
   const vodParams = () => ({
     name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
-    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || '', crop: $('vCrop').checked
+    remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || '', crop: $('vCrop').checked, mapDb: $('vMapDb').checked
   });
   $('vStart').onclick = () => startVod(vodParams(), null);
   /* ---------- VOD picker: search TMDB (series + films), pick season/episodes, check what STING+ really has ---------- */
@@ -6323,6 +6330,7 @@ if (NATIVE_APP) (() => {
     $('vAi').checked = true; $('vRemote').checked = true;
     $('vSvc').value = VP.svc || '';
     $('vCrop').checked = !!cropMem()[U.loose(VP.hit.title)]; // remembered for this series
+    $('vMapDb').checked = !!mapMem()[U.loose(VP.hit.title)];
     return true;
   }
   $('vpRec').onclick = () => {
@@ -6470,8 +6478,21 @@ if (NATIVE_APP) (() => {
   // Elior 2.12: "remove black bars" chosen before recording, remembered per series (localStorage recutCropOf) - scheduled,
   // followed and phone runs use the remembered choice when they don't say
   const cropMem = () => LS.get('recutCropOf', {});
+  // STING+ is what gets recorded, so its numbering and names are the truth (Elior 5.12); TMDB only for the poster - unless the
+  // series is marked "לחלק לעונות לפי המאגר" (STING+ runs Dragon Ball Kai as one season, Pokemon Horizons as "עונה 3 פרק 90…")
+  const tileEpName = t => { const m = /(?:^|[-–]\s*)(?:פרק\s*)?(\d+)\s*[.:\-–]\s*(.+)$/.exec(String(t || '').trim()); const n = m && m[2] ? m[2].replace(/…$/, '').trim() : ''; return n && !/^\d+$/.test(n) && !/^(פרק|עונה)\s*\d+$/.test(n) ? n : ''; };
+  const mapMem = () => LS.get('recutMapDb', {});
+  const dbConv = (map, S, E) => { // STING+'s running count → the database's season + episode (null = can't tell)
+    if (!map || !map.length || !E) return null;
+    const own = map.find(x => x.n === +S);
+    if (own && own.count && E <= own.count) return { S: +S, E }; // numbered per season, as in the database
+    let abs = E; for (const x of map) { if (!x.count) return null; if (abs <= x.count) return { S: x.n, E: abs }; abs -= x.count; }
+    return null;
+  };
+  async function dbSeasons(name) { try { const r = await R.meta.search(name); const h = r && r.ok && (r.list || []).find(x => x.tmdb && x.type !== 'movie'); if (!h) return null; const d = await R.meta.title(h.tmdb); const ss = d && d.ok && d.t ? (d.t.seasons || []).filter(x => x.n > 0 && x.count).map(x => ({ n: x.n, count: x.count })).sort((a, b) => a.n - b.n) : []; return ss.length ? ss : null; } catch (_) { return null; } }
+  window.__recutDbConv = dbConv; window.__recutTileEpName = tileEpName;
   const cropOf = (name, P) => { const m = cropMem(), k = U.loose(name || ''); if (P && typeof P.crop === 'boolean') { if (P.crop) m[k] = 1; else delete m[k]; LS.set('recutCropOf', m); return P.crop; } return !!m[k]; };
-  $('vName').addEventListener('change', () => { $('vCrop').checked = !!cropMem()[U.loose($('vName').value)]; });
+  $('vName').addEventListener('change', () => { $('vCrop').checked = !!cropMem()[U.loose($('vName').value)]; $('vMapDb').checked = !!mapMem()[U.loose($('vName').value)]; });
   async function startVod(P, item) {
     if (vod) { // another series is running: wait for it (Elior: 57 after 27-28) - checked again every 3 min
       if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.end = Math.max(item.end || 0, item.start + 60e3); item.note = 'ממתין לסיום הסדרה שרצה'; save(); } else vStat('⚠️ כבר רצה הקלטת סדרה');
@@ -6483,8 +6504,20 @@ if (NATIVE_APP) (() => {
     if (!P.eps && P.E0) P.eps = Array.from({ length: P.N || 1 }, (_, i) => P.E0 + i); // older scheduled items
     if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     if (!P.eps || !P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
+    // "לחלק לעונות לפי המאגר": the database's season sizes are fetched once per run, and a hand start shows what the first /
+    // last episode will be called before anything is recorded (a special or a missing episode shifts the count - Elior decides)
+    if (typeof P.mapDb === 'boolean') { const m = mapMem(), k = U.loose(P.name); if (P.mapDb) m[k] = 1; else delete m[k]; LS.set('recutMapDb', m); }
+    else P.mapDb = !!mapMem()[U.loose(P.name)];
+    if (P.mapDb && !P.dbMap && !P.runIx) {
+      const ss = await dbSeasons(P.name);
+      const a = ss && dbConv(ss, P.S, P.eps[0]), b = ss && dbConv(ss, P.S, P.eps[P.eps.length - 1]);
+      if (!ss || !a || !b) { const msg = 'לא הצלחתי לחלק את "' + P.name + '" לעונות לפי המאגר (' + (ss ? 'מספר הפרק גדול ממה שיש במאגר' : 'הסדרה לא נמצאה במאגר') + ') - השמות יהיו לפי STING+.'; P.mapDb = false; vStat('ℹ️ ' + msg); if (item) notify('Recut - שמות לפי STING+', msg); }
+      else if (!item && !P.fromPhone && !window.__recutUiSim && !confirm('"' + P.name + '" - שמות הקבצים לפי המאגר:\n\n' + fmtEp(P.S, P.eps[0]) + ' ב-STING+  ←  ' + fmtEp(a.S, a.E) + (P.eps.length > 1 ? '\n' + fmtEp(P.S, P.eps[P.eps.length - 1]) + ' ב-STING+  ←  ' + fmtEp(b.S, b.E) : '') + '\n\nאישור = לשמור בשמות האלה. ביטול = לשמור לפי המספור של STING+.')) P.mapDb = false;
+      else P.dbMap = ss;
+    }
+    const dbOf = e => (P.dbMap && dbConv(P.dbMap, P.S, e)) || { S: P.S, E: e }; // the numbers the files carry
     if (!P.runIx && !P.allowDup) { // episodes already saved are skipped (once, at the start)
-      const had = []; for (const e of P.eps) if (await haveEp(P.name, P.S, e)) had.push(e);
+      const had = []; for (const e of P.eps) { const d = dbOf(e); if (await haveEp(P.name, d.S, d.E)) had.push(e); }
       // started by hand: ask (the list may be wrong, e.g. a file deleted or misnamed); scheduled / phone: skip
       if (had.length && !item && !P.fromPhone && !window.__recutUiSim && confirm('פרקים ' + epsLabel(had) + ' של ' + P.name + ' כבר נשמרו בעבר. להקליט אותם שוב?')) had.length = 0;
       if (had.length) {
@@ -6550,6 +6583,7 @@ if (NATIVE_APP) (() => {
         if (navCtl.abort) break;
         if (r.ok) { svc = sv; svcRemember(name, sv); break; }
         errs.push((sv === 'ftv' ? 'FREE TV: ' : 'STING+: ') + r.err);
+        if (sv !== 'ftv' && r.have) break; // STING+ has the show, only not that season / episode: FREE TV is not the answer
       }
       $('vStart').disabled = false;
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
@@ -6591,9 +6625,9 @@ if (NATIVE_APP) (() => {
       v_navigated = true;
     }
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
-      cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, crop: cropOf(name, P), item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: svc !== 'ftv' && (adbNav || !!window.__recutAdbOn), ftv: svc === 'ftv' && adbNav }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
+      dbMap: P.dbMap || null, cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, crop: cropOf(name, P), item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: svc !== 'ftv' && (adbNav || !!window.__recutAdbOn), ftv: svc === 'ftv' && adbNav }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
     // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
-    if (adbNav) { vod.seen[0] = { S, E: E0 }; vod.waitPlay = true; }
+    if (adbNav) { vod.seen[0] = { S, E: E0, name: tileEpName(r && r.tileTitle) }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     // ADB: press OK → "לצפייה" first and start recording only on the player's black/loading screen (STING+'s pages are never black),
@@ -6870,7 +6904,7 @@ if (NATIVE_APP) (() => {
               if (v.stopped || !v.ctl.recording()) { vlog('ההקלטה כבר נעצרה (' + (v.stopWhy || '?') + ')'); return; }
               if (!r.ok) { v.stopWhy = 'nav'; v.stopped = true; v.ctl.stop(); notify('Recut - הסדרה נעצרה', 'לא הצלחתי לפתוח את ' + fmtEp(v.S, E) + ': ' + r.err + '. מה שהוקלט נשמר.'); return; }
               await R.tv.key('ok', v.host); await U.sleep(2500); await uiPressWatch(v.host);
-              v.seen[v.live.length] = { S: v.S, E };
+              v.seen[v.live.length] = { S: v.S, E, name: tileEpName(r.tileTitle) };
               lastEnd = Date.now(); v.staticFrom = 0; v.waitPlay = true;
             }).finally(() => { v.navBusy = false; });
           }
@@ -7123,7 +7157,7 @@ if (NATIVE_APP) (() => {
   function vodRunSave() {
     const v = vod; if (!v || !v.rawBase || !v.P) return;
     const P = Object.assign({}, v.P); delete P.card;
-    const o = { rawBase: v.rawBase, name: v.name, S: v.S, E0: v.E0, N: v.N, L: v.L, t0: v.t0, live: v.live, playAts: v.playAts || null, seen: v.seen, adb: !!v.adb, ftv: !!v.ftv, crop: v.crop || null, cutOpen: v.cutOpen, cutEnd: v.cutEnd, autoSave: v.autoSave, P };
+    const o = { rawBase: v.rawBase, name: v.name, S: v.S, E0: v.E0, N: v.N, L: v.L, t0: v.t0, live: v.live, playAts: v.playAts || null, seen: v.seen, adb: !!v.adb, ftv: !!v.ftv, crop: v.crop || null, dbMap: v.dbMap || null, cutOpen: v.cutOpen, cutEnd: v.cutEnd, autoSave: v.autoSave, P };
     const sig = JSON.stringify(o); if (sig === vodRunSig) return; vodRunSig = sig;
     try { o.at = Date.now(); localStorage.setItem('recutVodRun', JSON.stringify(o)); } catch (_) {}
   }
@@ -7163,7 +7197,7 @@ if (NATIVE_APP) (() => {
     try { card = await addClipCard(best, /webm$/i.test(best.name) ? 'video/webm' : 'video/mp4', 30, best.name, true, 0, best.name.replace(/\.(mp4|webm)$/i, '')); } catch (_) {}
     if (!card || !card.findBreaks) { drop(); park(0); notify('Recut - הקלטת הסדרה נקטעה', z.name + ': לא הצלחתי לפתוח את "' + best.name + '". הפרקים יוקלטו מחדש.'); return false; }
     notify('Recut - משחזר את הסדרה', z.name + ': Recut נסגר באמצע ההקלטה. ' + (done === 1 ? 'פרק אחד שהסתיים נשמר' : done + ' פרקים שהסתיימו נשמרים') + (run.length > done || runs.length > (z.P.runIx || 0) + 1 ? ', והשאר ' + (fresh ? 'ימשיכו עוד רגע.' : 'מחכים ב"המשך סדרה".') : '.'));
-    vod = { name: z.name, S: z.S, E0: z.E0, N: z.N, L: z.L, live: z.live.slice(0, done), seen: z.seen || {}, playAts: z.playAts || undefined, adb: z.adb, ftv: z.ftv, crop: z.crop, cutOpen: z.cutOpen, cutEnd: z.cutEnd, autoSave: z.autoSave,
+    vod = { name: z.name, S: z.S, E0: z.E0, N: z.N, L: z.L, live: z.live.slice(0, done), seen: z.seen || {}, playAts: z.playAts || undefined, adb: z.adb, ftv: z.ftv, crop: z.crop, dbMap: z.dbMap || null, cutOpen: z.cutOpen, cutEnd: z.cutEnd, autoSave: z.autoSave,
       P: z.P, runs, item: null, t0: z.t0, pause: true, autoPause: fresh, recovered: true, stopWhy: 'Recut נסגר באמצע ההקלטה', stopped: true };
     await vodSplit(card);
     if (fresh) { const q = vodPaused(); if (q) { q.auto = true; q.sawRec = true; localStorage.setItem('recutVodPaused', JSON.stringify(q)); } }
@@ -7321,6 +7355,8 @@ if (NATIVE_APP) (() => {
       if (seen && seen.E && Math.abs(seen.E - (lastE + 1)) <= 1) { lastE = seen.E; if (seen.S) lastS = seen.S; } else lastE++;
       nums.push([lastS, lastE]);
     }
+    const stingNames = nums.map((_, i) => (v.seen && v.seen[i] && v.seen[i].name) || '');
+    if (v.dbMap) for (let i = 0; i < nums.length; i++) { const m = dbConv(v.dbMap, nums[i][0], nums[i][1]); if (m) nums[i] = [m.S, m.E]; }
     const codec = recCodecPref();
     eps.forEach(([a, b], i) => {
       let segs = null;
@@ -7331,8 +7367,11 @@ if (NATIVE_APP) (() => {
       }
       const SR = window.__recutSeries ? window.__recutSeries() : null;
       const same = SR && SR.id && SR.title && SR.title.trim() === v.name.trim();
-      const epn = same ? ((SR.eps[nums[i][0]] || []).find(x => x.e === nums[i][1]) || {}).name : '';
-      const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + (same && SR.withName && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
+      // the episode's name: STING+'s own (from its tile) first; the database's only when the numbers are the database's
+      // (a run not opened through STING+'s pages, or a series marked to be split by the database)
+      const dbName = same && (!v.adb || v.dbMap) ? ((SR.eps[nums[i][0]] || []).find(x => x.e === nums[i][1]) || {}).name : '';
+      const epn = stingNames[i] || dbName || '';
+      const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + ((!SR || SR.withName !== false) && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
       const multi = segs && segs.length > 1;
       try { (window.__recutExpect = window.__recutExpect || {})[epKey(v.name, nums[i][0], nums[i][1])] = Math.round(v.L); } catch (_) {}
       try { const st = (v.stopsRaw || []).filter(([x]) => x >= a && x < b).map(([x, y]) => [x - a, Math.min(y, b) - a]); if (st.length) (window.__recutStalls = window.__recutStalls || {})[epKey(v.name, nums[i][0], nums[i][1])] = st; } catch (_) {}
