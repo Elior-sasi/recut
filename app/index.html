@@ -1696,6 +1696,7 @@ async function swapProbe(ff, input, again) {
   m = /Stream #[^\n]*Audio:\s*(\w+)[^\n]*/.exec(txt);
   if (m) { o.acodec = m[1]; const k = /(\d+)\s*kb\/s/.exec(m[0]); if (k) o.akbps = +k[1]; }
   if (!o.vcodec && !o.acodec && !again) return swapProbe(ff, input, true);
+  o.raw = lines.slice(-25).map(l => String(l).slice(0, 220)); // what ffmpeg said, for the log when a track isn't found
   return o;
 }
 async function swapPcm(ff, input) {
@@ -3639,7 +3640,12 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       const ext = ((/\.([a-z0-9]{2,5})$/i.exec(file.name || '') || [])[1] || 'mp4').toLowerCase();
       A = await swapInput(ff, blob, 'swp_a.' + inExt); B = await swapInput(ff, file, 'swp_b.' + ext);
       const pa = await swapProbe(ff, A.input), pb = await swapProbe(ff, B.input);
-      if (!pb.acodec) { status('❌ בקובץ "' + file.name + '" אין שמע - בחר קובץ אחר', 'err'); return false; }
+      if (!pb.acodec) {
+        // Elior 6.12: said for a file that has sound - what ffmpeg answered goes to the guard's log, and the message says it wasn't read
+        try { window.recut.wd.log('swap-probe', { file: file.name, input: String(B.input).slice(-80), b: pb, a: { vcodec: pa.vcodec, acodec: pa.acodec, raw: pa.raw } }); } catch (_) {}
+        const said = (pb.raw || []).filter(l => /Stream #|Error|Invalid|No such|denied|Duration/.test(l)).slice(-2).join(' · ');
+        status('❌ לא מצאתי שמע בקובץ "' + file.name + '"' + (said ? ' (' + said + ')' : ' - ffmpeg לא החזיר פרטים על הקובץ') + '. נסה שוב או בחר קובץ אחר.', 'err'); return false;
+      }
       if (!pa.vcodec) { status('❌ לא הצלחתי לקרוא את התמונה של הקליפ הזה', 'err'); return false; }
       let res;
       if (!pa.acodec) res = { ok: false, why: 'nosound', off: 0, pts: [] };
