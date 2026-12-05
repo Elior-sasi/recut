@@ -19,7 +19,7 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
-      - name: Version (1.199.<n>: above the installed 1.199.0, below main's next release)
+      - name: Version (1.199.n - above the installed 1.199.0, below the next release of main)
         shell: pwsh
         run: npm version "1.199.${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - name: FFmpeg (BtbN GPL build - NVENC, x265, SVT-AV1)
