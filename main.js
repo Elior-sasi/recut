@@ -7,8 +7,12 @@ const { spawn, execFile } = require('child_process');
 
 app.setAppUserModelId('il.eliorsasi.recut');
 // one bad reply from a device must not freeze the whole app behind an error box
-process.on('uncaughtException', e => console.error('uncaught:', e));
-process.on('unhandledRejection', e => console.error('unhandled rejection:', e));
+const recFiles = new Map(); // recordings being written straight to disk (rec:*)
+const closeRecFiles = () => { for (const [id, r] of recFiles) { try { fs.fsyncSync(r.fd); } catch (_) {} try { fs.closeSync(r.fd); } catch (_) {} recFiles.delete(id); } };
+let wd = null; // the guard (watchdog.js): crash log, reload + resume
+const mainErr = (what, e) => { console.error(what + ':', e); try { if (wd) wd.log(what, { err: String((e && e.stack) || e).slice(0, 1500) }); } catch (_) {} };
+process.on('uncaughtException', e => mainErr('main-uncaught', e));
+process.on('unhandledRejection', e => mainErr('main-rejection', e));
 const bg = require('./background');
 
 // one Recut at a time - a second launch (desktop icon, wake timer) just shows the running one
@@ -124,6 +128,47 @@ function setupIpc() {
       return { ok: true };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // a part that was still open when Recut died sits as "<name>.partN.ext.crswap" (the browser engine's write-then-rename):
+  // it holds everything written until the crash - give it its real name so the join takes it too (never one being written now)
+  ipcMain.handle('fs:swapRecover', (_e, anyPath, skip) => {
+    const out = [];
+    try {
+      let d = String(anyPath || ''); if (!d) return out;
+      try { if (!fs.statSync(d).isDirectory()) d = path.dirname(d); } catch (_) { d = path.dirname(d); }
+      const skipB = (Array.isArray(skip) ? skip : []).map(String);
+      for (const n of fs.readdirSync(d)) {
+        const m = /^(.*)\.part(\d+)\.(mp4|webm)\.crswap$/i.exec(n); if (!m) continue;
+        if (skipB.includes(m[1])) continue;
+        const from = path.join(d, n), to = path.join(d, n.replace(/\.crswap$/i, ''));
+        try {
+          const st = fs.statSync(from);
+          if (!st.size) { fs.unlinkSync(from); continue; }
+          if (fs.existsSync(to)) { if (fs.statSync(to).size >= st.size) { fs.unlinkSync(from); continue; } fs.unlinkSync(to); }
+          fs.renameSync(from, to); out.push({ name: path.basename(to), size: st.size });
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return out;
+  });
+  // the recording written straight into its final file (Elior 5.12): every chunk is appended here, in the main process - no
+  // parts to join at the end, and a crash loses a second, not the open part. The page falls back to parts when this fails
+  ipcMain.handle('rec:open', (_e, anyPath, base, ext) => {
+    try {
+      let d = String(anyPath || ''); if (!d) return { ok: false };
+      try { if (!fs.statSync(d).isDirectory()) d = path.dirname(d); } catch (_) { d = path.dirname(d); }
+      ext = /^(mp4|webm)$/.test(ext) ? ext : 'mp4';
+      base = String(base || 'הקלטה').replace(/[\\/:*?"<>|]/g, '_').trim() || 'הקלטה';
+      let name = base + '.' + ext; for (let k = 2; fs.existsSync(path.join(d, name)) && k < 500; k++) name = base + ' (' + k + ').' + ext;
+      const full = path.join(d, name), fd = fs.openSync(full, 'wx'), id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      recFiles.set(id, { fd, full, size: 0, sync: Date.now() });
+      return { ok: true, id, name, path: full };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  ipcMain.handle('rec:write', (_e, id, buf) => {
+    const r = recFiles.get(id); if (!r) return false;
+    try { const b = Buffer.from(buf); fs.writeSync(r.fd, b); r.size += b.length; if (Date.now() - r.sync > 10e3) { r.sync = Date.now(); try { fs.fdatasyncSync(r.fd); } catch (_) {} } return true; } catch (_) { return false; }
+  });
+  ipcMain.handle('rec:close', (_e, id) => { const r = recFiles.get(id); if (!r) return { ok: false }; recFiles.delete(id); try { fs.fsyncSync(r.fd); } catch (_) {} try { fs.closeSync(r.fd); } catch (_) {} return { ok: true, size: r.size, name: path.basename(r.full) }; });
   ipcMain.handle('fs:regrant', e => e.sender.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(err => 'err ' + (err && err.message)));
   ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
   ipcMain.handle('ff:put', (_e, name, chunk, append) => {
@@ -433,7 +478,10 @@ app.whenReady().then(() => {
   ses.setDevicePermissionHandler(() => true);
 
   // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
-  let pickSeq = 0;
+  let pickSeq = 0, lastPick = null, autoPick = 0;
+  try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
+  // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
+  ipcMain.handle('wd:armPick', () => { if (!lastPick) return false; autoPick = Date.now() + 20e3; return true; });
   ses.setDisplayMediaRequestHandler(async (req, cb) => {
     try {
       const sources = await desktopCapturer.getSources({
@@ -446,6 +494,13 @@ app.whenReady().then(() => {
         .filter(s => !own.includes(s.id)) // never offer Recut's own window
         .map(s => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() }));
 
+      if (autoPick > Date.now() && lastPick) {
+        autoPick = 0;
+        const s = sources.find(x => x.id === lastPick.id) || sources.find(x => x.name === lastPick.name && !own.includes(x.id));
+        if (!s) { cb({}); return; }
+        const g = { video: s }; if (lastPick.audio && process.platform === 'win32') g.audio = 'loopback';
+        cb(g); return;
+      }
       const token = ++pickSeq;
       const choice = await new Promise(resolve => {
         const h = (_e, t, c) => { if (t === token) { ipcMain.removeListener('pick-source-reply', h); resolve(c); } };
@@ -455,6 +510,8 @@ app.whenReady().then(() => {
       });
       const src = choice && sources.find(s => s.id === choice.id);
       if (!src) { cb({}); return; }
+      lastPick = { id: src.id, name: src.name, audio: !!choice.audio };
+      try { fs.writeFileSync(path.join(app.getPath('userData'), 'last-pick.json'), JSON.stringify(lastPick)); } catch (_) {}
       const grant = { video: src };
       if (choice.audio && process.platform === 'win32') grant.audio = 'loopback'; // system sound
       cb(grant);
@@ -465,6 +522,8 @@ app.whenReady().then(() => {
   bgApi = bg.setup(() => mainWin, path.join(__dirname, 'build', 'icons'));
   const win = createWindow();
   mainWin = win;
+  try { wd = require('./watchdog').create({ getWin: () => mainWin, iconDir: path.join(__dirname, 'build', 'icons') }); wd.watch(win); } catch (e) { console.error('watchdog failed:', e); }
+  win.webContents.on('render-process-gone', closeRecFiles); win.webContents.on('did-start-navigation', (_e, _u, _inPlace, isMain) => { if (isMain) closeRecFiles(); });
   bgApi.hookWindow(win);
   setupUpdates(win);
 });
@@ -474,7 +533,8 @@ function setupUpdates(win) {
   if (!app.isPackaged) return;
   let updater;
   try { updater = require('electron-updater').autoUpdater; } catch (_) { return; }
-  updater.autoDownload = true;
+  updater.autoDownload = false; // the guard may have marked a version bad (it crashed here and was rolled back): that one is skipped
+  updater.on('update-available', info => { if (wd && wd.skipVersion && wd.skipVersion(info && info.version)) { console.warn('update skipped (marked bad):', info.version); return; } updater.downloadUpdate().catch(() => {}); });
   updater.autoInstallOnAppQuit = true; // a downloaded update installs the next time Recut closes
   const send = (ch, v) => { if (!win.isDestroyed()) win.webContents.send(ch, v); };
   updater.on('update-downloaded', info => send('update-ready', info.version));
