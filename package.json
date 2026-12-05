@@ -26,6 +26,7 @@
       "drive.js",
       "gcal.js",
       "adb.js",
+      "watchdog.js",
       "app/**",
       "build/icons/**"
     ],

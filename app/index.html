@@ -1355,7 +1355,7 @@ async function videoEncArgs(codec) {
 }
 
 // hooks for the automated self-test (no effect in normal use)
-window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })), queueRaw: (blob, raw, name, job) => { RAW_BY_BLOB.set(blob, raw); addToQueue(name, Object.assign({ blob }, job), 5); }, queueReset: () => { for (const i of queue) { i.status = 'removed'; if (i.el) i.el.remove(); } queue.length = 0; }, addSource: (...a) => addSourceCard(...a), sources: () => sources, queueNames: () => queue.filter(i => i.status !== 'removed').map(i => i.name + '|' + i.job.s + '|' + (i.job.blob && i.job.blob.name)) };
+window.__recutTest = { processTrim: (...a) => processTrim(...a), videoEncArgs: c => videoEncArgs(c), uniqueName: n => uniqueName(n), recoverParts: () => recoverParts(), autoRecName: () => autoRecName(), saveOut: (...a) => saveOut(...a), lastSaved: () => lastSavedName, setOutDir: d => { const o = outDir; outDir = d; return o; }, saveOutDir: d => idbSet('outdir', d), queueJobs: () => queue.map(i => ({ s: +i.job.s.toFixed(2), e: +i.job.e.toFixed(2), segs: i.job.segs })), queueRaw: (blob, raw, name, job) => { RAW_BY_BLOB.set(blob, raw); addToQueue(name, Object.assign({ blob }, job), 5); }, queueReset: () => { for (const i of queue) { i.status = 'removed'; if (i.el) i.el.remove(); } queue.length = 0; }, addSource: (...a) => addSourceCard(...a), sources: () => sources, queueNames: () => queue.filter(i => i.status !== 'removed').map(i => i.name + '|' + i.job.s + '|' + (i.job.blob && i.job.blob.name)) };
 async function getFFmpeg(onStatus) {
   if (ffmpeg) return ffmpeg;
   if (NATIVE) { ffmpeg = makeNativeClient(); return ffmpeg; }
@@ -2198,6 +2198,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   ['.autoh', '.autom', '.autos'].forEach(c => card.querySelector(c).addEventListener('input', previewCD));
 
   let sink = null; // direct-to-disk recording state
+  const PART_MS = +localStorage.getItem('recutPartMs') || 60000; // was 5 min: a crash cost up to 5 minutes (the open part)
   let recOpts = {};
   const startRec = async (opts = {}) => {
     recOpts = Object.assign({}, opts || {});
@@ -2229,7 +2230,11 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     if (outDir && await ensureDirPerm()) {
       try {
         const ext = (mr.mimeType || mime).includes('mp4') ? 'mp4' : 'webm';
-        const base = recOpts.name ? uniqueName(recOpts.name) : (window.__recutSeriesBusy && window.__recutSeriesBusy()) ? betweenName() : nextName();
+        let base = recOpts.name ? uniqueName(recOpts.name) : (window.__recutSeriesBusy && window.__recutSeriesBusy()) ? betweenName() : nextName();
+        // parts of a recording that was cut off (a crash) still lie there under this name: never write over them (Elior 5.12 -
+        // a broadcast started again after a restart reused "<title>.part1" before the old parts were joined)
+        { const b0 = base.replace(/ \(המשך(?: \d+)?\)$/, '');
+          for (let k = 1; k < 30; k++) { let there = false; for (const n of [`${base}.part1.${ext}`, `${base}.part1.${ext}.crswap`]) { try { await outDir.getFileHandle(n); there = true; } catch (_) {} } if (!there) break; base = b0 + ' (המשך' + (k > 1 ? ' ' + k : '') + ')'; } }
         const s2 = { base, ext, partNames: [], parts: [], fh: null, w: null, partBytes: 0, partStart: Date.now(), chain: Promise.resolve(), failed: false };
         const openPart = async () => {
           const pn = `${base}.part${s2.partNames.length + 1}.${ext}`;
@@ -2242,7 +2247,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         };
         s2.rotate = async () => { await s2.w.close(); await openPart(); };
         await openPart();
-        sink = s2;
+        sink = s2; sinkBusy.add(base);
         if (NATIVE_APP) checkDisk(s2, bitrateFor(st.width, st.height) * q * REC_BITRATE[usedRc], recOpts.stopAfter || 3600, label);
         sinkSt.textContent = '💾 מקליט ישירות לתיקייה "' + outDir.name + '" — עמיד גם בקריסה';
       } catch (_) { sink = null; }
@@ -2256,7 +2261,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         s2.chain = s2.chain.then(async () => {
           await s2.w.write(chunk);
           s2.partBytes += chunk.size;
-          if (Date.now() - s2.partStart > 5 * 60000 || s2.partBytes > 4e8) await s2.rotate();
+          if (Date.now() - s2.partStart > PART_MS || s2.partBytes > 4e8) await s2.rotate(); // a part is only safe on disk once it is closed
         }).catch(() => { s2.failed = true; chunks.push(chunk); });
       } else chunks.push(e.data);
     };
@@ -2303,7 +2308,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         } catch (e2) {
           sinkSt.textContent = '';
           showErr('⚠️ איחוד קובץ ההקלטה נכשל: ' + (e2.message || e2) + '\nחלקי ההקלטה (‎.part‎) נשארו בתיקייה — Recut יאחד אותם בפעם הבאה שייפתח.');
-        } finally { finalizing--; }
+        } finally { finalizing--; sinkBusy.delete(s2.base); }
         return;
       }
       const blob = new Blob(chunks, { type: mtype });
@@ -2355,7 +2360,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
   const ctl = {
     label: `${label} ${myNum}`, kind: meta.kind || 'screen', deviceId: meta.deviceId || '', deviceLabel: meta.deviceLabel || '',
     card, recording, start: o => startRec(o), stop: () => { if (recording()) mr.stop(); },
-    hasSignal: () => gotFrame,
+    hasSignal: () => gotFrame, sinkBase: () => (sink && !sink.closed ? sink.base : ''), recT0: () => t0,
     info: () => ({ name: (recOpts && recOpts.name) || '', stopAfter: (recOpts && recOpts.stopAfter) || 0 })
   };
   sources.push(ctl);
@@ -2433,30 +2438,47 @@ let finalizing = 0;
 window.__recutFinalizing = () => finalizing > 0;
 // a recording cut off before its parts were joined (Recut closed, an update, a crash): join the leftover
 // "<name>.partN.<ext>" files into "<name>.<ext>" the next time Recut opens, and tell the user
+async function outDirPath() { // a real path inside the save folder (for main: disk space, cut-off parts)
+  if (window.__recutDiskPath) return window.__recutDiskPath;
+  try { for await (const [n, h] of outDir.entries()) { if (h.kind !== 'file') continue; const p = await diskPathOf(await h.getFile(), n); if (p) return p; } } catch (_) {}
+  return '';
+}
+let recovering = false;
+const sinkBusy = new Set(); // names being recorded or joined right now - their parts are not leftovers
 async function recoverParts() {
-  if (!outDir) return;
-  try { if (outDir.queryPermission && (await outDir.queryPermission({ mode: 'readwrite' })) !== 'granted') return; } catch (_) { return; }
-  const groups = {};
-  for await (const [n, h] of outDir.entries()) {
-    const m = /^(.*)\.part(\d+)\.(mp4|webm)$/i.exec(n);
-    if (m && h.kind === 'file') (groups[m[1] + '\u0000' + m[3]] = groups[m[1] + '\u0000' + m[3]] || []).push({ n, i: +m[2], h });
-  }
-  for (const key of Object.keys(groups)) {
-    const [base, ext] = key.split('\u0000');
-    if (sources.some(x => x.recording && x.recording())) return; // never while recording (its parts look the same)
-    const parts = groups[key].sort((a, b) => a.i - b.i);
-    try {
-      finalizing++;
-      const name = await freeName(base + '.' + ext);
-      const fh = await outDir.getFileHandle(name, { create: true }), w = await fh.createWritable();
-      for (const p of parts) await w.write(await p.h.getFile());
-      await w.close();
-      for (const p of parts) { try { await outDir.removeEntry(p.n); } catch (_) {} }
-      const f = await fh.getFile();
-      try { if (window.__recutRawDone) window.__recutRawDone(name, f.size); } catch (_) {}
-      try { window.recut.bg.notify('Recut - הקלטה שוחזרה', '"' + name + '" נשמרה מהחלקים שנשארו אחרי ש-Recut נסגר.'); } catch (_) {}
-    } catch (e) { console.warn('recoverParts', e); } finally { finalizing--; }
-  }
+  if (!outDir || recovering) return [];
+  try { if (outDir.queryPermission && (await outDir.queryPermission({ mode: 'readwrite' })) !== 'granted') return []; } catch (_) { return []; }
+  recovering = true; const done = [];
+  try {
+    const active = () => [...sinkBusy]; // being recorded / joined right now: not touched
+    // the part that was open when Recut died (".crswap") holds everything up to the crash - main gives it its real name
+    try { if (NATIVE && window.recut.wd) { const p = await outDirPath(); if (p) await window.recut.wd.swapRecover(p, active()); } } catch (_) {}
+    const groups = {};
+    for await (const [n, h] of outDir.entries()) {
+      const m = /^(.*)\.part(\d+)\.(mp4|webm)$/i.exec(n);
+      if (m && h.kind === 'file') (groups[m[1] + '\u0000' + m[3]] = groups[m[1] + '\u0000' + m[3]] || []).push({ n, i: +m[2], h });
+    }
+    for (const key of Object.keys(groups)) {
+      const [base, ext] = key.split('\u0000');
+      if (active().includes(base)) continue;
+      const parts = groups[key].sort((a, b) => a.i - b.i);
+      try {
+        finalizing++;
+        const pf = []; for (const p of parts) pf.push(await p.h.getFile());
+        if (!pf.some(f => f.size)) { for (const p of parts) { try { await outDir.removeEntry(p.n); } catch (_) {} } continue; } // cut off before anything was written
+        const name = await freeName(base + '.' + ext);
+        const fh = await outDir.getFileHandle(name, { create: true }), w = await fh.createWritable();
+        for (const f of pf) await w.write(f);
+        await w.close();
+        for (const p of parts) { try { await outDir.removeEntry(p.n); } catch (_) {} }
+        const f = await fh.getFile();
+        done.push({ base, name, size: f.size });
+        try { if (window.__recutRawDone) window.__recutRawDone(name, f.size); } catch (_) {}
+        try { window.recut.bg.notify('Recut - הקלטה שוחזרה', '"' + name + '" נשמרה מהחלקים שנשארו אחרי ש-Recut נסגר.'); } catch (_) {}
+      } catch (e) { console.warn('recoverParts', e); } finally { finalizing--; }
+    }
+  } finally { recovering = false; }
+  return done;
 }
 window.__recutRecoverParts = recoverParts;
 function uniqueName(name) { return sanitize(name); }
@@ -4281,12 +4303,64 @@ if (NATIVE_APP) (() => {
   } else { const b = $('gcConnect'); if (b) b.closest('.tvbox').hidden = true; }
   const applyCfg = () => R.bg.settings({ tray: cfg.tray, login: cfg.login, wake: cfg.wake, hotkey: cfg.hotkey });
 
+  /* ---------- the guard (watchdog.js in main, Elior 5.12): a beat every 5s with what is being recorded; after a crash main
+     reloads the page and calls __recutCrashResume - scheduled items / series come back by the code below and vodRecover,
+     a recording started by hand (capture card or screen) is started again here ---------- */
+  if (R.wd) {
+    const beat = () => { try {
+      const rec = sources.filter(x => x.recording && x.recording()).map(x => ({ kind: x.kind, deviceLabel: x.deviceLabel || '', name: (x.info().name || x.sinkBase() || x.label || ''), itemId: x.itemId || '', base: x.sinkBase(), t0: x.recT0(), stopAfter: x.info().stopAfter || 0 }));
+      R.wd.beat({ rec, ntfy: cfg.ntfy ? cfg.ntfyTopic || '' : '', heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null });
+    } catch (_) {} };
+    setInterval(beat, window.__recutBeatMs || 5000); setTimeout(beat, 1500);
+    let errN = 0;
+    const perr = (what, m) => { if (errN++ < 25) try { R.wd.log(what, { note: String(m || '').slice(0, 1200) }); } catch (_) {} };
+    window.addEventListener('error', e => perr('page-error', (e.message || '') + ' @ ' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+    window.addEventListener('unhandledrejection', e => perr('page-rejection', (e.reason && (e.reason.stack || e.reason.message)) || e.reason));
+    window.__recutCrashResume = async info => {
+      const out = [];
+      try {
+        const when = hhmm(info.at), manual = (info.rec || []).filter(r => !r.itemId);
+        try { await dirReady(); } catch (_) {}
+        if (!info.fresh) { // Recut was opened again long after it died: nothing to go on with, only say what happened
+          notify('Recut נסגר באמצע הקלטה', (info.rec || []).map(r => r.name || 'הקלטה').join(', ') + ': ההקלטה נקטעה ב-' + when + '. מה שהוקלט עד אז נשמר בתיקייה.');
+          setTimeout(() => recoverParts(), 1500); return 'old';
+        }
+        for (const r of manual) {
+          const nm = r.name || 'ההקלטה';
+          try {
+            const left = r.stopAfter > 0 ? r.stopAfter - (Date.now() - r.t0) / 1000 : 0;
+            if (r.stopAfter > 0 && left < 20) { out.push('over'); continue; }
+            let ctl = null;
+            if (r.kind === 'hdmi') ctl = await freeCard(r.deviceLabel || undefined);
+            else {
+              if (!(await R.wd.armPick())) throw new Error('לא שמור איזה מסך הוקלט');
+              const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 60 } }, audio: true });
+              addSourceCard(st, '🖥️ מסך', currentQ(), { kind: 'screen' }); ctl = sources[sources.length - 1];
+            }
+            if (ctl.recording()) { out.push('busy'); continue; }
+            const base = (r.base || r.name || 'הקלטה').replace(/ \(המשך(?: \d+)?\)$/, '');
+            await ctl.start({ name: base + ' (המשך)', stopAfter: left > 0 ? left : undefined });
+            out.push('resumed ' + r.kind);
+            notify('Recut - חזרתי להקליט', nm + ': ההקלטה ממשיכה בקובץ "' + base + ' (המשך)". חסרות כמה שניות מסביב ל-' + when + '.');
+          } catch (e) {
+            out.push('failed ' + r.kind + ': ' + (e.message || e));
+            notify('Recut - לא הצלחתי לחזור להקליט', nm + ': ' + (e.message || e) + '. מה שהוקלט עד ' + when + ' נשמר.');
+          }
+        }
+        setTimeout(() => recoverParts(), 2500);
+      } catch (e) { out.push('err ' + (e.message || e)); }
+      return out.join('; ') || 'nothing by hand';
+    };
+  }
   /* ---------- after a restart: recordings that were cut off ---------- */
   for (const it of store.items) {
     if (it.type === 'catchup' && (it.status === 'recording' || it.status === 'starting')) {
       if ((it.tries || 0) < 3) { it.status = 'pending'; it.start = Date.now() + 60e3; it.end = it.start + (it.airEnd - it.air); it.note = 'ינסה שוב אחרי ש-Recut נסגר'; }
       else { it.status = 'failed'; it.note = 'Recut נסגר באמצע ההקלטה'; }
       continue;
+    }
+    if (it.type === 'vod' && (it.status === 'recording' || it.status === 'starting') && localStorage.getItem('recutVodRun')) {
+      it.status = 'done'; it.note = 'נקטעה כש-Recut נסגר - הפרקים שהסתיימו נשמרים והשאר ממשיכים'; continue; // vodRecover takes it from the raw recording
     }
     if (it.status === 'recording' || it.status === 'starting') {
       if (Date.now() < it.end) { it.status = 'pending'; it.note = 'הופעל מחדש אחרי ש-Recut נסגר'; }

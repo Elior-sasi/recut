@@ -7,8 +7,10 @@ const { spawn, execFile } = require('child_process');
 
 app.setAppUserModelId('il.eliorsasi.recut');
 // one bad reply from a device must not freeze the whole app behind an error box
-process.on('uncaughtException', e => console.error('uncaught:', e));
-process.on('unhandledRejection', e => console.error('unhandled rejection:', e));
+let wd = null; // the guard (watchdog.js): crash log, reload + resume
+const mainErr = (what, e) => { console.error(what + ':', e); try { if (wd) wd.log(what, { err: String((e && e.stack) || e).slice(0, 1500) }); } catch (_) {} };
+process.on('uncaughtException', e => mainErr('main-uncaught', e));
+process.on('unhandledRejection', e => mainErr('main-rejection', e));
 const bg = require('./background');
 
 // one Recut at a time - a second launch (desktop icon, wake timer) just shows the running one
@@ -123,6 +125,28 @@ function setupIpc() {
       fs.renameSync(newPath, oldPath);
       return { ok: true };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // a part that was still open when Recut died sits as "<name>.partN.ext.crswap" (the browser engine's write-then-rename):
+  // it holds everything written until the crash - give it its real name so the join takes it too (never one being written now)
+  ipcMain.handle('fs:swapRecover', (_e, anyPath, skip) => {
+    const out = [];
+    try {
+      let d = String(anyPath || ''); if (!d) return out;
+      try { if (!fs.statSync(d).isDirectory()) d = path.dirname(d); } catch (_) { d = path.dirname(d); }
+      const skipB = (Array.isArray(skip) ? skip : []).map(String);
+      for (const n of fs.readdirSync(d)) {
+        const m = /^(.*)\.part(\d+)\.(mp4|webm)\.crswap$/i.exec(n); if (!m) continue;
+        if (skipB.includes(m[1])) continue;
+        const from = path.join(d, n), to = path.join(d, n.replace(/\.crswap$/i, ''));
+        try {
+          const st = fs.statSync(from);
+          if (!st.size) { fs.unlinkSync(from); continue; }
+          if (fs.existsSync(to)) { if (fs.statSync(to).size >= st.size) { fs.unlinkSync(from); continue; } fs.unlinkSync(to); }
+          fs.renameSync(from, to); out.push({ name: path.basename(to), size: st.size });
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return out;
   });
   ipcMain.handle('fs:regrant', e => e.sender.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(err => 'err ' + (err && err.message)));
   ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
@@ -433,7 +457,10 @@ app.whenReady().then(() => {
   ses.setDevicePermissionHandler(() => true);
 
   // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
-  let pickSeq = 0;
+  let pickSeq = 0, lastPick = null, autoPick = 0;
+  try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
+  // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
+  ipcMain.handle('wd:armPick', () => { if (!lastPick) return false; autoPick = Date.now() + 20e3; return true; });
   ses.setDisplayMediaRequestHandler(async (req, cb) => {
     try {
       const sources = await desktopCapturer.getSources({
@@ -446,6 +473,13 @@ app.whenReady().then(() => {
         .filter(s => !own.includes(s.id)) // never offer Recut's own window
         .map(s => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() }));
 
+      if (autoPick > Date.now() && lastPick) {
+        autoPick = 0;
+        const s = sources.find(x => x.id === lastPick.id) || sources.find(x => x.name === lastPick.name && !own.includes(x.id));
+        if (!s) { cb({}); return; }
+        const g = { video: s }; if (lastPick.audio && process.platform === 'win32') g.audio = 'loopback';
+        cb(g); return;
+      }
       const token = ++pickSeq;
       const choice = await new Promise(resolve => {
         const h = (_e, t, c) => { if (t === token) { ipcMain.removeListener('pick-source-reply', h); resolve(c); } };
@@ -455,6 +489,8 @@ app.whenReady().then(() => {
       });
       const src = choice && sources.find(s => s.id === choice.id);
       if (!src) { cb({}); return; }
+      lastPick = { id: src.id, name: src.name, audio: !!choice.audio };
+      try { fs.writeFileSync(path.join(app.getPath('userData'), 'last-pick.json'), JSON.stringify(lastPick)); } catch (_) {}
       const grant = { video: src };
       if (choice.audio && process.platform === 'win32') grant.audio = 'loopback'; // system sound
       cb(grant);
@@ -465,6 +501,7 @@ app.whenReady().then(() => {
   bgApi = bg.setup(() => mainWin, path.join(__dirname, 'build', 'icons'));
   const win = createWindow();
   mainWin = win;
+  try { wd = require('./watchdog').create({ getWin: () => mainWin, iconDir: path.join(__dirname, 'build', 'icons') }); wd.watch(win); } catch (e) { console.error('watchdog failed:', e); }
   bgApi.hookWindow(win);
   setupUpdates(win);
 });
