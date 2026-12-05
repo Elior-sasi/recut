@@ -3586,6 +3586,8 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       else {
         status('🔊 משווה את הקול של שני הקבצים…');
         const a = await swapPcm(ff, A.input), b = await swapPcm(ff, B.input);
+        // the sound's own length, not the file's: a picture that runs on after the sound ends (seen on the Windows test, 1.3s) isn't common part
+        if (b && b.length) pb.dur = Math.min(pb.dur || Infinity, b.length / SWAP_SR);
         if (!a || !b) { status('❌ לא הצלחתי לקרוא את השמע של אחד הקבצים', 'err'); return false; }
         res = swapSync(a, b);
       }
