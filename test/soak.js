@@ -8,10 +8,12 @@ app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 const MIN = Math.max(1, +process.env.RECUT_SOAK_MIN || 3);
 const UD = app.getPath('userData');
 for (const f of ['crash.log', 'alive.json', 'health.log']) { try { fs.unlinkSync(path.join(UD, f)); } catch (_) {} }
+if (!app.requestSingleInstanceLock()) { console.log('SOAKTEST FAILED: another Recut is still running'); process.exit(1); }
 require('../main.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(() => setTimeout(async () => {
   const win = BrowserWindow.getAllWindows()[0];
+  if (!win) { console.log('SOAKTEST FAILED: no window (another Recut is still running?)'); app.exit(1); return; }
   const js = c => win.webContents.executeJavaScript(c, true);
   const bad = [], rows = [];
   const until = async (f, ms, step = 1000) => { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await f(); if (v) return v; } catch (_) {} await wait(step); } return null; };

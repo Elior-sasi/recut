@@ -103,7 +103,7 @@ function create({ getWin, iconDir }) {
 
   // the whole app dying (not only the page): a helper process waits for that and, if a recording was running, starts Recut again
   const helper = () => {
-    if (!app.isPackaged && !TEST) return;
+    if (!app.isPackaged && !process.env.RECUT_WD_HELPER) return;
     try {
       const js = F('wd-helper.js');
       fs.writeFileSync(js, `const fs=require('fs'),cp=require('child_process');const [pid,alive,exe]=[+process.argv[2],process.argv[3],process.argv[4]];const args=process.argv.slice(5);

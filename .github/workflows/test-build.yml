@@ -54,7 +54,11 @@ jobs:
       - name: Self test (the guard - a crash and a hang mid-recording are logged, reloaded and the recording goes on)
         run: npx electron test/crash.js
       - name: Long-run test (3 minutes of recording, memory per minute, parts joined)
-        run: npx electron test/soak.js
+        shell: pwsh
+        run: |
+          Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          npx electron test/soak.js
       - name: Package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

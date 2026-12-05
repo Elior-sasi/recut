@@ -7,11 +7,13 @@ app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 const UD = app.getPath('userData');
 for (const f of ['crash.log', 'alive.json', 'health.log']) { try { fs.unlinkSync(path.join(UD, f)); } catch (_) {} }
+if (!app.requestSingleInstanceLock()) { console.log('CRASHTEST FAILED: another Recut is still running'); process.exit(1); }
 require('../main.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const logLines = () => { try { return fs.readFileSync(path.join(UD, 'crash.log'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch (_) { return []; } };
 app.whenReady().then(() => setTimeout(async () => {
   const win = BrowserWindow.getAllWindows()[0];
+  if (!win) { console.log('CRASHTEST FAILED: no window (another Recut is still running?)'); app.exit(1); return; }
   const js = c => win.webContents.executeJavaScript(c, true);
   const bad = [], out = {};
   const until = async (f, ms, step = 500) => { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await f(); if (v) return v; } catch (_) {} await wait(step); } return null; };
