@@ -1,0 +1,21 @@
+name: Long-run test (2 hours of recording on Windows)
+on:
+  push:
+    branches: [soak]
+permissions:
+  contents: read
+jobs:
+  soak:
+    runs-on: windows-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Record for 2 hours from a fake capture card, memory once a minute
+        env:
+          RECUT_SOAK_MIN: "120"
+        run: npx electron test/soak.js
