@@ -117,13 +117,13 @@ app.whenReady().then(() => setTimeout(async () => {
   if (!/^true\|A - שמע חדש$/.test(res.asked || '')) bad.push('open');
   if (!(L.ok && near(L.off, -1.8, 0.012) && near(L.inPt, 1.8, 0.02) && near(L.outPt, 63.5, 0.06) && L.v === 'smart' && L.a === 'copy' && L.fmt === 'mp4' && L.muted)) bad.push('lead sync');
   if (!near(res.leadFix, 0.1, 0.001)) bad.push('manual shift');
-  if (!(res.leadSave && res.leadSave.hasOut && one(res.leadInfo || '') && res.leadSync && res.leadSync.start && res.leadSync.end && Math.abs(res.leadSync.start.err) <= 25 && Math.abs(res.leadSync.end.err) <= 25 && near(res.leadSync.secs, 61.7, 0.3))) bad.push('lead save');
+  if (!(res.leadSave && res.leadSave.hasOut && one(res.leadInfo || '') && res.leadSync && res.leadSync.start && res.leadSync.end && Math.abs(res.leadSync.start.err) <= 3 && Math.abs(res.leadSync.end.err) <= 3 && near(res.leadSync.secs, 61.7, 0.3))) bad.push('lead save');
   if (!(G.ok && near(G.off, 2, 0.012) && near(G.inPt, 0, 0.02) && near(G.outPt, G.dur, 0.06) && G.v === 'copy' && G.a === 'copy')) bad.push('lag sync');
-  if (!(res.lagSave && res.lagSave.hasOut && one(res.lagInfo || '') && res.lagSync && res.lagSync.start && res.lagSync.end && Math.abs(res.lagSync.start.err) <= 25 && Math.abs(res.lagSync.end.err) <= 25)) bad.push('lag save');
+  if (!(res.lagSave && res.lagSave.hasOut && one(res.lagInfo || '') && res.lagSync && res.lagSync.start && res.lagSync.end && Math.abs(res.lagSync.start.err) <= 3 && Math.abs(res.lagSync.end.err) <= 3)) bad.push('lag save');
   if (!(res.other && res.other.on && res.other.ok === false && res.other.why === 'weak' && res.other.off === 0 && /לא סנכרנתי/.test(res.other.head))) bad.push('other content');
   if (!(res.drift && res.drift.ok === false && res.drift.why === 'drift' && /ההיסט משתנה/.test(res.drift.head))) bad.push('drift');
   if (!(F.ok && F.a === 'aac' && /AAC 192k/.test(F.lines || '') && /גודל משוער/.test(F.lines || '') && F.est > 1)) bad.push('flac plan');
-  if (!(res.flacSave && res.flacSave.hasOut && one(res.flacInfo || '') && res.flacSync && res.flacSync.start && Math.abs(res.flacSync.start.err) <= 25 && Math.abs(res.flacSync.end.err) <= 25)) bad.push('flac save');
+  if (!(res.flacSave && res.flacSave.hasOut && one(res.flacInfo || '') && res.flacSync && res.flacSync.start && Math.abs(res.flacSync.start.err) <= 3 && Math.abs(res.flacSync.end.err) <= 3)) bad.push('flac save');
   if (res.off !== 'false|false|false|none') bad.push('cancel');
   if (res.left) bad.push('files left in the engine folder: ' + res.left);
   if (!res.sourcesSame) bad.push('a source file changed');
