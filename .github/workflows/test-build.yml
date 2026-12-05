@@ -3,7 +3,7 @@ on:
   push:
     branches: [stability]
 permissions:
-  contents: read
+  contents: write
 # a newer push replaces a build still running
 concurrency:
   group: testbuild-${{ github.ref }}
@@ -69,6 +69,14 @@ jobs:
           name: Recut-Setup-test
           path: dist/Recut-Setup.exe
           retention-days: 14
+      - name: The installer as a pre-release (Elior 5.12 - the artifact needs a GitHub sign-in to download; the app's updater ignores pre-releases)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          (Get-FileHash dist\Recut-Setup.exe -Algorithm SHA256).Hash
+          gh release create "test-$v" dist\Recut-Setup.exe --repo ${{ github.repository }} --title "Recut test $v (not a release)" --notes "Test build of branch stability - not for general use." --target ${{ github.sha }} --prerelease --latest=false
       - name: Installer smoke test (silent install, start, uninstall)
         shell: pwsh
         run: |
