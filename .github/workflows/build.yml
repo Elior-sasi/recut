@@ -48,6 +48,8 @@ jobs:
         run: npx electron test/vod.js
       - name: Self test (screen text + episode borders from the opening song)
         run: npx electron test/theme.js
+      - name: Self test (sound replaced from another file - sync, plan, one MP4)
+        run: npx electron test/swap.js
       - name: Self test (phone remote on the home network)
         run: npx electron test/remote.js
       - name: Clean up broken releases from earlier runs
