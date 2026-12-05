@@ -16,7 +16,10 @@ process.on('unhandledRejection', e => mainErr('main-rejection', e));
 const bg = require('./background');
 
 // one Recut at a time - a second launch (desktop icon, wake timer) just shows the running one
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// (6.12 live: a second launch still ran the whole start - the guard read the first one's alive.json, logged a false
+// "app-died" and counted a crash - so it leaves at once and nothing below starts in it)
+const FIRST = app.requestSingleInstanceLock();
+if (!FIRST) { app.exit(0); }
 let mainWin = null, bgApi = null;
 app.on('second-instance', (_e, argv) => {
   if (bgApi && bgApi.gcalArgv && bgApi.gcalArgv(argv)) return; // Google's sign-in coming back (custom scheme)
@@ -467,6 +470,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (!FIRST) return;
   const ses = session.defaultSession;
   // the app only ever loads its own local page - allow camera/mic/screen/folder access without prompts
   const allowed = new Set(['media', 'display-capture', 'fileSystem', 'fullscreen', 'clipboard-sanitized-write', 'mediaKeySystem']);
