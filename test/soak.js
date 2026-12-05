@@ -63,6 +63,8 @@ app.whenReady().then(() => setTimeout(async () => {
     const L = (() => { try { return fs.readFileSync(path.join(UD, 'crash.log'), 'utf8').trim(); } catch (_) { return ''; } })();
     if (L) { console.log('CRASH LOG\n' + L.slice(-3000)); if (/page-gone|hung-kill|no-beat/.test(L)) bad.push('the guard logged a crash / hang'); }
   } catch (e) { bad.push('test error: ' + (e && e.message)); }
+  // leave no save folder behind for the next test (the remote test empties the browser's own storage while it records)
+  try { await js(`(async()=>{ await window.__recutTest.saveOutDir(null); localStorage.removeItem('recutLastHdmi'); localStorage.removeItem('recutPartMs'); })()`); } catch (_) {}
   console.log(bad.length ? 'SOAKTEST FAILED: ' + bad.join('; ') : 'SOAKTEST OK (' + MIN + ' min)');
   app.exit(bad.length ? 1 : 0);
 }, 1500));

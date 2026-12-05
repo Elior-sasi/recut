@@ -35,6 +35,7 @@ function create({ getWin, iconDir }) {
 
   // the run before this one: did it end by itself?
   let prev = null; try { prev = JSON.parse(fs.readFileSync(aliveFile, 'utf8')); } catch (_) {}
+  if (process.env.RECUT_EPG_MOCK && !process.env.RECUT_WD_HELPER) prev = null; // the self tests: a test run that was killed must not make the next one resume its recording
   if (prev && !prev.clean) {
     const rec = prev.rec || [];
     log('app-died', { at: new Date(prev.t).toISOString(), rec });

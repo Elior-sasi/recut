@@ -93,6 +93,8 @@ app.whenReady().then(() => setTimeout(async () => {
   } catch (e) { bad.push('test error: ' + (e && e.message)); }
   console.log(JSON.stringify(out, null, 1));
   console.log('LOG', logLines().map(l => l.what + (l.reason ? ':' + l.reason : '')).join(', '));
+  // leave no save folder behind for the next test (the remote test empties the browser's own storage while it records)
+  try { await js(`(async()=>{ await window.__recutTest.saveOutDir(null); localStorage.removeItem('recutLastHdmi'); localStorage.removeItem('recutPartMs'); })()`); } catch (_) {}
   console.log(bad.length ? 'CRASHTEST FAILED: ' + bad.join('; ') : 'CRASHTEST OK');
   app.exit(bad.length ? 1 : 0);
 }, 1500));

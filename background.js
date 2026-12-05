@@ -435,7 +435,13 @@ async function epgDay(id, ymd) {
   if (MOCK) return mockDay(id);
   const key = 'epg-' + String(id).replace(/[^\w-]/g, '') + '-' + String(ymd).replace(/[^\d-]/g, '') + '.json';
   const cache = readJson(key, null);
-  if (cache && Date.now() - cache.t < 3 * 3600e3) return cache.list;
+  // Elior 5.12: past days were empty - the sources keep only a few days back, an empty answer was saved as that day's guide and
+  // files were removed after 9 days. A day that has passed is final: what is kept is used; nothing is saved for an empty answer,
+  // and a shorter list never replaces a fuller one (a day asked for the evening before comes with half its programmes)
+  const [yy, mm, dd] = String(ymd).split('-').map(Number), dayEnd = new Date(yy, mm - 1, dd).getTime() + 86400e3, past = Date.now() > dayEnd + 6 * 3600e3;
+  const full = cache && cache.list && cache.list.length ? cache.list : null;
+  if (full && (past ? cache.t > dayEnd : Date.now() - cache.t < 3 * 3600e3)) return full;
+  if (cache && !full && Date.now() - cache.t < 20 * 60e3) return []; // asked a moment ago, nothing there
   let list = null;
   const sources = String(id).startsWith('ftv:')
     ? [() => ghDay(id, ymd), () => ftvDay(String(id).slice(4), ymd)]
@@ -444,14 +450,16 @@ async function epgDay(id, ymd) {
   for (const src of sources) {
     try { const l = await src(); if (l && l.length) { list = l; if (!String(id).startsWith('ftv:')) epgSource = src === sources[0] ? 'yes' : 'github'; break; } } catch (e) { lastErr = e; }
   }
-  if (!list) { if (cache && cache.list) return cache.list; if (lastErr) throw lastErr; list = []; }
+  if (!list) { if (full) return full; if (lastErr && !cache) throw lastErr; list = []; }
   list = list.filter(p => p.title && isFinite(p.start) && isFinite(p.end) && p.end > p.start).sort((a, b) => a.start - b.start);
+  const span = l => l.reduce((t, p) => t + (p.end - p.start), 0);
+  if (full && span(full) > span(list) * 1.15) { if (!past) writeJson(key, { t: cache.t, list: full }); return full; } // the kept one covers more of the day
   writeJson(key, { t: Date.now(), list });
   // tidy old guide files
   try {
     for (const f of fs.readdirSync(app.getPath('userData'))) {
       if (/^epg-.*\.json$/.test(f) && f !== 'epg-channels-v3.json') {
-        const st = fs.statSync(dataFile(f)); if (Date.now() - st.mtimeMs > 9 * 86400e3) fs.unlinkSync(dataFile(f));
+        const st = fs.statSync(dataFile(f)); const dm = /-(\d{4})-(\d{1,2})-(\d{1,2})\.json$/.exec(f), day = dm ? new Date(+dm[1], +dm[2] - 1, +dm[3]).getTime() : st.mtimeMs; if (Date.now() - day > 16 * 86400e3) fs.unlinkSync(dataFile(f)); // by the guide's own day (the list offers 14 back)
       }
     }
   } catch (_) {}

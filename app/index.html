@@ -2247,7 +2247,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         // Elior 5.12: straight into the final file, written by the main process (no parts, nothing to join, a crash costs a
         // second). Needs the folder's real path; anything going wrong here → the parts below, as before
         if (NATIVE_APP && window.recut.rec && localStorage.getItem('recutDirect') !== '0') {
-          try { const dp = await outDirPath(); const r = dp ? await window.recut.rec.open(dp, base, ext) : null; if (r && r.ok) { s2.direct = r; s2.path = r.path; } } catch (_) {}
+          try { const dp = await Promise.race([outDirPath(), new Promise(r2 => setTimeout(() => r2(''), 3000))]); /* a recording never waits for this */ const r = dp ? await window.recut.rec.open(dp, base, ext) : null; if (r && r.ok) { s2.direct = r; s2.path = r.path; } } catch (_) {}
         }
         const openPart = async () => {
           if (s2.direct) return;
@@ -2460,10 +2460,12 @@ let finalizing = 0;
 window.__recutFinalizing = () => finalizing > 0;
 // a recording cut off before its parts were joined (Recut closed, an update, a crash): join the leftover
 // "<name>.partN.<ext>" files into "<name>.<ext>" the next time Recut opens, and tell the user
-async function outDirPath() { // a real path inside the save folder (for main: disk space, cut-off parts)
+let outDirMiss = 0;
+async function outDirPath() { // a real path inside the save folder (for main: disk space, cut-off parts, the recording file)
   if (window.__recutDiskPath) return window.__recutDiskPath;
-  try { for await (const [n, h] of outDir.entries()) { if (h.kind !== 'file') continue; const p = await diskPathOf(await h.getFile(), n); if (p) return p; } } catch (_) {}
-  return '';
+  if (Date.now() - outDirMiss < 10 * 60e3) return ''; // looked a moment ago, no path (a folder main can't locate): don't search again per file
+  try { let n = 0; for await (const [nm, h] of outDir.entries()) { if (h.kind !== 'file') continue; const p = await diskPathOf(await h.getFile(), nm); if (p) return p; if (++n >= 2) break; } } catch (_) {}
+  outDirMiss = Date.now(); return '';
 }
 let recovering = false;
 const sinkBusy = new Set(); // names being recorded or joined right now - their parts are not leftovers
@@ -7598,7 +7600,7 @@ if (NATIVE_APP) (() => {
     $('tvList').innerHTML = '';
     try { dayList = await R.epg.day(c.id, ymd(d)); }
     catch (e) { dayList = []; $('tvMsg').textContent = /404/.test(String(e && e.message || e)) ? '⚠️ אין לוח שידורים לערוץ הזה ביום הזה. נסה יום אחר או ערוץ אחר.' : '⚠️ לא הצלחתי לטעון את הלוח - בדוק חיבור לאינטרנט.'; return; }
-    $('tvMsg').textContent = dayList.length ? '' : 'אין שידורים ללוח הזה.';
+    $('tvMsg').textContent = dayList.length ? '' : 'אין נתונים לערוץ הזה ביום הזה.';
     if (dayList.length) R.epg.source().then(src => { if (src === 'github') $('tvMsg').textContent = 'ℹ️ האתר של yes לא ענה - הלוח נטען מהעותק הגיבוי שמתעדכן כל לילה.'; });
     renderGuide();
   }
@@ -7716,7 +7718,8 @@ if (NATIVE_APP) (() => {
     let i = 0;
     const worker = async () => { while (i < list.length) { const c = list[i++]; if (gridLists.has(c.id)) continue; try { gridLists.set(c.id, await R.epg.day(c.id, key)); } catch (_) { gridLists.set(c.id, []); } } };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    $('tvMsg').textContent = favs.length ? '' : 'מוצגים כל הערוצים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי להציג רק אותם.';
+    const none = list.length && list.every(c => !(gridLists.get(c.id) || []).length); // a day nobody kept (Elior 5.12: it looked like an empty guide)
+    $('tvMsg').textContent = none ? 'אין נתונים ליום הזה (' + dayLabel(d.getTime()) + ')' + (k < 0 ? ' - הלוח של ימים שעברו נשמר רק מאז שהמחשב או הגיבוי אספו אותו.' : '.') : favs.length ? '' : 'מוצגים כל הערוצים. סמן ערוצים כמועדפים (בתצוגת "ערוץ אחד") כדי להציג רק אותם.';
     renderGrid();
   }
   // rows further down load their programmes when they scroll into view, then the grid redraws (keeping the scroll)
