@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('recut', {
     disconnect: () => ipcRenderer.invoke('drive:disconnect'),
     enqueue: (file, folder) => ipcRenderer.invoke('drive:enqueue', file, folder),
     retry: id => ipcRenderer.invoke('drive:retry', id),
+    cancel: id => ipcRenderer.invoke('drive:cancel', id),
     clearDone: () => ipcRenderer.invoke('drive:clearDone'),
     states: files => ipcRenderer.invoke('drive:states', files),
     onUpdate: cb => ipcRenderer.on('drive:update', (_e, st) => cb(st)),

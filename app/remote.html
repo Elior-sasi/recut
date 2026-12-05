@@ -969,7 +969,7 @@ $('vdSched').onclick = async () => {
 $('wNotify').onclick = () => addW('notify'); $('wRecord').onclick = () => addW('record');
 
 /* ---------- library ---------- */
-const DRV = { queued: 'ממתין ל-Drive', uploading: 'עולה ל-Drive', done: 'ב-Drive', failed: 'ההעלאה נכשלה' };
+const DRV = { queued: 'ממתין ל-Drive', uploading: 'עולה ל-Drive', done: 'ב-Drive', failed: 'ההעלאה נכשלה', stopped: 'ההעלאה נעצרה' };
 async function loadLib() {
   $('libInfo').textContent = 'טוען…'; const ul = $('libList'); ul.innerHTML = '';
   let r; try { r = await (await api('library')).json(); } catch (e) { $('libInfo').textContent = e.message; return; }

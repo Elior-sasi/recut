@@ -1931,7 +1931,17 @@ document.getElementById('qsaveall').onclick = async () => {
         st.textContent = 'שומר...';
         const savedTxt = '✅ נשמר (' + mb(out.size) + ')';
         await saveOut(out, item.name, dirOk, false, p => { // Elior: the episode's own row says when it's up on Drive too
-          window.__recutDriveWatch.set(p, s2 => { st.textContent = savedTxt + ' · ' + s2; });
+          window.__recutDriveWatch.set(p, (s2, it) => {
+            st.textContent = savedTxt + ' · ' + s2;
+            // "בטל העלאה" / "העלה" on the episode's own row
+            let b = item.el.querySelector('.qupx');
+            const live = it && (it.status === 'queued' || it.status === 'uploading'), stopped = it && it.status === 'stopped';
+            if (!(live || stopped) || !window.recut.drive.cancel) { if (b) b.remove(); return; }
+            if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'btn qupx'; b.style.cssText = 'margin-top:6px;min-height:36px'; item.el.appendChild(b); }
+            b.textContent = live ? 'בטל העלאה' : 'העלה ל-Drive';
+            b.setAttribute('aria-label', (live ? 'בטל את ההעלאה ל-Drive של ' : 'העלה ל-Drive את ') + item.name);
+            b.onclick = () => live ? window.recut.drive.cancel(it.id) : window.recut.drive.retry(it.id);
+          });
           st.textContent = savedTxt + ' · ⏳ ממתין להעלאה ל-Drive';
         });
         rawUsed(item.job.blob);
@@ -8794,7 +8804,7 @@ if (NATIVE_APP) (() => {
     if (!(await R.drive.enqueue(p, (cfg.driveFolder || 'Recut') + (sub ? '/' + sub : '')))) throw new Error('הקובץ לא נמצא במחשב: ' + p);
   };
   if (R.onNotifyReq) R.onNotifyReq((t, b) => notify(t, b));
-  const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל' };
+  const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל', stopped: '⏸ נעצר' };
   function renderDrive(st) {
     if (!st) return;
     $('drConnect').hidden = st.connected; $('drDisconnect').hidden = !st.connected; $('drOpts').hidden = !st.connected;
@@ -8808,6 +8818,8 @@ if (NATIVE_APP) (() => {
       if (it.err) { const ds = el('div', 'pd'); ds.textContent = it.err; mid.appendChild(ds); }
       const act = el('div', 'pa');
       if (it.status === 'failed' || (it.status === 'queued' && it.err)) { const b = el('button', 'btn'); b.textContent = 'נסה שוב'; b.onclick = () => R.drive.retry(it.id); act.appendChild(b); }
+      if (it.status === 'stopped') { const b = el('button', 'btn'); b.textContent = 'העלה'; b.setAttribute('aria-label', 'העלה ל-Drive את ' + it.name); b.onclick = () => R.drive.retry(it.id); act.appendChild(b); }
+      if ((it.status === 'queued' || it.status === 'uploading') && R.drive.cancel) { const b = el('button', 'btn'); b.textContent = 'בטל העלאה'; b.setAttribute('aria-label', 'בטל את ההעלאה של ' + it.name); b.onclick = () => R.drive.cancel(it.id); act.appendChild(b); }
       row.append(t, mid, act); box.appendChild(row);
     }
   }
@@ -8860,7 +8872,7 @@ if (NATIVE_APP) (() => {
       if (!$('paneSet').hidden) renderDrive(st);
       for (const it of st.items || []) {
         const f = it.path && window.__recutDriveWatch.get(it.path); if (!f) continue;
-        f(it.status === 'uploading' ? '⬆ עולה ל-Drive ' + (it.pct || 0) + '%' : it.status === 'done' ? '✓ ב-Drive' : it.status === 'failed' ? '✕ ההעלאה ל-Drive נכשלה' + (it.err ? ' (' + it.err + ')' : '') : '⏳ ממתין להעלאה ל-Drive');
+        f(it.status === 'uploading' ? '⬆ עולה ל-Drive ' + (it.pct || 0) + '%' : it.status === 'done' ? '✓ ב-Drive' : it.status === 'failed' ? '✕ ההעלאה ל-Drive נכשלה' + (it.err ? ' (' + it.err + ')' : '') : it.status === 'stopped' ? '⏸ ההעלאה ל-Drive נעצרה' : '⏳ ממתין להעלאה ל-Drive', it);
         if (it.status === 'done') window.__recutDriveWatch.delete(it.path);
       }
     });

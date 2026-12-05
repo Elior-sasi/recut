@@ -21,7 +21,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const saveQ = () => { q.items = q.items.slice(-300); writeJson('drive-queue.json', q); };
   // an upload cut off by a restart (1.12: an update in the middle of episode 27's upload) goes back to the queue
   for (const it of q.items) if (it.status === 'uploading') { it.status = 'queued'; it.pct = 0; }
-  let running = false, authProc = null, current = null;
+  let running = false, authProc = null, current = null, upProc = null;
 
   const connected = () => !!MOCK || (fs.existsSync(conf) && /token\s*=/.test(fs.readFileSync(conf, 'utf8')));
   const scope = () => { try { return (/scope\s*=\s*(\S+)/.exec(fs.readFileSync(conf, 'utf8')) || [])[1] || 'drive'; } catch (_) { return MOCK ? 'drive' : ''; } };
@@ -100,8 +100,9 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     if (!it || !connected()) return;
     running = true; it.status = 'uploading'; current = { id: it.id, pct: 0 }; saveQ(); update();
     const r = await uploadOne(it);
-    current = null;
-    if (r.ok) { it.status = 'done'; it.err = ''; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
+    current = null; upProc = null;
+    if (it.stop) { delete it.stop; it.status = 'stopped'; it.err = ''; } // the user's "בטל העלאה": stays out of the queue until "העלה"
+    else if (r.ok) { it.status = 'done'; it.err = ''; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
     else if (r.gone) { it.status = 'failed'; it.err = 'הקובץ כבר לא קיים במחשב'; }
     else if (++it.tries < 6) {
       it.status = 'queued'; it.err = r.err; it.after = Date.now() + Math.min(60, 2 ** it.tries) * 60e3;
@@ -120,7 +121,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
         return;
       }
       const dest = 'gdrive:' + String(it.folder || 'Recut').replace(/[\\:*?"<>|]/g, '_');
-      const p = spawn(exe(), ['copy', it.path, dest, '--config', conf, '--stats', '2s', '--stats-one-line', '-v', '--retries', '3', '--low-level-retries', '10'], { windowsHide: true });
+      const p = upProc = spawn(exe(), ['copy', it.path, dest, '--config', conf, '--stats', '2s', '--stats-one-line', '-v', '--retries', '3', '--low-level-retries', '10'], { windowsHide: true });
       let tail = '';
       const onData = d => {
         tail = (tail + d).slice(-4000);
@@ -130,21 +131,31 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
       p.on('error', e => resolve({ ok: false, err: String(e.message || e) }));
       p.on('close', code => {
         if (code === 0) { resolve({ ok: true }); return; }
-        const line = tail.split(/\r?\n/).filter(l => /ERROR|Failed/i.test(l)).pop() || ('קוד ' + code);
+        // Google's JSON error body is many lines - the readable one is rclone's own "ERROR : ..." line or the body's "message"
+        const ls = tail.split(/\r?\n/);
+        const msg = (/"message"\s*:\s*"([^"]+)"/.exec(tail) || [])[1];
+        const line = ls.filter(l => /ERROR\s*:|Failed to/i.test(l)).pop() || msg || ('קוד ' + code);
         const err = /invalid_grant|token/i.test(line) ? 'צריך להתחבר שוב ל-Google Drive' : /quota|storage/i.test(line) ? 'אין מספיק מקום ב-Drive' : line.replace(/^.*?ERROR\s*:\s*/, '').slice(0, 200);
         resolve({ ok: false, err });
       });
     });
   }
   const retry = id => { const it = q.items.find(i => i.id === id); if (it) { it.status = 'queued'; it.tries = 0; it.after = 0; saveQ(); update(); kick(); } return true; };
+  // stop one upload (Elior 5.12: a slow upload held the update and there was no way to stop it); "העלה" (retry) puts it back
+  const cancel = id => {
+    const it = q.items.find(i => i.id === id); if (!it) return false;
+    if (it.status === 'uploading' && current && current.id === id && upProc) { it.stop = true; try { upProc.kill(); } catch (_) {} return true; }
+    if (it.status === 'queued' || it.status === 'uploading') { it.status = 'stopped'; it.err = ''; it.after = 0; saveQ(); update(); return true; }
+    return false;
+  };
   const clearDone = () => { q.items = q.items.filter(i => i.status !== 'done'); saveQ(); update(); return true; };
   const uploaded = () => new Set(q.items.filter(i => i.status === 'done').map(i => i.path));
   const state = file => { const it = [...q.items].reverse().find(i => i.path === file); return it ? it.status : ''; };
 
   setInterval(pump, 60e3); // retries after a network break
   setTimeout(pump, 5000);
-  app.on('before-quit', () => { if (authProc) try { authProc.kill(); } catch (_) {} });
-  return { status, connect, disconnect, enqueue, retry, clearDone, uploaded, state, folders, mkdir };
+  app.on('before-quit', () => { if (authProc) try { authProc.kill(); } catch (_) {} if (upProc) try { upProc.kill(); } catch (_) {} });
+  return { status, connect, disconnect, enqueue, retry, cancel, clearDone, uploaded, state, folders, mkdir };
 }
 
 module.exports = { create };
