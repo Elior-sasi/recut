@@ -6661,7 +6661,7 @@ if (NATIVE_APP) (() => {
     if (item && useRemote && !later) { // scheduled: wake the streamer and give the picture time to come up
       await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000));
     }
-    let v_navigated = false, adbNav = false;
+    let v_navigated = false, adbNav = false, navTile = ''; // navTile: the tile's own title, for STING+'s episode name
     // the way to the episode can take minutes (search, AI steps): "עצור" stops it too
     const navCtl = vodNav = { abort: false };
     $('vStop').disabled = false;
@@ -6690,7 +6690,7 @@ if (NATIVE_APP) (() => {
       }
       $('vStart').disabled = false;
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
-      if (r && r.ok) { v_navigated = true; adbNav = true; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
+      if (r && r.ok) { v_navigated = true; adbNav = true; navTile = r.tileTitle || ''; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
       else if (P.svc === 'ftv') { fail(errs.join(' · ')); return; }
       else if (cfg.aiFallback !== true) { // Elior 2.12: no AI wandering - again in STING+ itself: at once (app restarted), then in 20 min
         P.navTries = (P.navTries || 0) + 1;
@@ -6730,7 +6730,7 @@ if (NATIVE_APP) (() => {
     vod = { name, S, E0, N, L: P.L || L, ctl, host, useRemote, live: [], seen: {}, t0: Date.now(), okAt: 0, staticFrom: 0, stopped: false,
       dbMap: P.dbMap || null, cutOpen: P.cutOpen, cutEnd: P.cutEnd, ocr: P.ocr, autoSave: P.autoSave, crop: cropOf(name, P), item, P, runs, ocrBusy: false, lastOcr: 0, ocrFrozen: false, adb: svc !== 'ftv' && (adbNav || !!window.__recutAdbOn), ftv: svc === 'ftv' && adbNav }; // ADB on but the first episode found by AI (1.12, 27 → 28 never started): still watch STING+'s pages for the episode end and open the next
     // opened by STING+'s own screen texts: the episode is known (OCR would read the episode grid still on screen - seen live: "פרק 21")
-    if (adbNav) { vod.seen[0] = { S, E: E0, name: tileEpName(r && r.tileTitle) }; vod.waitPlay = true; }
+    if (adbNav) { vod.seen[0] = { S, E: E0, name: tileEpName(navTile) }; vod.waitPlay = true; }
     if (item) { item.status = 'recording'; item.cardLabel = ctl.deviceLabel; save(); }
     $('vStart').disabled = true; $('vStop').disabled = false; $('vPauseNow').disabled = false; $('vPauseEnd').disabled = false; $('vPausedRow').hidden = true;
     // ADB: press OK → "לצפייה" first and start recording only on the player's black/loading screen (STING+'s pages are never black),
