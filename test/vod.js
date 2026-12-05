@@ -79,7 +79,33 @@ app.whenReady().then(() => setTimeout(async () => {
     pauseRes.auto = auto;
     localStorage.removeItem('recutVodPaused');
     await new Promise(r=>setTimeout(r,1700)); pauseRes.barGone = document.getElementById('serVod').hidden;
-    return {wave: window.__wave, pauseRes, q, stat: document.getElementById('vStat').textContent, fb: window.__fb, band: window.__band, crop: window.__crop, eps, runs, label: T.epsLabel(eps), nextShown: !document.getElementById('vNext').hidden};
+    // 4.12: a run cut off by a crash - after reopening, the finished episode is split out of the joined raw and the rest waits
+    // (resuming by itself); and "פצל לפרקים" on a raw that was left whole
+    const rec = {}, nextShown0 = !document.getElementById('vNext').hidden, stat0 = document.getElementById('vStat').textContent;
+    { const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('vod-rec', { create: true }), prev = T.setOutDir(dir);
+      const fh = await dir.getFileHandle('הסדרה - עונה 2 פרק 4-6 (מקור).mp4', { create: true }), w = await fh.createWritable(); await w.write(blob); await w.close();
+      localStorage.removeItem('recutVodPaused');
+      localStorage.setItem('recutVodRun', JSON.stringify({ rawBase: 'הסדרה - עונה 2 פרק 4-6 (מקור)', name: 'הסדרה', S: 2, E0: 4, N: 3, L: 50, t0: Date.now() - 200e3, live: [50.6], seen: {}, adb: true, autoSave: false, P: { name: 'הסדרה', S: 2, eps: [4, 5, 6, 9], runIx: 0, ai: true }, at: Date.now() - 60e3 }));
+      const names = n => [...document.querySelectorAll('.qitem')].slice(n).map(x => x.querySelector('.qname').textContent);
+      const n2 = document.querySelectorAll('.qitem').length;
+      rec.ok = await window.__recutVodRecover();
+      const pz2 = JSON.parse(localStorage.getItem('recutVodPaused') || 'null');
+      localStorage.removeItem('recutVodPaused');
+      rec.saved = names(n2); rec.rest = pz2 && pz2.P.eps; rec.auto = !!(pz2 && pz2.auto && pz2.sawRec); rec.gone = !localStorage.getItem('recutVodRun');
+      const rc = [...document.querySelectorAll('.card')].filter(c => c.querySelector('.splitbtn') && !c.querySelector('.splitbtn').hidden).pop();
+      rec.btn = !!rc; rec.noBtn = card.querySelector('.splitbtn').hidden;
+      const n3 = document.querySelectorAll('.qitem').length;
+      if (rc) { rc.querySelector('.splitbtn').click(); for (let i = 0; i < 120 && document.querySelectorAll('.qitem').length < n3 + 3; i++) await new Promise(r => setTimeout(r, 250)); }
+      rec.split = names(n3);
+      // nothing finished before the crash: nothing saved, the whole run waits
+      localStorage.setItem('recutVodRun', JSON.stringify({ rawBase: 'הסדרה - עונה 2 פרק 4-6 (מקור)', name: 'הסדרה', S: 2, E0: 4, N: 3, L: 50, t0: Date.now() - 200e3, live: [], seen: {}, adb: true, autoSave: false, P: { name: 'הסדרה', S: 2, eps: [4, 5, 6, 9], runIx: 0, ai: true }, at: Date.now() - 60e3 }));
+      const n4 = document.querySelectorAll('.qitem').length;
+      await window.__recutVodRecover();
+      rec.none = document.querySelectorAll('.qitem').length - n4; rec.rest0 = (JSON.parse(localStorage.getItem('recutVodPaused') || '{"P":{}}').P.eps);
+      localStorage.removeItem('recutVodPaused'); localStorage.removeItem('recutVodRun');
+      T.setOutDir(prev);
+    }
+    return {rec, wave: window.__wave, pauseRes, q, stat: stat0, fb: window.__fb, band: window.__band, crop: window.__crop, eps, runs, label: T.epsLabel(eps), nextShown: nextShown0};
   })()`, true);
   // STING+ by its UI tree (a simulated app): search → type → result → episode 3 / the last episode
   // channel logo: a mark in the top-right corner from 10s to 290s of a 300s recording, random picture elsewhere
@@ -489,6 +515,7 @@ app.whenReady().then(() => setTimeout(async () => {
   const names = await win.webContents.executeJavaScript(`(() => { const m = window.__recutNameMatch; return [m('דרגון בול GT', "דרגון בול ג'י-טי"), m('ברוטו', 'בורוטו'), m('דרגון בול סופר', "דרגון בול ג'י-טי"), m('דרגון בול', "דרגון בול ג'י-טי"), m('Dragon Ball GT', "דרגון בול ג'י-טי", 'Dragon Ball GT')].join(','); })()`).catch(e => 'ERR ' + e.message);
   console.log('NAMES', names);
   const ok = names === 'true,true,false,false,true' && JSON.stringify(res.eps) === '[1,4,5,6,7]' && JSON.stringify(res.runs) === '[[1],[4,5,6,7]]' && res.label === '1, 4-7' && res.nextShown && res.q.length === 3 && /עונה 2 פרק 4/.test(res.q[0]) && /פרק 6/.test(res.q[2]) && Math.abs(secs[0] - 50.6) < 1.5 && Math.abs(secs[1] - 49.2) < 1.5 && !errs.length
+    && res.rec.ok && res.rec.saved.length === 1 && /פרק 4/.test(res.rec.saved[0]) && JSON.stringify(res.rec.rest) === '[5,6,9]' && res.rec.auto && res.rec.gone && res.rec.btn && res.rec.noBtn && res.rec.split.length === 3 && /פרק 6/.test(res.rec.split[2]) && res.rec.none === 0 && JSON.stringify(res.rec.rest0) === '[4,5,6,9]'
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bsJump === 'ok|חבורת המערב|search' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';

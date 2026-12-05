@@ -2667,6 +2667,7 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       <button class="btn small segadd" title="הוסף את הקטע המסומן לרשימת הקטעים — כולם יחוברו לקובץ אחד בשמירה">➕ קטע</button>
       <button class="btn small adscan" title="מוצא הפסקות פרסומות (מסך שחור + שקט) ומסמן את קטעי התוכן לשמירה">🔍 פרסומות</button>
       <button class="btn small logobtn" title="גרור מלבן סביב הלוגו של הערוץ על התמונה - Recut ילמד אותו לחיתוך ולזיהוי פרסומות">🏷 סמן לוגו</button>
+      <button class="btn small splitbtn" hidden title="מוצא את הגבולות בין הפרקים בהקלטה הזאת ומכין קובץ לכל פרק">✂️ פצל לפרקים</button>
       <button class="btn small swapbtn" title="מחליף את השמע של הקליפ בשמע מקובץ אחר של אותו תוכן, מסונכרן אוטומטית לפי הקול">🔊 החלף שמע מקובץ</button>
       <input type="file" class="swapfile" accept="video/*,audio/*,.mkv,.mp4,.mov,.m4a,.mp3,.wav,.aac,.webm" hidden aria-hidden="true" tabindex="-1">
       <button class="btn small wavebtn" title="הפקת גל שמע לקבצים גדולים (בקטנים הוא נוצר אוטומטית)">🎵 גל</button>
@@ -3483,6 +3484,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       offerRawDelete();
     }
   };
+  /* a series' raw recording left without its episodes ("<show> - עונה S פרק A-B (מקור)"): split it by hand (Elior 4.12) */
+  { const sb = card.querySelector('.splitbtn'), m = /^(.+) - עונה (\d+) פרק (\d+)-(\d+) \(מקור\)/.exec(String(preName || srcLabel || '').replace(/\.(mp4|webm)$/i, ''));
+    if (sb && m && window.__recutSplitRaw) { sb.hidden = false; sb.onclick = async () => { sb.disabled = true; try { await window.__recutSplitRaw(card, { name: m[1], S: +m[2], E0: +m[3], N: +m[4] - +m[3] + 1 }); } finally { sb.disabled = false; } }; } }
   /* --- replace the sound from another file (Elior 4.12): sync by the sound, preview, then the usual save --- */
   const swap = { on: false, file: null, ext: 'mp4', auto: 0, fixMs: 0, pa: null, pb: null, res: null, preview: true, mute: false, forceFull: false, plan: null };
   card.swap = swap;
@@ -6424,6 +6428,18 @@ if (NATIVE_APP) (() => {
     const clash = store.items.find(i => i !== item && i.status === 'pending' && i.start - cfg.padB * 60e3 < until);
     const realCards = cardCfgs().filter(c => !isCam(c.devLabel)).length;
     if (clash && realCards < 2) vStat('ℹ️ יש הקלטה מתוזמנת ב-' + hhmm(clash.start) + ' (' + clash.title + ') - הסדרה תושהה לפניה ותחזור אחריה.');
+    // room for this run? (Elior 3.12: 12GB free of 953GB) - the raw + the saved episodes, ~0.6MB a second each (Boruto 27-29:
+    // 2.16GB for 75 min) + a margin. Not enough: the run waits as a paused series instead of filling the disk mid-episode
+    try {
+      const dp = window.__recutDiskPath, free = dp ? await R.bg.diskFree(dp) : null, need = N * (P.L || L) * 0.6e6 * 2 + 1.5e9;
+      if (free != null && free < need) {
+        const msg = 'אין מספיק מקום בדיסק ל' + (N > 1 ? '-' + N + ' הפרקים הבאים' : 'פרק הבא') + ': פנויים ' + gbs(free) + ', צריך בערך ' + gbs(need) + '. פנה מקום (📺 ← הגדרות ← מקום בדיסק) ולחץ "המשך סדרה".';
+        localStorage.setItem('recutVodPaused', JSON.stringify({ P: Object.assign({}, P, { eps: [].concat(...runs.slice(P.runIx)), runIx: 0 }), at: Date.now(), auto: false }));
+        if (item) { item.status = 'done'; item.note = 'הושהתה - אין מקום בדיסק'; save(); }
+        showPaused(); vStat('⏸ ' + msg); notify('Recut - הסדרה הושהתה: אין מקום בדיסק', name + ': ' + msg);
+        return;
+      }
+    } catch (_) {}
     let ctl;
     try { ctl = await freeCard(P.card || undefined); } catch (e) { fail(e.message || String(e)); return; }
     const st0 = await R.tv.status();
@@ -6542,7 +6558,8 @@ if (NATIVE_APP) (() => {
     }
     const recT0 = Date.now();
     ctl.itemId = item ? item.id : 'vod';
-    await ctl.start({ name: name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)', stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
+    vod.rawBase = name + ' - ' + fmtEp(S, E0) + (N > 1 ? '-' + (E0 + N - 1) : '') + ' (מקור)'; vodRunSave();
+    await ctl.start({ name: vod.rawBase, stopAfter: Math.round(N * (P.L || L) * 1.3 + 600), onDone: (card) => vodSplit(card) });
     if (vod && vod.ftv) vod.t0 = recT0; // FREE TV: times count from the file's start
     if (ftvReady && vod) { await U.sleep(1200); const okAt = Date.now(); await ftvGo(host); (vod.playAts = vod.playAts || {})[0] = (okAt - recT0) / 1000 + 0.3; vod.seen[0] = { S, E: E0 }; setTimeout(() => learnPlaying(host, FTV_PKG).catch(() => {}), 8000); }
     else if (adbNav && vod && !vod.waitPlay && !vod.ftv) adWatch(vod, 0, recT0);
@@ -6767,7 +6784,11 @@ if (NATIVE_APP) (() => {
             vStat('📺 פותח את ' + fmtEp(v.S, E) + '…');
             const vlog = m => { try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + m); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} };
             const find = () => uiFindByName(v.host, v.name, 'עונה ' + v.S + ' פרק ' + E, m => { vStat('📺 ' + fmtEp(v.S, E) + ': ' + m); vlog(fmtEp(v.S, E) + ': ' + m); }, { alt: v.P && v.P.alt });
-            find().then(async r => {
+            // Elior 3.12 (seen on the recording): STING+ is already on the episode's page with the season's row under it, and the
+            // whole search was typed again for every episode (~2.5 min each) - the next tile is picked right there; the search
+            // stays as the fallback
+            const direct = async () => { try { const t = await uiPickEpisode(v.host, +v.S || null, E); if (t && t.ep === E) { vlog(fmtEp(v.S, E) + ': נבחר ישר מדף התוכנית'); return { ok: true, tileTitle: t.title }; } vlog(fmtEp(v.S, E) + ': לא נמצא בדף - עובר לחיפוש'); } catch (_) {} return null; };
+            (v.ftv ? Promise.resolve(null) : direct()).then(r0 => r0 || find()).then(async r => {
               if (!r.ok && !v.stopped && v.ctl.recording()) { vlog('נכשל: ' + r.err + ' - מנסה שוב'); await U.sleep(2000); r = await find(); } // one more try (a slow screen / a key that didn't land)
               vlog(r.ok ? 'נמצא ' + (r.tileTitle || '') : 'נכשל שוב: ' + r.err);
               if (v.stopped || !v.ctl.recording()) { vlog('ההקלטה כבר נעצרה (' + (v.stopWhy || '?') + ')'); return; }
@@ -7019,10 +7040,76 @@ if (NATIVE_APP) (() => {
   // never started. From the end of a run until its episodes are in the save list / the next run has started, Recut is busy
   let vodHold = 0;
   window.__recutVodHold = () => Date.now() < vodHold;
+  /* a run cut off by a crash / restart (Elior 4.12): what the run knew is kept while it records (localStorage `recutVodRun`);
+     after Recut reopens and the parts are joined, the finished episodes are split and saved, the rest waits as a paused series
+     that resumes by itself (within 6h; later only by "המשך סדרה") */
+  let vodRunSig = '';
+  function vodRunSave() {
+    const v = vod; if (!v || !v.rawBase || !v.P) return;
+    const P = Object.assign({}, v.P); delete P.card;
+    const o = { rawBase: v.rawBase, name: v.name, S: v.S, E0: v.E0, N: v.N, L: v.L, t0: v.t0, live: v.live, playAts: v.playAts || null, seen: v.seen, adb: !!v.adb, ftv: !!v.ftv, crop: v.crop || null, cutOpen: v.cutOpen, cutEnd: v.cutEnd, autoSave: v.autoSave, P };
+    const sig = JSON.stringify(o); if (sig === vodRunSig) return; vodRunSig = sig;
+    try { o.at = Date.now(); localStorage.setItem('recutVodRun', JSON.stringify(o)); } catch (_) {}
+  }
+  setInterval(vodRunSave, 5000);
+  async function vodRecover(tries = 0) {
+    let z = null; try { z = JSON.parse(localStorage.getItem('recutVodRun') || 'null'); } catch (_) {}
+    if (!z || vod) return false;
+    const drop = () => { localStorage.removeItem('recutVodRun'); vodRunSig = ''; };
+    if (Date.now() - (z.at || 0) > 7 * 864e5) { drop(); return false; }
+    const again = () => { if (tries < 20) setTimeout(() => vodRecover(tries + 1), 30e3); return false; };
+    if (!outDir || !(await dirReady().catch(() => false)) || window.__recutFinalizing() || sources.some(x => x.recording && x.recording())) return again();
+    const base = sanitize(z.rawBase); let best = null, parts = false;
+    try {
+      for await (const [n, h] of outDir.entries()) {
+        if (h.kind !== 'file' || !n.startsWith(base)) continue;
+        if (/\.part\d+\.(mp4|webm)$/i.test(n)) { parts = true; continue; }
+        if (!/\.(mp4|webm)$/i.test(n)) continue;
+        const f = await h.getFile(); if (f.lastModified < (z.t0 || 0) - 60e3) continue;
+        if (!best || f.lastModified > best.lastModified) best = f;
+      }
+    } catch (_) { return again(); }
+    if (parts && tries < 20) { if (!tries) try { recoverParts(); } catch (_) {} return again(); }
+    const runs = runsOf(z.P.eps), run = runs[z.P.runIx || 0] || [], done = Math.min(z.N, (z.live || []).length);
+    const fresh = Date.now() - (z.at || 0) < 6 * 3600e3;
+    const park = from => { // the episodes not saved wait as a paused series
+      const rest = run.slice(from).concat(...runs.slice((z.P.runIx || 0) + 1));
+      if (rest.length) localStorage.setItem('recutVodPaused', JSON.stringify({ P: Object.assign({}, z.P, { eps: rest, runIx: 0 }), at: Date.now(), auto: fresh, sawRec: fresh }));
+      showPaused(); return rest;
+    };
+    if (!best || !done) {
+      drop(); const rest = park(0);
+      const msg = (best ? 'אף פרק לא הסתיים לפני שההקלטה נקטעה' : 'לא מצאתי את קובץ ההקלטה') + (rest.length ? ' - פרקים ' + epsLabel(rest) + ' יוקלטו מחדש' + (fresh ? ' עוד רגע.' : ' ב"המשך סדרה".') : '.');
+      vStat('⚠️ ' + z.name + ': ' + msg); notify('Recut - הקלטת הסדרה נקטעה', z.name + ': Recut נסגר באמצע. ' + msg);
+      return false;
+    }
+    let card = null;
+    try { card = await addClipCard(best, /webm$/i.test(best.name) ? 'video/webm' : 'video/mp4', 30, best.name, true, 0, best.name.replace(/\.(mp4|webm)$/i, '')); } catch (_) {}
+    if (!card || !card.findBreaks) { drop(); park(0); notify('Recut - הקלטת הסדרה נקטעה', z.name + ': לא הצלחתי לפתוח את "' + best.name + '". הפרקים יוקלטו מחדש.'); return false; }
+    notify('Recut - משחזר את הסדרה', z.name + ': Recut נסגר באמצע ההקלטה. ' + (done === 1 ? 'פרק אחד שהסתיים נשמר' : done + ' פרקים שהסתיימו נשמרים') + (run.length > done || runs.length > (z.P.runIx || 0) + 1 ? ', והשאר ' + (fresh ? 'ימשיכו עוד רגע.' : 'מחכים ב"המשך סדרה".') : '.'));
+    vod = { name: z.name, S: z.S, E0: z.E0, N: z.N, L: z.L, live: z.live.slice(0, done), seen: z.seen || {}, playAts: z.playAts || undefined, adb: z.adb, ftv: z.ftv, crop: z.crop, cutOpen: z.cutOpen, cutEnd: z.cutEnd, autoSave: z.autoSave,
+      P: z.P, runs, item: null, t0: z.t0, pause: true, autoPause: fresh, recovered: true, stopWhy: 'Recut נסגר באמצע ההקלטה', stopped: true };
+    await vodSplit(card);
+    if (fresh) { const q = vodPaused(); if (q) { q.auto = true; q.sawRec = true; localStorage.setItem('recutVodPaused', JSON.stringify(q)); } }
+    return true;
+  }
+  window.__recutVodRecover = () => vodRecover(99);
+  if (NATIVE) setTimeout(() => vodRecover(), 40e3); // after recoverParts (20s) joined the parts
+  // "פצל לפרקים" on a series' raw recording that was left whole (Elior 4.12): the same split, without what the live run knew
+  window.__recutSplitRaw = async (card, o) => {
+    if (vod) { vStat('⚠️ רצה הקלטת סדרה - אפשר לפצל כשהיא תסתיים'); return false; }
+    const vid = card.querySelector('video'), dur = vid && isFinite(vid.duration) ? vid.duration : 0;
+    const exp = +$('vLen').value > 0 ? +$('vLen').value * 60 : 0;
+    const L = dur ? (exp && Math.abs(dur / o.N - exp) < exp * 0.25 ? exp : dur / o.N) : exp || 1380;
+    const eps = Array.from({ length: o.N }, (_, i) => o.E0 + i);
+    vod = { name: o.name, S: o.S, E0: o.E0, N: o.N, L, live: [], seen: {}, crop: cropOf(o.name, {}), autoSave: false, P: { name: o.name, S: o.S, eps, runIx: 0, L }, runs: [eps], item: null, t0: Date.now(), userStop: true, stopped: true, stopWhy: 'פיצול ידני' };
+    await vodSplit(card);
+    return true;
+  };
   async function vodSplit(card) {
     vodHold = Date.now() + 45 * 60e3;
     try { return await vodSplitRun(card); }
-    finally { vodHold = Date.now() + 10 * 60e3; } // the next run's search starts 4s later and takes a few minutes
+    finally { vodHold = Date.now() + 10 * 60e3; try { localStorage.removeItem('recutVodRun'); vodRunSig = ''; } catch (_) {} } // the next run's search starts 4s later and takes a few minutes
   }
   async function vodSplitRun(card) {
     const v = vod; vod = null;
