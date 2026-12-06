@@ -21,9 +21,9 @@ async function open(url, n, hidden) {
   // Elior 6.12 "why not inside Recut?": drawn with no window at all (offscreen) at 1920x1080 real pixels - checked live 6.12 on
   // his PC (test app): the protected film plays offscreen at 25fps; the picture shows in Recut's own source card like a capture card
   if (hidden) {
-    const d0 = screen.getPrimaryDisplay(), sf0 = d0.scaleFactor || 1;
-    const s = new BrowserWindow({ show: false, width: Math.round(1920 / sf0), height: Math.round(1080 / sf0), useContentSize: true, title: 'FREE TV - Recut',
-      webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: sf0 } } });
+    // 1280x720 at 1.5 = 1920x1080 real pixels on any screen (6.12 test: 1536x864 at the screen's 1.25 was cut to 817 by the taskbar)
+    const s = new BrowserWindow({ show: false, width: 1280, height: 720, useContentSize: true, title: 'FREE TV - Recut',
+      webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: 1.5 } } });
     s.__hidden = true; sites[n] = s;
     try { s.webContents.setFrameRate(60); } catch (_) {}
     s.webContents.on('paint', () => {}); // keeps the offscreen page drawing
