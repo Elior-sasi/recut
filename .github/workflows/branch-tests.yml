@@ -1,7 +1,7 @@
 name: Branch tests (no release)
 on:
   push:
-    branches: [ecs]
+    branches: [ecs, 'web-*']
 permissions:
   contents: read
 # a newer push replaces a build still running

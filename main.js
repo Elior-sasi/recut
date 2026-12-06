@@ -336,6 +336,30 @@ function setupIpc() {
       return { ok: true, blacks, keys };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // FREE TV inside Recut: the film's exact first / last frame in the recording, near the clock's guess (s / e, seconds).
+  // Start = the end of the held (frozen) first frame; end = where the page Recut blacks out at "ended" begins. Looked for only
+  // within a short window around the guess, so a film's own fade or still can't move the cut far (Elior 6.12)
+  ipcMain.handle('ff:webEdges', async (_e, file, s, e) => {
+    try {
+      if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
+      const run = args => new Promise(res => { let out = ''; const p = spawn(FF, ['-hide_banner', '-nostdin', ...args], { windowsHide: true }); p.stderr.on('data', d => { out += d.toString(); if (out.length > 2e6) out = out.slice(-1e6); }); p.on('error', () => res('')); p.on('close', () => res(out)); });
+      let start = null, end = null;
+      if (s != null && isFinite(+s)) {
+        const a = Math.max(0, +s - 2);
+        const v = await run(['-ss', a.toFixed(3), '-t', '3.5', '-an', '-i', file, '-vf', 'scale=320:-2,freezedetect=n=0.001:d=0.2', '-f', 'null', '-']);
+        const ends = [...v.matchAll(/freeze_end:\s*([\d.]+)/g)].map(m => a + +m[1]);
+        const best = ends.filter(t => Math.abs(t - s) <= 0.8).sort((x, y) => Math.abs(x - s) - Math.abs(y - s))[0];
+        if (best != null) start = best;
+      }
+      if (e != null && isFinite(+e)) {
+        const a = Math.max(0, +e - 1);
+        const v = await run(['-ss', a.toFixed(3), '-t', '3', '-an', '-i', file, '-vf', 'scale=320:-2,blackdetect=d=0.15:pix_th=0.03:pic_th=0.995', '-f', 'null', '-']);
+        const bs = [...v.matchAll(/black_start:\s*([\d.]+)/g)].map(m => a + +m[1]).filter(t => t >= +e - 0.8 && t <= +e + 1.5);
+        if (bs.length) end = bs[0];
+      }
+      return { ok: true, start, end };
+    } catch (err) { return { ok: false, err: String(err && err.message || err) }; }
+  });
   // cut the first t seconds off a saved file (t = a keyframe; stream copy, in place)
   // exact: no keyframe in the right place - the picture is encoded again (HEVC on the GPU, else H.264), the sound copied
   ipcMain.handle('ff:trimStart', async (_e, file, t, exact) => {
@@ -484,14 +508,14 @@ app.whenReady().then(() => {
   // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
   let pickSeq = 0, lastPick = null, autoPick = 0, framePick = 0;
   // FREE TV inside Recut (web.js): the next request takes Recut's own FREE TV window - its picture and its own sound
-  const web = require('./web'); let frameEcho = false; web.setup(echo => { framePick = Date.now() + 20e3; frameEcho = !!echo; });
+  const web = require('./web'); let frameEcho = false, frameSlot = 0; web.setup((n, echo) => { framePick = Date.now() + 20e3; frameSlot = n; frameEcho = !!echo; });
   try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
   // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
   ipcMain.handle('wd:armPick', () => { if (!lastPick) return false; autoPick = Date.now() + 20e3; return true; });
   ses.setDisplayMediaRequestHandler(async (req, cb) => {
     try {
       if (framePick > Date.now()) {
-        framePick = 0; const f = web.frame();
+        framePick = 0; const f = web.frame(frameSlot);
         if (!f) { cb({}); return; }
         cb({ video: f, audio: f, enableLocalEcho: frameEcho }); return; // enableLocalEcho: the film is also heard on the speakers
       }
