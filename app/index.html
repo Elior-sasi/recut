@@ -1435,21 +1435,44 @@ async function smartCut(ff, job, inName, outName, say, srcCodec, src = {}) {
         parts.push('sc_head.' + ext);
       }
     }
+    // where "-ss" has to point so that a copy starts on K1 itself (Elior 6.12, an OBS mkv - a keyframe every 8.3s, B-frames:
+    // "-ss K1" started the copy one keyframe EARLIER, so after the first seconds the picture ran 8.3s behind the sound).
+    // Asked, not assumed: the first packet a copy from there gives (-copyts keeps the file's own times) must be K1
+    const firstPkt = async ss => { // the time of the first packet a copy from "-ss ss" gives (-copyts: the file's own clock)
+      await ff.exec(['-copyts', '-ss', ss.toFixed(3), '-i', inName, '-frames:v', '1', '-an', '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', 'sc_pk.txt']);
+      let txt = ''; try { txt = await (ff.readBlob ? (await ff.readBlob('sc_pk.txt', 'text/plain')).text() : new TextDecoder().decode(await ff.readFile('sc_pk.txt'))); } catch (_) {}
+      const tbm = /#tb 0: (\d+)\/(\d+)/.exec(txt), row = txt.split('\n').find(l => /^0,/.test(l));
+      return tbm && row ? +row.split(',')[2] * (+tbm[1] / +tbm[2]) : null;
+    };
+    // that clock may sit a little off showinfo's (the file's start time): measured on the first keyframe, which a copy from 0 always gives
+    const p0 = await firstPkt(0), clk = p0 == null ? null : p0 - kfs[0];
+    const seekOn = async K => {
+      if (clk == null) return null;
+      const nextK = kfs.find(t => t > K + 0.001);
+      for (const d of [0, 0.12, 0.3, 0.7, 1.5]) {
+        if (d && nextK != null && K + d > nextK - 0.02) break;
+        const pk = await firstPkt(K + d);
+        if (pk != null && Math.abs(pk - clk - K) < 0.006) return (K + d).toFixed(3);
+      }
+      return null;
+    };
+    const ssK1 = await seekOn(K1);
+    if (!ssK1) return false; // no way to start the copy on K1 in this file: the caller encodes instead
     say('⚡ מעתיק את גוף הקטע ללא קידוד...');
     // the body is every packet before K2's keyframe (in decode order: whole GOPs) - "-t" on a copy rounds by a frame or two
     // with B-frames, so the packets are listed (framemd5, no decoding) and counted
     let midN = 0;
     {
-      await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-t', (K2 - K1 + 1).toFixed(3), '-an', '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', 'sc_pk.txt']);
+      await ff.exec(['-ss', ssK1, '-i', inName, '-t', (K2 - K1 + 1).toFixed(3), '-an', '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', 'sc_pk.txt']);
       const txt = await (ff.readBlob ? (await ff.readBlob('sc_pk.txt', 'text/plain')).text() : new TextDecoder().decode(await ff.readFile('sc_pk.txt')));
       const tbm = /#tb 0: (\d+)\/(\d+)/.exec(txt), tb = tbm ? +tbm[1] / +tbm[2] : 0;
       const pk = txt.split('\n').filter(l => /^0,/.test(l)).map(l => +l.split(',')[2] * tb);
-      const target = K2 - K1;
+      const target = K2 - K1 + (pk.length ? pk[0] : 0); // times count from the seek point, which may sit a little after K1 (seekOn)
       let bi = -1; pk.forEach((t, i) => { if (Math.abs(t - target) < 0.01 && (bi < 0 || Math.abs(t - target) < Math.abs(pk[bi] - target))) bi = i; });
       midN = bi > 0 ? bi : 0;
     }
     if (!midN) return false;
-    if (await ff.exec(['-ss', K1.toFixed(3), '-i', inName, '-frames:v', String(midN), '-an', '-c', 'copy', ...ts, '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
+    if (await ff.exec(['-ss', ssK1, '-i', inName, '-frames:v', String(midN), '-an', '-c', 'copy', ...ts, '-avoid_negative_ts', 'make_zero', 'sc_mid.' + ext])) return false;
     parts.push('sc_mid.' + ext);
     if (job.e - K2 > 0.04) {
       const n = (await ptsIn(K2, job.e)).filter(t => t >= K2 - 0.0005 && t < job.e - 0.0005).length;
