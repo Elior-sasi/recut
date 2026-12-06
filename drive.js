@@ -21,7 +21,19 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const saveQ = () => { q.items = q.items.slice(-300); writeJson('drive-queue.json', q); };
   // an upload cut off by a restart (1.12: an update in the middle of episode 27's upload) goes back to the queue
   for (const it of q.items) if (it.status === 'uploading') { it.status = 'queued'; it.pct = 0; }
-  let running = false, authProc = null, current = null, upProc = null;
+  // 6.12: "פרק 6.mp4" failed "קוד null" 6 times - each try was rclone killed by Recut quitting for an update / restart, not a
+  // real failure. Those kills no longer count; a failed upload whose file is still here gets a fresh start (once per 6h)
+  const revive = () => {
+    let n = 0;
+    for (const it of q.items) {
+      if (it.status !== 'failed' || /לא קיים/.test(it.err || '') || Date.now() - (it.revivedAt || 0) < 6 * 3600e3) continue;
+      try { if (!fs.statSync(it.path).isFile()) continue; } catch (_) { continue; }
+      it.status = 'queued'; it.tries = 0; it.after = 0; it.revivedAt = Date.now(); n++;
+    }
+    return n;
+  };
+  revive();
+  let running = false, authProc = null, current = null, upProc = null, quitting = false;
 
   const connected = () => !!MOCK || (fs.existsSync(conf) && /token\s*=/.test(fs.readFileSync(conf, 'utf8')));
   const scope = () => { try { return (/scope\s*=\s*(\S+)/.exec(fs.readFileSync(conf, 'utf8')) || [])[1] || 'drive'; } catch (_) { return MOCK ? 'drive' : ''; } };
@@ -101,8 +113,9 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     running = true; it.status = 'uploading'; current = { id: it.id, pct: 0 }; saveQ(); update();
     const r = await uploadOne(it);
     current = null; upProc = null;
+    if (quitting || (r.killed && (it.kills = (it.kills || 0) + 1) <= 5)) { it.status = 'queued'; it.pct = 0; saveQ(); running = false; if (!quitting) setTimeout(pump, 30e3); return; } // cut off, not failed
     if (it.stop) { delete it.stop; it.status = 'stopped'; it.err = ''; } // the user's "בטל העלאה": stays out of the queue until "העלה"
-    else if (r.ok) { it.status = 'done'; it.err = ''; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
+    else if (r.ok) { it.status = 'done'; it.err = ''; it.kills = 0; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
     else if (r.gone) { it.status = 'failed'; it.err = 'הקובץ כבר לא קיים במחשב'; }
     else if (++it.tries < 6) {
       it.status = 'queued'; it.err = r.err; it.after = Date.now() + Math.min(60, 2 ** it.tries) * 60e3;
@@ -129,8 +142,9 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
       };
       p.stdout.on('data', onData); p.stderr.on('data', onData);
       p.on('error', e => resolve({ ok: false, err: String(e.message || e) }));
-      p.on('close', code => {
+      p.on('close', (code, sig) => {
         if (code === 0) { resolve({ ok: true }); return; }
+        if (code === null && !it.stop) { resolve({ ok: false, killed: true, err: 'נקטע (' + (sig || 'סגירה') + ')' }); return; } // killed from outside (quit / Windows)
         // Google's JSON error body is many lines - the readable one is rclone's own "ERROR : ..." line or the body's "message"
         const ls = tail.split(/\r?\n/);
         const msg = (/"message"\s*:\s*"([^"]+)"/.exec(tail) || [])[1];
@@ -140,6 +154,8 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
       });
     });
   }
+  const failed = () => q.items.filter(i => i.status === 'failed').map(i => ({ id: i.id, name: path.basename(i.path), err: i.err || '', t: i.t }));
+  const retryAll = () => { let n = 0; for (const it of q.items) if (it.status === 'failed' && fs.existsSync(it.path)) { it.status = 'queued'; it.tries = 0; it.after = 0; n++; } saveQ(); update(); kick(); return n; };
   const retry = id => { const it = q.items.find(i => i.id === id); if (it) { it.status = 'queued'; it.tries = 0; it.after = 0; saveQ(); update(); kick(); } return true; };
   // stop one upload (Elior 5.12: a slow upload held the update and there was no way to stop it); "העלה" (retry) puts it back
   const cancel = id => {
@@ -152,10 +168,10 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const uploaded = () => new Set(q.items.filter(i => i.status === 'done').map(i => i.path));
   const state = file => { const it = [...q.items].reverse().find(i => i.path === file); return it ? it.status : ''; };
 
-  setInterval(pump, 60e3); // retries after a network break
+  setInterval(() => { if (revive()) { saveQ(); update(); } pump(); }, 60e3); // retries after a network break
   setTimeout(pump, 5000);
-  app.on('before-quit', () => { if (authProc) try { authProc.kill(); } catch (_) {} if (upProc) try { upProc.kill(); } catch (_) {} });
-  return { status, connect, disconnect, enqueue, retry, cancel, clearDone, uploaded, state, folders, mkdir };
+  app.on('before-quit', () => { quitting = true; if (authProc) try { authProc.kill(); } catch (_) {} if (upProc) try { upProc.kill(); } catch (_) {} });
+  return { status, failed, retryAll, connect, disconnect, enqueue, retry, cancel, clearDone, uploaded, state, folders, mkdir };
 }
 
 module.exports = { create };

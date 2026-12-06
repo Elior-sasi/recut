@@ -736,8 +736,9 @@ html[data-theme=light] .card{background:#ffffff}
       <h4>🛡️ מצב התוכנה</h4>
       <div class="tvnote" id="wdSum" role="status" aria-live="polite"></div>
       <ul id="wdList" style="margin:6px 0;padding-inline-start:20px"></ul>
-      <div class="tvrow"><button class="btn" id="wdTest">הרץ הקלטת בדיקה עכשיו</button><button class="btn" id="wdOpen">פתח את תיקיית היומנים</button></div>
-      <label class="tvchk"><input type="checkbox" id="sCanary"> הקלטת בדיקה קצרה פעם ביום כשהמחשב פנוי (20 שניות מכרטיס הלכידה, נמחקת מיד) - התראה רק אם משהו לא עובד</label>
+      <div id="wdDrive" hidden><div class="tvnote" id="wdDriveSum"></div><ul id="wdDriveList" style="margin:6px 0;padding-inline-start:20px"></ul><div class="tvrow"><button class="btn" id="wdDriveRetry">נסה שוב להעלות את כולן</button></div></div>
+      <div class="tvrow"><button class="btn" id="wdTest">הרץ הקלטת בדיקה עכשיו</button><button class="btn" id="wdWebTest">בדוק את FREE TV בתוך Recut</button><button class="btn" id="wdOpen">פתח את תיקיית היומנים</button></div>
+      <label class="tvchk"><input type="checkbox" id="sCanary"> הקלטת בדיקה קצרה פעם ביום כשהמחשב פנוי (20 שניות מכרטיס הלכידה, נמחקת מיד; ובנוסף בדיקה שערוץ מנגן ב-FREE TV בתוך Recut, בלי קול ובלי הקלטה) - התראה רק אם משהו לא עובד</label>
     </div>
     <div class="tvbox">
       <h4>🧹 מקום בדיסק</h4>
@@ -4450,14 +4451,14 @@ if (NATIVE_APP) (() => {
     let wdNew = null; // a version that hasn't proved itself here yet: tested 3 minutes after it starts
     let wdPacked = false; // the test recording runs by itself only in the installed app
     R.wd.info().then(i => { wdNew = i && i.good !== i.version; wdPacked = !!(i && i.packaged); }).catch(() => {});
-    const bootAt = Date.now();
+    const bootAt = Date.now(); let webCanaryBusy = false;
     setInterval(() => {
       if (!NATIVE || window.__recutUiSim || (!wdPacked && !window.__recutCanaryOn)) return;
       if (!canaryIdle()) return;
       if (wdNew && Date.now() - bootAt > 3 * 60e3) { wdNew = false; canary(false); return; }
-      if (cfg.canary === false || LS.get('recutCanaryDay', '') === new Date().toDateString()) return;
-      if (Date.now() - bootAt < 10 * 60e3 || Date.now() - lastTouch < 5 * 60e3) return;
-      canary(false);
+      if (cfg.canary === false || Date.now() - bootAt < 10 * 60e3 || Date.now() - lastTouch < 5 * 60e3) return;
+      if (window.__recutWebCanary && !webCanaryBusy && LS.get('recutWebCanaryDay', '') !== new Date().toDateString()) { webCanaryBusy = true; window.__recutWebCanary().finally(() => { webCanaryBusy = false; }); return; } // FREE TV inside Recut first (needs no card)
+      if (!webCanaryBusy && LS.get('recutCanaryDay', '') !== new Date().toDateString()) canary(false);
     }, 60e3);
     async function renderWd() {
       const box = $('wdBox'); if (!box) return; box.hidden = false;
@@ -4469,15 +4470,27 @@ if (NATIVE_APP) (() => {
       $('wdSum').textContent = 'גרסה ' + i.version + (i.good === i.version ? ' (נבדקה אצלך)' : ' (עוד לא נבדקה אצלך' + (i.good ? ', האחרונה שנבדקה: ' + i.good : '') + ')')
         + ' · ב-7 הימים האחרונים: ' + i.crashes7 + ' קריסות, ' + i.hangs7 + ' תקיעות' + (its.length ? ', ' + okN + ' מתוך ' + its.length + ' הקלטות מתוזמנות הצליחו' : '')
         + ' · הקלטת בדיקה: ' + (c ? (c.ok ? 'תקינה' : 'נכשלה - ' + c.why) + ' (' + when(c.t) + ')' : 'עוד לא רצה')
+        + (() => { const w = LS.get('recutWebCanary', null); return w ? ' · FREE TV בתוך Recut: ' + (w.ok ? 'תקין' : 'לא עובד - ' + w.why) + ' (' + when(w.t) + ')' : ''; })()
         + ' · זיכרון עכשיו: ' + Math.round(((i.mem.page || 0) + (i.mem.main || 0) + (i.mem.gpu || 0) + (i.mem.other || 0))) + 'MB'
         + ((i.bad || []).length ? ' · גרסאות שדולגו כי לא היו יציבות: ' + i.bad.join(', ') : '');
       const ul = $('wdList'); ul.textContent = '';
       for (const l of i.last) { const li = document.createElement('li'); li.textContent = when(Date.parse(l.t)) + ' - ' + (what[l.what] || l.what) + (l.reason ? ' (' + l.reason + ')' : '') + (l.rec ? ' בזמן "' + l.rec + '"' : '') + ' · גרסה ' + l.v; ul.appendChild(li); }
       if (!i.last.length) { const li = document.createElement('li'); li.textContent = 'אין קריסות או תקיעות בשבוע האחרון.'; ul.appendChild(li); }
       $('sCanary').checked = cfg.canary !== false;
+      // uploads to Drive that failed (Elior 6.12: "פרק 6.mp4 נכשל קוד null" sat unseen in the Drive list)
+      try {
+        const ds = R.drive && await R.drive.status(), bad = ds ? ds.items.filter(x => x.status === 'failed') : [];
+        $('wdDrive').hidden = !bad.length;
+        $('wdDriveSum').textContent = bad.length ? bad.length + ' העלאות ל-Drive נכשלו:' : '';
+        const dl = $('wdDriveList'); dl.textContent = '';
+        for (const x of bad.slice(-8)) { const li = document.createElement('li'); li.textContent = x.name + ' - ' + (x.err || 'סיבה לא ידועה'); dl.appendChild(li); }
+        $('wdDriveRetry').hidden = !bad.some(x => !/לא קיים/.test(x.err));
+      } catch (_) {}
     }
     window.__recutRenderWd = renderWd;
+    $('wdDriveRetry').onclick = async () => { const b = $('wdDriveRetry'); const n = R.drive && R.drive.retryAll ? await R.drive.retryAll() : 0; b.textContent = n ? '✓ ' + n + ' חזרו לתור' : 'אין קבצים להעלות'; setTimeout(() => { b.textContent = 'נסה שוב להעלות את כולן'; renderWd(); }, 5000); };
     $('wdOpen').onclick = () => R.wd.openDir();
+    $('wdWebTest').onclick = async () => { const b = $('wdWebTest'); if (!window.__recutWebCanary) return; b.disabled = true; b.textContent = 'בודק את FREE TV…'; const r = await window.__recutWebCanary(true); b.disabled = false; b.textContent = !r ? 'FREE TV תפוס עכשיו בהקלטה - נסה אחר כך' : r.ok ? '✓ FREE TV עובד' : '✕ ' + r.why; setTimeout(() => { b.textContent = 'בדוק את FREE TV בתוך Recut'; }, 8000); };
     $('sCanary').onchange = () => { cfg.canary = $('sCanary').checked; LS.set('recutBg', cfg); };
     $('wdTest').onclick = async () => { const b = $('wdTest'); if (!canaryIdle()) { $('wdSum').textContent = 'יש עכשיו הקלטה או הקלטה קרובה - הבדיקה תרוץ כשהמחשב יהיה פנוי.'; return; } b.disabled = true; b.textContent = 'מקליט 20 שניות…'; const r = await canary(true); b.disabled = false; b.textContent = r && r.ok ? '✓ הבדיקה עברה' : r ? '✕ הבדיקה נכשלה' : 'הרץ הקלטת בדיקה עכשיו'; setTimeout(() => { b.textContent = 'הרץ הקלטת בדיקה עכשיו'; }, 8000); };
     window.__recutCrashResume = async info => {
@@ -4735,7 +4748,8 @@ if (NATIVE_APP) (() => {
   async function healthCheck(it) {
     const probs = [];
     const ftvOnly = /^ftv:/.test(it.chId || ''); // FREE TV's own channel: recorded in Recut's window - no streamer, no capture card
-    if (!ftvOnly) try {
+    const noTv = ftvOnly || (it.type === 'vod' && it.vod && it.vod.svc === 'web') || (it.movie && it.svcPref === 'web'); // FREE TV inside Recut only
+    if (!noTv) try {
       const st = await R.tv.status();
       if (!(st && st.paired)) probs.push('הסטרימר לא מחובר ל-Recut');
       else {
@@ -4752,7 +4766,10 @@ if (NATIVE_APP) (() => {
         }
       }
     } catch (_) {}
-    if (!ftvOnly) try {
+    // FREE TV inside Recut (Elior 6.12): still signed in to the site? (no window opened - the window's session asks the site)
+    const viaWebIt = ftvOnly || (it.type === 'vod' && it.vod && it.vod.svc === 'web') || (it.movie && it.svcPref === 'web') || (it.type === 'catchup' && !it.byName && !it.movie && cfg.webCatch !== false && webLiveId(it));
+    if (viaWebIt && R.web && R.web.logged) try { if ((await R.web.logged()) === false) probs.push('Recut לא מחובר ל-FREE TV (צריך להתחבר שוב: VOD ← "🌐 חפש ב-FREE TV")'); } catch (_) {}
+    if (!noTv) try {
       const devs = await navigator.mediaDevices.enumerateDevices();
       const cams = devs.filter(d => d.kind === 'videoinput' && !isCam(d.label));
       if (!cams.length) probs.push('כרטיס הלכידה לא מחובר למחשב');
@@ -4962,7 +4979,7 @@ if (NATIVE_APP) (() => {
   }
   setInterval(tick, 5000);
   setTimeout(() => { try { recoverParts(); } catch (_) {} }, 20000);
-  if (window.__recutTest) Object.assign(window.__recutTest, { seriesTick: n => seriesAroundBroadcasts(n || Date.now()), setVod: v => { vod = v; }, schedItems: () => store.items });
+  if (window.__recutTest) Object.assign(window.__recutTest, { seriesTick: n => seriesAroundBroadcasts(n || Date.now()), setVod: v => { vod = v; }, getVod: () => vod, startVod: (P, it) => startVod(P, it), schedItems: () => store.items });
 
   /* ---------- series: every new airing of a programme on that channel ---------- */
   async function refreshSeries() {
@@ -5050,6 +5067,9 @@ if (NATIVE_APP) (() => {
     return n;
   }
   // a programme from the app's replay by its name only (older than our guide, or not in it)
+  // which services a catch-up / film tries, in order (films: the chosen one alone, else STING+ then FREE TV - Elior 2.12)
+  const catchOrder = it => it.movie ? (it.svcPref ? [it.svcPref] : ['sting', 'ftv']) : it.byName ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
+  window.__recutCatchOrder = it => catchOrder(it);
   function queueCatchByName(o) {
     const title = String(o.title || '').trim().slice(0, 100);
     if (title.length < 2) return { ok: false, err: 'כתוב שם של תוכנית' };
@@ -5153,6 +5173,7 @@ if (NATIVE_APP) (() => {
     n = +n || 0;
     const o = await R.web.open('https://web.freetv.tv/', n, cfg.webHidden === true);
     if (!o || !o.ok) throw new Error((o && o.err) || 'החלון של FREE TV לא נפתח');
+    LS.set('recutWebUsed', true); // the daily FREE TV check runs only for someone who uses it
     return { n, ev: e => R.web.eval(e, n), nav: u => R.web.nav(u, n), fresh: o.fresh, hidden: !!o.hidden, close: () => {} };
   }
   // the site's own search: [{id,title,year,dur (sec),url}] - films only
@@ -5322,6 +5343,44 @@ if (NATIVE_APP) (() => {
     });
   }
   // the capture's source card goes away with the window (8.12 live: a card "(המקור נותק)" stayed after the film)
+  /* the daily check of FREE TV inside Recut (Elior 6.12): signed in, and a live channel (כאן 11) plays in the window for real -
+     muted, nothing recorded, the window closed after. A failure says so before a scheduled recording needs it */
+  async function webCanary(force) {
+    if (!R.web || !R.web.logged) return null;
+    if (!force && !LS.get('recutWebUsed', false)) return null;
+    if (webAny()) return null; // a film / series is using FREE TV - not now
+    const n = webFree(); if (n < 0) return null;
+    webRuns[n] = { canary: true, title: 'בדיקת FREE TV' };
+    const done = (ok, why) => {
+      webDone(n); LS.set('recutWebCanary', { ok, why: why || '', t: Date.now() }); LS.set('recutWebCanaryDay', new Date().toDateString());
+      if (!ok) notify('Recut - בדיקת FREE TV בתוך Recut נכשלה', why + '. הקלטות מהאתר של FREE TV לא יעבדו עד שזה יסודר (📺 ← הגדרות ← מצב התוכנה).');
+      try { if (window.__recutRenderWd) window.__recutRenderWd(); } catch (_) {}
+      return { ok, why: why || '' };
+    };
+    try {
+      const lg = await R.web.logged();
+      if (lg === false) return done(false, 'Recut לא מחובר ל-FREE TV (להתחבר: VOD ← "🌐 חפש ב-FREE TV")');
+      if (lg === null) return done(false, 'האתר של FREE TV לא ענה');
+      const C = await webCdp(n);
+      if (C.fresh) await wsl(3000);
+      if (!/web\.freetv\.tv/.test(await C.ev('location.origin'))) { await C.nav('https://web.freetv.tv/'); await wsl(3000); }
+      const url = (await C.ev("fetch('/api/products/lives/" + WEB_LIVE[11] + "?platform=BROWSER',{credentials:'include'}).then(r=>r.ok?r.json():null).then(j=>j&&j.webUrl||'')")) || '';
+      if (!url) return done(false, 'הערוץ לבדיקה לא נמצא באתר');
+      await C.nav(url);
+      const play = "new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v){v.muted=true;if(v.paused&&n%6===5)v.play().catch(()=>{})}if(v&&v.readyState>=2&&!v.paused)return r(true);if(++n>60)return r(false);setTimeout(f,500)};f()})";
+      if (!(await C.ev(play))) {
+        await C.ev("(()=>{const b=[...document.querySelectorAll('button')].find(x=>/צפייה|לצפייה|שידור חי/.test(x.innerText));if(b)b.click();return !!b})()");
+        if (!(await C.ev(play))) return done(false, 'הערוץ לא התחיל לנגן בחלון של Recut');
+      }
+      const t1 = await C.ev('(()=>{const v=' + WEB_V + ';return v?v.currentTime:0})()');
+      await wsl(6000);
+      const st = await C.ev('(()=>{const v=' + WEB_V + ';return v?{t:v.currentTime,h:v.videoHeight,p:v.paused}:null})()');
+      if (!st || st.p || st.t - t1 < 3) return done(false, 'הווידאו באתר נתקע (ייתכן שהרישיון / DRM לא עובר)');
+      if (!st.h) return done(false, 'הווידאו באתר בלי תמונה');
+      return done(true, '');
+    } catch (e) { return done(false, String(e && e.message || e)); }
+  }
+  window.__recutWebCanary = webCanary;
   function webDone(n) {
     n = +n || 0; const W = webCaps[n];
     try { const s = W.stream; if (s) s.getTracks().forEach(t => t.stop()); } catch (_) {}
@@ -5547,7 +5606,7 @@ if (NATIVE_APP) (() => {
       // FREE TV first for the free channels (כאן 11 / 12 / 13 / 14 / i24 - 14 days back) and for titles found there before
       // (Elior 2.12); STING+ first for the rest, FREE TV after it for a title by name
       // films: STING+ first, FREE TV only when STING+ hasn't got it (Elior 2.12) - a remembered FREE TV doesn't change that
-      const order = it.movie ? (it.svcPref ? [it.svcPref] : ['sting', 'ftv']) : it.byName ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
+      const order = catchOrder(it);
       for (const sv of order) {
         if (it.abort) break;
         if (sv === 'ftv') {
@@ -5761,6 +5820,8 @@ if (NATIVE_APP) (() => {
     const r = await R.tv.playing(host, pkg).catch(() => null);
     return r && r.ok ? r : null;
   }
+  // tests (test/vod.js): a simulated streamer for startVod / adWatch - status, tune, key, restartApp, adLit, a fake capture card
+  const tvx = () => window.__recutTvSim || R.tv;
   async function learnPlaying(host, pkg) {
     const r = await tvPlaying(host, pkg);
     if (r && r.playing) { const t = LS.get('recutAudioTrust', {}); if (!t[pkg]) { t[pkg] = Date.now(); LS.set('recutAudioTrust', t); } }
@@ -7218,13 +7279,13 @@ if (NATIVE_APP) (() => {
       }
     } catch (_) {}
     let ctl;
-    try { ctl = await freeCard(P.card || undefined); } catch (e) { fail(e.message || String(e)); return; }
-    const st0 = await R.tv.status();
+    try { ctl = (window.__recutTvSim && window.__recutTvSim.ctl) || await freeCard(P.card || undefined); } catch (e) { fail(e.message || String(e)); return; }
+    const st0 = await tvx().status();
     const host = tvHostFor(ctl.deviceLabel);
     const useRemote = P.remote && st0 && st0.paired;
     if (P.remote && !useRemote) vStat('ℹ️ הסטרימר לא מחובר - לחץ Play בעצמך עכשיו.');
     if (item && useRemote && !later) { // scheduled: wake the streamer and give the picture time to come up
-      await R.tv.tune({ host }); await new Promise(r => setTimeout(r, 12000));
+      await tvx().tune({ host }); await new Promise(r => setTimeout(r, 12000));
     }
     let v_navigated = false, adbNav = false, navTile = ''; // navTile: the tile's own title, for STING+'s episode name
     // the way to the episode can take minutes (search, AI steps): "עצור" stops it too
@@ -7245,7 +7306,7 @@ if (NATIVE_APP) (() => {
           r = await ftvFind(host, name, 'עונה ' + S + ' פרק ' + E0, m => navNote('FREE TV: ' + m), { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
         } else {
           const appLink = LS.get('recutTvApp', '');
-          if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
+          if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await tvx().tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
           r = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote, { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
         }
         if (navCtl.abort) break;
@@ -7261,7 +7322,7 @@ if (NATIVE_APP) (() => {
         P.navTries = (P.navTries || 0) + 1;
         if (P.navTries === 1 && !navCtl.abort) {
           vStat('🔁 לא נמצא (' + errs.join(' · ') + ') - מפעיל את STING+ מחדש ומנסה שוב…');
-          await R.tv.restartApp(stingApp(), host).catch(() => {}); navDone();
+          await tvx().restartApp(stingApp(), host).catch(() => {}); navDone();
           setTimeout(() => startVod(P, item), 3000); return;
         }
         if (P.navTries === 2 && item && !navCtl.abort) {
@@ -7279,7 +7340,7 @@ if (NATIVE_APP) (() => {
       $('vStart').disabled = true;
       // start inside the TV app (STING+), like catch-up: otherwise the AI may wander into another app on the home screen
       const appLink = LS.get('recutTvApp', '');
-      if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await R.tv.tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
+      if (appLink) { vStat('📺 פותח את אפליקציית הטלוויזיה בסטרימר…'); await tvx().tune({ host, appLink }); await new Promise(r => setTimeout(r, 8000)); }
       const nav = await aiNavigate(ctl, host, `Open the TV series "${name}", season ${S}, episode ${E0}, and put the focus on its Play button. ` +
         (appLink ? `The TV app (STING+ by yes) should already be open - stay in it. If you see the streamer's home screen instead, open the white "STING+ yes" tile in the favourite apps row - never NEXT TV, YouTube or other apps. ` : '') +
         `In STING+ / yes the top menu has a search (magnifier) icon and series sections; the menu runs right-to-left. Searching by name is usually fastest: once the search screen is open, give the name in "text" (it is typed at once), then move DOWN to it in the results and press OK. Only if the box stays empty after that, type with the keyboard letter by letter. STING+'s search keyboard: top row from right to left is א ב ג ד ה ו ז ח ט י כ ך ל מ ם, second row נ ן ס ע פ ף צ ץ ק ר ש ת. LEFT moves to the next letter (from א press LEFT 4 times to reach ה), and you can send several keys in one reply, e.g. [\"left\",\"left\",\"left\",\"left\",\"ok\"]. One or two letters are usually enough before the title shows in the list.`, navCtl);
@@ -7315,20 +7376,20 @@ if (NATIVE_APP) (() => {
       v_navigated = false; vod.pressed = true; vod.waitPlay = false;
     } else if (adbNav) {
       vStat('▶ מפעיל את הפרק…');
-      await R.tv.key('ok', host); await U.sleep(2500); await uiPressWatch(host);
+      await tvx().key('ok', host); await U.sleep(2500); await uiPressWatch(host);
       let started = await waitPlayback(ctl, host, 90000);
       if (!started && (await playingNow(host, stingApp())) === true) started = true;
       if (!started && !navCtl.abort) { // one more try before recording a stuck screen (APITuner relaunches when playback never starts)
         vStat('🔁 הפרק לא התחיל להתנגן - פותח אותו שוב…');
-        await R.tv.key('back', host); await U.sleep(2000);
+        await tvx().key('back', host); await U.sleep(2000);
         const r2 = await uiFindByName(host, name, 'עונה ' + S + ' פרק ' + E0, navNote, { alt: P.alt }).catch(e => ({ ok: false, err: e.message }));
-        if (r2 && r2.ok) { await R.tv.key('ok', host); await U.sleep(2500); await uiPressWatch(host); started = await waitPlayback(ctl, host, 60000); }
+        if (r2 && r2.ok) { await tvx().key('ok', host); await U.sleep(2500); await uiPressWatch(host); started = await waitPlayback(ctl, host, 60000); }
       }
       if (started) learnPlaying(host, stingApp()).catch(() => {});
       if (started) { // the sound path is alive? (else fix it now, before the episode is recorded silent)
         const vs = ctl.card && ctl.card.querySelector('video');
         await U.sleep(3000);
-        if (await cardIsMute(vs && vs.srcObject, 3000)) { vStat('🔊 אין סאונד מהסטרימר - מאתחל אותו…'); await fixStreamerSound(); }
+        if (!window.__recutTvSim && await cardIsMute(vs && vs.srcObject, 3000)) { vStat('🔊 אין סאונד מהסטרימר - מאתחל אותו…'); await fixStreamerSound(); }
       }
       if (!started) { vStat('⚠️ הפרק לא התחיל להתנגן גם בניסיון השני - מקליט בכל זאת'); notify('Recut - הפרק לא התחיל להתנגן', name + ' ' + fmtEp(S, E0) + ': מקליט בכל זאת - בדוק את הסטרימר'); }
       vod.waitPlay = !started; v_navigated = false; vod.pressed = true; // already pressed
@@ -7439,12 +7500,12 @@ if (NATIVE_APP) (() => {
   // STING+ pre-roll ads (Elior 2.12, "הטבח"): ADB's screenshot shows the ad (not DRM) and is black for the programme -
   // so the episode starts where the lit screen ended. Runs beside the recording; moves the episode's start (playAts)
   async function adWatch(v, idx, base) {
-    if (!R.tv.adLit || !v.host) return;
+    if (!tvx().adLit || !v.host) return;
     const t0 = Date.now(); let seen = false, lastLit = 0, isAd = false, looks = 0;
     const vlog = m => { try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + fmtEp(v.S, v.E0 + idx) + ': ' + m); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} };
     while (Date.now() - t0 < 240000 && vod === v && !v.stopped) {
       const ts = Date.now();
-      const r = await R.tv.adLit(v.host).catch(() => null);
+      const r = await tvx().adLit(v.host).catch(() => null);
       if (!r || !r.ok) return;
       const now = Date.now(), at = ts + (now - ts) / 2; // the screenshot was taken somewhere inside the call (it takes seconds)
       if (r.lit) {
@@ -7454,7 +7515,7 @@ if (NATIVE_APP) (() => {
         // the channel's opener: only a real ad (STING+ writes "פרסומת" + a countdown on it) is cut
         if (!isAd && looks < 4) {
           looks++;
-          try { const video = v.ctl && v.ctl.card && v.ctl.card.querySelector('video'); const t = video ? await R.ocr(grab(video, 1280)) : ''; if (/פרסומ|פירסומ/.test(t || '')) { isAd = true; vStat('📺 פרסומת לפני הפרק - לא תיכנס לקובץ'); } } catch (_) {}
+          try { const video = v.ctl && v.ctl.card && v.ctl.card.querySelector('video'); const t = window.__recutTvSim && window.__recutTvSim.ocr ? await window.__recutTvSim.ocr() : video ? await R.ocr(grab(video, 1280)) : ''; if (/פרסומ|פירסומ/.test(t || '')) { isAd = true; vStat('📺 פרסומת לפני הפרק - לא תיכנס לקובץ'); } } catch (_) {}
         }
       } else if (seen && now - lastLit > 2500) {
         if (!isAd) { vlog('פתיח של הערוץ לפני הפרק (לא פרסומת) - נשאר בקובץ'); return; }
@@ -7465,7 +7526,9 @@ if (NATIVE_APP) (() => {
       await U.sleep(1200);
     }
   }
+  window.__recutAdWatch = (v, idx, base) => adWatch(v, idx, base);
   async function waitPlayback(ctl, host, maxMs) {
+    if (window.__recutTvSim) return window.__recutTvSim.playing !== false;
     const video = ctl.card.querySelector('video'); if (!video) return false;
     const cv = document.createElement('canvas'); cv.width = 32; cv.height = 18; const cx = cv.getContext('2d', { willReadFrequently: true });
     const t0 = Date.now(); let nudge = t0;
@@ -9695,7 +9758,7 @@ if (NATIVE_APP) (() => {
     return { ok: true, items: mirrorList(which), ask, msg: ask ? '' : said };
   }
   window.__recutMirror = { list: mirrorList, run: mirrorDo };
-  const EXTRA_CMD = {
+  const EXTRA_CMD = window.__recutExtraCmd = {
     mirror(a) { return mirrorDo(a || {}); },
     // a series from VOD, started from the phone: Recut opens it (ADB, else AI) and records the episodes
     async vodStart(a) {
