@@ -194,7 +194,7 @@ function setupIpc() {
     try {
       if (!/\.(mp4|m4v|mov)$/i.test(file) || !fs.existsSync(file)) return { ok: false, err: 'לא MP4' };
       let cover = '';
-      if (posterUrl && /^https:\/\/image\.tmdb\.org\//.test(posterUrl)) {
+      if (posterUrl && /^https:\/\/(image\.tmdb\.org|d1zqtf09wb8nt5\.cloudfront\.net)\//.test(posterUrl)) { // TMDB, or FREE TV's own image server (its own productions)
         cover = path.join(WORK, 'cover-' + Date.now() + '.jpg');
         const buf = await new Promise((res, rej) => require('https').get(posterUrl, r => { if (r.statusCode !== 200) { r.resume(); return rej(new Error('poster ' + r.statusCode)); } const ch = []; r.on('data', c => ch.push(c)); r.on('end', () => res(Buffer.concat(ch))); }).on('error', rej)).catch(() => null);
         if (buf && buf.length > 1000) fs.writeFileSync(cover, buf); else cover = '';

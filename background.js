@@ -405,7 +405,33 @@ async function ftvDay(siteId, ymd) {
 let epgSource = 'yes';
 // Hebrew channel names, as yes shows them on its guide page (the API gives English names only), by channel number
 const HE_NAMES = {"4": "yes ישראלי", "8": "yes דוקו", "9": "ישראל פלוס", "10": "ערוץ הכלכלה", "11": "כאן 11", "12": "קשת 12", "13": "רשת 13", "14": "ערוץ 14", "16": "ערוץ 16", "17": "ערוץ הדרמות הטורקיות+", "21": "ערוץ הדרמות הטורקיות 2", "22": "ערוץ הדרמות הטורקיות 3", "23": "ערוץ 23 - רק ישראלי", "24": "ערוץ 24 החדש", "25": "הערוץ הים תיכוני", "27": "ערוץ ההומור", "30": "ערוץ הדרמות הישראליות", "32": "הערוץ הים תיכוני+", "33": "מכאן", "35": "ויוה טלנובלות", "36": "ויוה איסטנבול", "37": "ויוה וינטג'", "38": "הערוץ הים תיכוני 2", "39": "ערוץ הדרמות הספרדיות 1", "40": "ערוץ הדרמות הספרדיות 2", "44": "ערוץ ההיסטוריה", "45": "ערוץ ההיסטוריה HD", "46": "ערוץ האקשן העולמי 1", "51": "ספורט 1", "52": "ספורט 2", "53": "ספורט 3", "54": "ספורט 4", "63": "מוטורויז'ן", "65": "בית+", "66": "ערוץ העיצוב", "67": "ערוץ הנופש", "68": "ערוץ האהבה", "69": "ערוץ האופנה הישראלי", "70": "ערוץ הריאליטי", "71": "ערוץ השעשועונים", "72": "ערוץ הטיולים", "73": "ערוץ האוכל", "74": "ערוץ החיים הטובים", "75": "דרמות יומיות", "78": "יויו", "79": "שירי ילדותי", "80": "כאן חינוכית", "81": "בייבי", "82": "הופ!", "83": "ילדות ישראלית", "86": "ערוץ הכוכבים", "87": "ערוץ הילדים", "93": "ערוץ ג'וניור", "95": "לולי", "96": "ילדותי", "97": "ערוץ הידברות", "98": "ערוץ 98", "99": "ערוץ הכנסת", "109": "ערוץ הסרטים הים תיכוני 2", "110": "ערוץ האקשן העולמי 2", "111": "ערוץ הסרטים הים תיכוני 1", "112": "ערוץ הדרמות ההודיות 1", "113": "ערוץ הדרמות ההודיות 2", "114": "בוליווד - סרטים הודים", "115": "בוליווד - סדרות", "116": "ערוץ הבריאות", "117": "ערוץ אגו", "200": "מוזיקה il", "201": "במה ישראלית", "210": "ערוץ המוסיקה היוונית", "221": "דוק - ערוץ הבריאות של ישראל", "311": "כאן 11 מונגש", "312": "קשת 12 מונגש", "313": "רשת 13 מונגש", "511": "כאן 11 מונגש"};
+// FREE TV's own channels (Elior 6.12): the ones yes doesn't carry join the guide as "ftv:<site id>" - their guide is read straight
+// from the site (ftvDay) and they are recorded inside Recut (FREE TV's window), no tuning. Those yes has (site id → yes number)
+// stay yes's, the sign-language copies are left out.
+const FTV_ON_YES = { 3359448: 9, 3370462: 11, 3340020: 12, 3328044: 13, 3457869: 14, 7956757: 16, 3509587: 35, 3509588: 36, 7441899: 75, 3584129: 79, 3520309: 78, 3341401: 81, 3355713: 86, 3584128: 96, 3370497: 80, 3355714: 93, 3513313: 87, 3371021: 33, 3362990: 99, 3393327: 200, 3355712: 24 };
+const chNorm = s => String(s || '').replace(/ערוץ|הערוץ|freetv|free tv|[^\p{L}\p{N}]/giu, '').toLowerCase();
+async function ftvChannels() {
+  const cache = readJson('epg-ftv-channels.json', null);
+  if (cache && Date.now() - cache.t < 24 * 3600e3 && cache.list.length) return cache.list;
+  try {
+    const d = await getJson('https://web.freetv.tv/api/products/lives?platform=BROWSER&maxResults=200');
+    const list = ((d && d.items) || (Array.isArray(d) ? d : [])).filter(l => l && l.id && l.title && !l.radio && !/כבדי שמיעה|מונגש/.test(l.title))
+      .map(l => { const t = String(l.title).trim(); return { id: 'ftv:' + l.id, name: /free ?tv/i.test(t) ? t : t + ' (FREE TV)', site: t, num: null, logo: '', onYes: FTV_ON_YES[l.id] || 0, ftv: true }; });
+    if (!list.length) throw new Error('empty');
+    writeJson('epg-ftv-channels.json', { t: Date.now(), list });
+    return list;
+  } catch (_) { return cache && cache.list ? cache.list : []; }
+}
 async function epgChannels() {
+  if (MOCK) return yesChannels();
+  let yes = [], err = null, ftv = [];
+  try { yes = await yesChannels(); } catch (e) { err = e; }
+  try { ftv = await ftvChannels(); } catch (_) {}
+  if (!yes.length && !ftv.length) throw err || new Error('no channels');
+  const nums = new Set(yes.map(c => +c.num).filter(Boolean)), names = new Set(yes.map(c => chNorm(c.name)));
+  return yes.concat(ftv.filter(c => !(c.onYes && nums.has(c.onYes)) && !names.has(chNorm(c.site))).map(({ site, onYes, ...c }) => c));
+}
+async function yesChannels() {
   if (MOCK) return [{ id: '12', name: 'קשת 12', num: 12, logo: '' }, { id: '13', name: 'רשת 13', num: 13, logo: '' }];
   const cache = readJson('epg-channels-v3.json', null);
   if (cache && Date.now() - cache.t < 24 * 3600e3 && cache.list.length) return cache.list;

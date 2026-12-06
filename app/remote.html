@@ -238,6 +238,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <form id="vdForm" role="search" style="display:flex;gap:8px;margin:4px 0 8px">
       <input id="vdQ" class="field" type="search" placeholder="ברוטו" aria-label="שם של סדרה או סרט">
       <button class="primary" type="submit">חפש</button>
+      <button id="vdWeb" type="button" aria-label="חפש סרט באתר של FREE TV" style="white-space:nowrap">🌐 <bdi>FREE TV</bdi></button>
     </form>
     <p id="vdStat" class="m" role="status" aria-live="polite" style="margin:0 0 6px"></p>
     <ul id="vdRes" class="vdres" aria-label="תוצאות חיפוש"></ul>
@@ -607,7 +608,7 @@ function renderHome() {
     box.appendChild(liveView(r.name, true));
     const now = el('div', 'now');
     now.appendChild(el('div', 't', r.name));
-    const sub = [r.kind === 'catchup' ? 'מהצפייה החוזרת' : '', r.until ? 'עד ' + hhmm(r.until) + (S.padA ? ', כולל ' + S.padA + ' דק\' מרווח' : '') : 'בלי סוף מתוכנן'].filter(Boolean).join(' · ');
+    const sub = [r.web ? 'FREE TV בתוך Recut · חלון ' + r.web : '', r.kind === 'catchup' ? 'מהצפייה החוזרת' : '', r.until ? 'עד ' + hhmm(r.until) + (S.padA ? ', כולל ' + S.padA + ' דק\' מרווח' : '') : 'בלי סוף מתוכנן'].filter(Boolean).join(' · ');
     if (sub) now.appendChild(el('div', 's', sub));
     const clk = el('div', 'clock', hms((Date.now() - r.since) / 1000)); clk.dataset.since = r.since; clk.setAttribute('aria-label', 'משך ההקלטה'); now.appendChild(clk);
     // design ב (Elior 2.12): a wide pill with the word - red square + "עצור" + the running time
@@ -891,6 +892,22 @@ $('vdForm').onsubmit = async e => {
     b.onclick = () => vdOpen(h); li.appendChild(b); $('vdRes').appendChild(li);
   }
 };
+// a film from FREE TV's own site (its own productions aren't in the database) - Elior 6.12
+$('vdWeb').onclick = async () => {
+  const q = $('vdQ').value.trim(); if (q.length < 2) { toast('כתוב לפחות 2 אותיות'); return; }
+  $('vdStat').textContent = 'מחפש באתר של FREE TV…'; $('vdRes').innerHTML = ''; $('vdDet').hidden = true;
+  const r = await vdCall('webFind', { q });
+  if (!r.ok) { $('vdStat').textContent = r.err || 'החיפוש לא הצליח'; return; }
+  $('vdStat').textContent = r.list.length ? r.list.length + ' תוצאות מ-FREE TV' : 'לא נמצא סרט כזה באתר של FREE TV';
+  for (const f of r.list) {
+    const li = el('li'), b = el('button'); b.type = 'button';
+    b.setAttribute('aria-label', f.title + (f.year ? ', ' + f.year : '') + (f.min ? ', ' + f.min + ' דקות' : '') + ', באתר של FREE TV');
+    const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (f.img) im.src = f.img; b.appendChild(im);
+    b.appendChild(el('span', 'n', f.title)); b.appendChild(el('span', 'y', 'סרט' + (f.year ? ' · ' + f.year : '') + (f.min ? ' · ' + f.min + ' דק\'' : '')));
+    b.onclick = async () => { await vdOpen({ media: 'movie', title: f.title, year: f.year, key: '', poster: f.img, web: true }); VD.runtime = VD.movieMin = f.min || null; if (f.min) $('vdMeta').textContent += ' · ' + f.min + ' דקות'; $('vdSvc').value = 'web'; };
+    li.appendChild(b); $('vdRes').appendChild(li);
+  }
+};
 $('vdSvc').onchange = () => { if (VD.hit && VD.hit.media === 'movie') vdCall('svcSet', { title: VD.hit.title, v: $('vdSvc').value }); };
 $('vdDub').onchange = () => { if (VD.hit) vdCall('dubSet', { title: VD.hit.title, v: $('vdDub').value }); };
 async function vdOpen(h) {
@@ -898,13 +915,13 @@ async function vdOpen(h) {
   $('vdRes').innerHTML = ''; $('vdDet').hidden = false; $('vdChk').textContent = ''; $('vdEps').innerHTML = ''; $('vdSeasons').innerHTML = '';
   $('vdTitle').textContent = h.title; $('vdPoster').src = h.poster || ''; $('vdPoster').alt = 'פוסטר של ' + h.title;
   $('vdMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
-  const d = await vdCall('vpTitle', { key: h.key });
+  const d = h.key ? await vdCall('vpTitle', { key: h.key }) : { ok: false };
   VD.runtime = d.ok ? d.runtime : null;
   const movie = h.media === 'movie';
   okReset($('vdGo')); delete $('vdGo').dataset.lbl; $('vdGo').removeAttribute('aria-label');
   $('vdAll').hidden = movie; $('vdFollow').hidden = movie; $('vdGo').textContent = movie ? 'הקלט את הסרט' : 'הקלט';
   $('vdCropL').hidden = movie; $('vdCrop').checked = false; vdWhenFill(); $('vdSvcL').hidden = false; $('vdSvc').value = ''; // series too (Elior 6.12: FREE TV inside Recut for series from the phone)
-  if (movie) vdCall('svcOf', { title: h.title }).then(r => { if (r && r.ok && VD.hit === h) $('vdSvc').value = r.v || ''; }).catch(() => {});
+  if (movie && !h.web) vdCall('svcOf', { title: h.title }).then(r => { if (r && r.ok && VD.hit === h) $('vdSvc').value = r.v || ''; }).catch(() => {});
   $('vdDubL').hidden = true; // only after "בדוק ב-STING+" found both versions (Elior 2.12)
   if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + VD.runtime + ' דקות'; return; }
   for (const sn of (d.ok ? d.seasons : [])) { const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.onclick = () => vdSeason(sn.n); $('vdSeasons').appendChild(b); }
