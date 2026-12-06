@@ -5091,9 +5091,10 @@ if (NATIVE_APP) (() => {
     const ok = list.filter(i => webName(i.title, title) && (!year || !i.year || Math.abs(i.year - +year) <= 1));
     if (!ok.length) return { film: null };
     const plain = ok.find(i => !isDubT(i.title) && U.loose(i.title) === U.loose(title)) || ok.find(i => !isDubT(i.title)), dubbed = ok.find(i => isDubT(i.title));
-    if (dub === 'dub') return dubbed ? { film: dubbed } : { film: plain || ok[0], note: 'לא היה מדובב באתר - הוקלט הסרט המקורי' };
-    if (dub === 'sub') return plain ? { film: plain } : { film: dubbed || ok[0], note: 'לא היה מתורגם באתר - הוקלט מדובב' };
-    return { film: plain || ok[0] };
+    const both = !!(plain && dubbed); // only then the file name says which one (Elior 6.12: "אם יש רק מדובב - למה צריך מדובב?")
+    if (dub === 'dub') return dubbed ? { film: dubbed, both } : { film: plain || ok[0], both, note: 'לא היה מדובב באתר - הוקלט הסרט המקורי' };
+    if (dub === 'sub') return plain ? { film: plain, both } : { film: dubbed || ok[0], both, note: 'לא היה מתורגם באתר - הוקלט מדובב' };
+    return { film: plain || ok[0], both };
   }
   window.__recutWebVersions = async title => { // both versions on the site? (no window - the site's public search)
     try { const j = R.web && R.web.api ? await R.web.api('/api/products/vods/search/VOD?keyword=' + encodeURIComponent(title) + '&platform=BROWSER') : null;
@@ -5247,7 +5248,7 @@ if (NATIVE_APP) (() => {
       if (!film) return fail('לא נמצא באתר של FREE TV');
       if (pv.note) notify('Recut - ' + it.title, pv.note);
       it.note = 'פותח את הסרט…'; save();
-      const nm = it.title + (it.year ? ' (' + it.year + ')' : '') + (isDubT(film.title) && !isDubT(it.title) ? ' - מדובב' : '');
+      const nm = it.title + (it.year ? ' (' + it.year + ')' : '') + (pv.both && isDubT(film.title) && !isDubT(it.title) ? ' - מדובב' : '');
       notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)');
       const r = await webRecordPage(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort,
         note: m => { it.status = 'recording'; it.note = m; save(); } });
