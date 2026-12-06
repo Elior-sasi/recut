@@ -5372,7 +5372,10 @@ if (NATIVE_APP) (() => {
     if (!cues.length) return '';
     const langs = [...new Set(cues.map(c => c.l))], lang = langs.find(l => /^(he|heb|iw)/i.test(l)) || langs.find(l => l !== 'dom') || langs[0]; // 'dom' = the site's own drawn lines
     const ts = t => { t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s2 = Math.floor(t % 60), ms = Math.round((t % 1) * 1000) % 1000; return [h, m, s2].map(x => String(x).padStart(2, '0')).join(':') + ',' + String(ms).padStart(3, '0'); };
-    const l = cues.filter(c => c.l === lang && c.s < len + 1 && String(c.x).trim()).sort((a, b) => a.s - b.s);
+    const l0 = cues.filter(c => c.l === lang && c.s < len + 1 && String(c.x).trim()).sort((a, b) => a.s - b.s);
+    // live 6.12 (Sing): the site hands its subtitles in 2-second pieces - one line came as 1769 cues, the same text again and again
+    // back to back (some 0.04s long); the pieces of one line are joined (same text, gap ≤ 0.12s) → 857 cues of 0.4-15s
+    const l = []; for (const c of l0) { const p = l[l.length - 1]; if (p && String(p.x).trim() === String(c.x).trim() && c.s - p.e <= 0.12) p.e = Math.max(p.e, c.e); else l.push(Object.assign({}, c)); }
     return l.map((c, i) => (i + 1) + '\n' + ts(c.s) + ' --> ' + ts(Math.min(c.e, len)) + '\n' + String(c.x).replace(/<[^>]+>/g, '').replace(/\r/g, '').trim() + '\n').join('\n');
   }
   // frames: the window's capture sends a frame when the picture changes, up to the cap - a 30 cap put 25fps films on a 30fps grid
