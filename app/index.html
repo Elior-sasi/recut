@@ -477,6 +477,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <form class="tvrow" id="vpForm" role="search">
         <label style="flex:1">חיפוש <input type="search" id="vpQ" placeholder="ברוטו" aria-label="שם של סדרה או סרט" style="width:100%"></label>
         <button class="btn" id="vpGo" type="submit">🔎 חפש</button>
+        <button class="btn" id="vpWebGo" type="button">🌐 חפש סרט ב-FREE TV</button>
       </form>
       <div id="vpStat" class="tvnote" role="status" aria-live="polite"></div>
       <ul id="vpRes" class="vpres" aria-label="תוצאות חיפוש"></ul>
@@ -490,7 +491,9 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
             <div id="vpDub" class="vpchips" role="radiogroup" aria-label="גרסת הסרט" hidden>
               <button type="button" role="radio" data-dub="">לא משנה</button><button type="button" role="radio" data-dub="dub">מדובב</button><button type="button" role="radio" data-dub="sub">מתורגם</button>
             </div>
-            <label id="vpSvcW" class="tvnote" hidden>להקליט מ- <select id="vpSvc" aria-label="מאיזה שירות להקליט את הסרט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בדפדפן (בלי הסטרימר)</option></select></label>
+            <label id="vpSvcW" class="tvnote" hidden>להקליט מ- <select id="vpSvc" aria-label="מאיזה שירות להקליט את הסרט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בתוך Recut (בלי הסטרימר)</option></select></label>
+            <label id="vpEchoW" class="tvnote" hidden><input type="checkbox" id="vpEcho"> 🔊 להשמיע את הסרט ברמקולים בזמן ההקלטה</label>
+            <div id="vpWhen" class="tvrow" hidden><label>יום <select id="vpWhenDay" aria-label="באיזה יום להקליט את הסרט"></select></label><label>שעה <select id="vpWhenTime" aria-label="באיזו שעה להקליט את הסרט"></select></label><button class="btn primary" id="vpWhenGo" type="button">⏰ תזמן את הסרט</button></div>
             <div id="vpCheck" class="tvnote" role="status" aria-live="polite"></div>
             <ul id="vpEps" class="vpeps" aria-label="פרקים"></ul>
             <div class="tvrow">
@@ -4826,9 +4829,10 @@ if (NATIVE_APP) (() => {
         if (d && d.status === 'done') { it.status = 'done'; it.note = 'לא הוקלט שוב - ' + dupMsg(d); changed = true; continue; }
       }
       if (it.type === 'catchup') {
-        if (now < it.start || catchRun || vod || webRun) continue;
-        // a film from FREE TV's site (Chrome window): no streamer / card needed; one recording at a time (the window's sound = the computer's sound)
-        if (it.movie && it.svcPref === 'web') { if (!webRun && !sources.some(x => x.recording())) startWebFilm(it); continue; }
+        if (now < it.start) continue;
+        // a film from FREE TV's site (Recut's own window): no streamer / card needed, its own sound - may run beside another recording
+        if (it.movie && it.svcPref === 'web') { if (!webRun) startWebFilm(it); continue; }
+        if (catchRun || vod) continue;
         if (!(ready.tv && (ready.ai || window.__recutAdbOn))) { const w = 'ממתין לסטרימר מחובר (ו-ADB או ניווט AI)'; if (it.note !== w) { it.note = w; changed = true; } continue; }
         if (!catchBlocked(it, now)) startCatchup(it);
         continue;
@@ -4940,7 +4944,7 @@ if (NATIVE_APP) (() => {
     // Elior 2.12: a second press doesn't add it twice (the button looked unchanged, so it was pressed again)
     const same = store.items.find(i => i.type === 'catchup' && i.byName && ['pending', 'starting', 'recording'].includes(i.status) && norm(i.title) === norm(title) && String(i.which || '') === String(o.which || '').trim());
     if (same) return { ok: true, dup: true, id: same.id, when: queuedWhen(same), msg: 'כבר בתור: "' + title + '" ' + queuedWhen(same) };
-    const t = Math.max(now, ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
+    const t = +o.when > now ? +o.when : Math.max(now, ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending' && i.start < now + 60e3).map(i => i.start + 1000));
     const nid = uid();
     store.items.push({ id: nid, type: 'catchup', byName: true, title, which: String(o.which || '').trim().slice(0, 80), ch: String(o.ch || '').trim().slice(0, 60), chId: 'byname', num: null,
       air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending', movie: !!o.movie, year: o.year || '', dub: /^(dub|sub)$/.test(o.dub || '') ? o.dub : '', svcPref: o.movie && /^(sting|ftv|web)$/.test(o.svc || '') ? o.svc : '' });
@@ -5012,8 +5016,8 @@ if (NATIVE_APP) (() => {
     for (const p of same) if (p.start > it.air + 120e3 && p.start < Date.now() && !seen.has(id(p))) { seen.add(id(p)); out.k++; }
     return out;
   }
-  // ---- FREE TV in the browser (Elior 6.12): a film played by web.freetv.tv in Chrome (web.js opens it, with a profile of its own)
-  // and recorded from that window - no streamer, no remote, no typing. The page is driven over the DevTools protocol: the site's
+  // ---- FREE TV inside Recut (Elior 6.12): a film played by web.freetv.tv in a window of Recut's own (web.js; Electron for Content
+  // Security plays Widevine) and recorded from that window alone - no streamer, no remote, no typing. Page JavaScript: the site's
   // own search answers at once (title / year / length / address), the film is put at 00:00, the player's layers are hidden by CSS
   // (the picture alone fills the window), and the player's clock gives the film's start in the recording and its exact length.
   let webRun = null;
@@ -5024,14 +5028,8 @@ if (NATIVE_APP) (() => {
   const wsl = ms => new Promise(r => setTimeout(r, ms));
   async function webCdp() {
     const o = await R.web.open('https://web.freetv.tv/');
-    if (!o || !o.ok) throw new Error((o && o.err) || 'Chrome לא נפתח');
-    const t = o.targets.find(x => /web\.freetv\.tv/.test(x.url)) || o.targets[0];
-    const ws = new WebSocket(t.ws); let seq = 0; const wait = new Map();
-    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('אין חיבור ל-Chrome')); });
-    ws.onmessage = m => { let d; try { d = JSON.parse(m.data); } catch (_) { return; } const w = wait.get(d.id); if (!w) return; wait.delete(d.id); if (d.error) w.rej(new Error(d.error.message)); else w.res(d.result); };
-    const send = (method, params) => new Promise((res, rej) => { const id = ++seq; wait.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params: params || {} })); setTimeout(() => { if (wait.has(id)) { wait.delete(id); rej(new Error(method + ': אין תשובה מ-Chrome')); } }, 20000); });
-    const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text || 'שגיאה בדף'); return r.result.value; };
-    return { send, ev, fresh: o.fresh, close: () => { try { ws.close(); } catch (_) {} } };
+    if (!o || !o.ok) throw new Error((o && o.err) || 'החלון של FREE TV לא נפתח');
+    return { ev: e => R.web.eval(e), nav: u => R.web.nav(u), fresh: o.fresh, close: () => {} };
   }
   // the site's own search: [{id,title,year,dur (sec),url}] - films only
   async function webSearch(C, title) {
@@ -5051,23 +5049,23 @@ if (NATIVE_APP) (() => {
     } catch (e) { return { ok: false, err: e.message || e.name }; }
   };
   async function startWebFilm(it) {
-    webRun = it; it.abort = false; it.status = 'starting'; it.svc = 'web'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את FREE TV בכרום…'; save();
+    webRun = it; it.abort = false; it.status = 'starting'; it.svc = 'web'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את FREE TV…'; save();
     let C = null;
     const fail = (msg, keep) => { webRun = null; it.status = 'failed'; it.note = msg; save(); notify('Recut - הסרט לא הוקלט', it.title + ': ' + msg); if (C) C.close(); if (!keep) R.web.close().catch(() => {}); };
     const stopped = () => { if (!it.abort) return false; webRun = null; it.status = 'failed'; it.note = 'בוטל'; save(); if (C) C.close(); R.web.close().catch(() => {}); return true; };
     try {
       C = await webCdp();
       if (C.fresh) await wsl(4000);
-      if (!/web\.freetv\.tv/.test(await C.ev('location.origin'))) { await C.send('Page.navigate', { url: 'https://web.freetv.tv/' }); await wsl(5000); }
+      if (!/web\.freetv\.tv/.test(await C.ev('location.origin'))) { await C.nav('https://web.freetv.tv/'); await wsl(3000); }
       const logged = await C.ev("new Promise(r=>{let n=0;const f=()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(++n>30)return r(false);setTimeout(f,500)};f()})");
       // not signed in: the window stays open so the user signs in there (once - the profile keeps it)
-      if (!logged) return fail('צריך להתחבר ל-FREE TV בחלון הכרום ש-Recut פתח (פעם אחת), ואז להקליט שוב', true);
+      if (!logged) return fail('צריך להתחבר ל-FREE TV בחלון ש-Recut פתח (פעם אחת), ואז להקליט שוב', true);
       if (stopped()) return;
       it.note = 'מחפש את הסרט באתר של FREE TV…'; save();
       const film = webPick(await webSearch(C, it.title), it.title, it.year);
       if (!film) return fail('לא נמצא באתר של FREE TV');
       it.note = 'פותח את הסרט…'; save();
-      await C.send('Page.navigate', { url: film.url + '#autoplay' });
+      await C.nav(film.url + '#autoplay');
       const ready = "new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.duration>300&&v.readyState>=2)return r(v.duration);if(++n>N)return r(0);setTimeout(f,500)};f()})";
       let dur = await C.ev(ready.replace('N', '50'));
       if (!dur) { // the page didn't start it by itself: its watch button
@@ -5077,28 +5075,26 @@ if (NATIVE_APP) (() => {
       if (!dur) return fail('הסרט לא התחיל להתנגן באתר');
       if (stopped()) return;
       // back to 00:00 and waiting there, the picture alone on the whole window
-      await C.ev("(()=>{const v=" + WEB_V + ";v.pause();v.currentTime=0;v.muted=false;v.volume=1;let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";document.title='Recut FREE TV';return true})()");
-      try { const w = await C.send('Browser.getWindowForTarget'); await C.send('Browser.setWindowBounds', { windowId: w.windowId, bounds: { windowState: 'fullscreen' } }); } catch (_) {}
+      await C.ev("(()=>{const v=" + WEB_V + ";v.pause();v.currentTime=0;v.muted=false;v.volume=1;let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
       await C.ev("new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.currentTime<0.3&&v.readyState>=3&&!v.seeking)return r(true);if(++n>40)return r(false);setTimeout(f,250)};f()})");
-      await C.ev("document.title='Recut FREE TV'");
-      const cap = await R.web.capture('Recut FREE TV');
+      const cap = await R.web.capture(LS.get('recutWebEcho', false) === true);
       const ctl = cap && cap.ok ? window.__recutWebCtl : null;
-      if (!ctl) return fail('לא הצלחתי להקליט את חלון הכרום' + (cap && cap.err ? ' (' + cap.err + ')' : ''));
+      if (!ctl) return fail('לא הצלחתי להקליט את החלון של FREE TV' + (cap && cap.err ? ' (' + cap.err + ')' : ''));
       await wsl(1500);
       const nm = it.title + (it.year ? ' (' + it.year + ')' : '');
       let startSec = null;
-      it.status = 'recording'; it.note = 'מקליט מ-FREE TV בדפדפן'; save(); ctl.itemId = it.id;
-      notify('Recut - מקליט סרט', it.title + ' (FREE TV בדפדפן)');
+      it.status = 'recording'; it.note = 'מקליט מ-FREE TV (בתוך Recut)'; save(); ctl.itemId = it.id;
+      notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)');
       await ctl.start({
         name: nm, stopAfter: Math.round(dur + 240),
         onDone: async (card, recSec) => {
           webRun = null; C.close(); R.web.close().catch(() => {});
           it.recSec = Math.round(recSec);
           if (recSec < 30 || startSec == null || !card || !card.srcBlob) { it.status = 'failed'; it.note = startSec == null ? 'הסרט לא התחיל להתנגן בזמן ההקלטה' : 'ההקלטה נעצרה מוקדם מדי'; save(); return; }
-          // the film itself: from where the player's clock was 0 to exactly its length (the window's picture reaches the recording a moment late)
+          // the film itself: from where the player's clock was 0 to exactly its length (the picture reaches the recording a moment late)
           const s0 = Math.max(0, startSec + 0.1), e0 = Math.min(recSec, s0 + dur), whole = e0 - s0 >= dur - 2;
           addToQueue(sanitize(nm) + '.mp4', { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec: recCodecPref() }, e0 - s0);
-          it.status = 'done'; it.note = (whole ? 'נשמר' : 'נעצר באמצע - נשמר החלק שהוקלט') + ' · ' + Math.round((e0 - s0) / 60) + ' דק\' · FREE TV בדפדפן'; save();
+          it.status = 'done'; it.note = (whole ? 'נשמר' : 'נעצר באמצע - נשמר החלק שהוקלט') + ' · ' + Math.round((e0 - s0) / 60) + ' דק\' · FREE TV בתוך Recut'; save();
           notify('Recut - הסרט הוקלט', it.title + (whole ? '' : ' (חלקי)'));
         }
       });
@@ -6440,7 +6436,9 @@ if (NATIVE_APP) (() => {
   function fsvcOf(title) { const v = fsvcMap()[U.loose(title)] || ''; return /^(sting|ftv|web)$/.test(v) ? v : ''; }
   function fsvcSet(title, v) { const m = fsvcMap(); if (/^(sting|ftv|web)$/.test(v)) m[U.loose(title)] = v; else delete m[U.loose(title)]; try { localStorage.setItem('recutFilmSvc', JSON.stringify(m)); } catch (_) {} }
   window.__recutFilmSvc = { of: fsvcOf, set: fsvcSet };
-  $('vpSvc').onchange = () => { if (VP.hit && VP.hit.media === 'movie') fsvcSet(VP.hit.title, $('vpSvc').value); };
+  const echoShow = () => { $('vpEchoW').hidden = $('vpSvcW').hidden || $('vpSvc').value !== 'web'; };
+  $('vpEcho').checked = LS.get('recutWebEcho', false) === true; $('vpEcho').onchange = () => LS.set('recutWebEcho', $('vpEcho').checked);
+  $('vpSvc').onchange = () => { if (VP.hit && VP.hit.media === 'movie') fsvcSet(VP.hit.title, $('vpSvc').value); echoShow(); };
   const bothVersions = vs => !!vs && vs.some(v => /מדובב/.test(v)) && vs.some(v => /מתורגם/.test(v));
   window.__recutBothVersions = bothVersions;
   function dubShow(title) {
@@ -6456,9 +6454,12 @@ if (NATIVE_APP) (() => {
     $('vpTitle').textContent = h.title; $('vpPoster').src = h.poster || ''; $('vpPoster').alt = 'פוסטר של ' + h.title;
     $('vpMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
     $('vpSeasons').innerHTML = ''; $('vpEps').innerHTML = ''; $('vpCheck').textContent = '';
-    const d = await R.meta.titleKey(h.key);
-    VP.detail = d && d.ok ? d.t : null;
-    if (window.__recutYesLearn) window.__recutYesLearn(h, VP.detail); // yes's own spelling, in the background
+    $('vpWhen').hidden = true;
+    const d = h.key ? await R.meta.titleKey(h.key) : null;
+    VP.detail = d && d.ok ? d.t : (h.min ? { runtime: h.min } : null); // a title found on FREE TV's own site has no database entry
+    if (h.web) $('vpSvc').value = 'web';
+    echoShow();
+    if (h.key && window.__recutYesLearn) window.__recutYesLearn(h, VP.detail); // yes's own spelling, in the background
     if (h.media === 'movie') {
       const rt = VP.detail && VP.detail.runtime;
       $('vpMeta').textContent = 'סרט' + (h.year ? ' · ' + h.year : '') + (rt ? ' · ' + rt + ' דקות' : '');
@@ -6608,10 +6609,43 @@ if (NATIVE_APP) (() => {
   $('vfRun').onclick = async () => { $('vfRun').disabled = true; $('vfStat').textContent = '⏳ בודק ב-STING+ (הטלוויזיה תזוז)…'; const r = await window.__recutFollow.run(); $('vfRun').disabled = false; $('vfStat').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err; };
   $('vpSchedBtn').onclick = () => {
     if (!VP.hit) return;
-    if (VP.hit.media === 'movie') { $('vpCheck').textContent = 'סרט נכנס לתור ההקלטות מיד - לחץ "הקלט את הסרט".'; return; }
+    if (VP.hit.media === 'movie') { // a film at a day + time (Elior 6.12: "עולה מחר ב-17:00")
+      const box = $('vpWhen'); box.hidden = !box.hidden; if (box.hidden) return;
+      fillDays($('vpWhenDay')); const ts = $('vpWhenTime');
+      if (!ts.options.length) { for (let m = 0; m < 1440; m += 30) { const v = pad(Math.floor(m / 60)) + ':' + pad(m % 60); ts.add(new Option(v, v)); } ts.value = '17:30'; }
+      $('vpWhenDay').focus(); return;
+    }
     if (vpFill()) { $('vQNight').focus(); $('vQNight').scrollIntoView({ block: 'center' }); $('vpCheck').textContent = 'בחר מתי למטה: הלילה, כשהמחשב פנוי, או יום ושעה.'; }
   };
 
+  $('vpWhenGo').onclick = () => {
+    if (!VP.hit || VP.hit.media !== 'movie') return;
+    const when = new Date($('vpWhenDay').value + 'T' + $('vpWhenTime').value + ':00').getTime();
+    if (!(when > Date.now())) { $('vpCheck').textContent = '⚠️ השעה הזאת כבר עברה'; return; }
+    const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year, dub: dubOf(VP.hit.title), svc: $('vpSvc').value, when });
+    $('vpCheck').textContent = r.ok ? '✅ ' + (r.dup ? r.msg : 'תוזמן: "' + VP.hit.title + '" ' + queuedWhen(store.items.find(i => i.id === r.id))) : '⚠️ ' + r.err;
+    if (r.ok) { $('vpWhen').hidden = true; vpRecQueued(r); }
+  };
+  // a film that the database doesn't know (FREE TV's own productions): the site's search, inside Recut's FREE TV window
+  $('vpWebGo').onclick = async () => {
+    const q = $('vpQ').value.trim(); if (q.length < 2) { vpStat('כתוב שם של סרט'); return; }
+    $('vpWebGo').disabled = true; vpStat('מחפש באתר של FREE TV…'); $('vpDet').hidden = true; $('vpRes').innerHTML = '';
+    try {
+      const C = await webCdp(); if (C.fresh) await wsl(3500);
+      const logged = await C.ev("new Promise(r=>{let n=0;const f=()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(++n>20)return r(false);setTimeout(f,500)};f()})");
+      if (!logged) { vpStat('צריך להתחבר ל-FREE TV בחלון ש-Recut פתח (פעם אחת), ואז לחפש שוב'); return; }
+      const l = await webSearch(C, q);
+      if (!webRun) R.web.close().catch(() => {});
+      if (!l.length) { vpStat('לא נמצא סרט כזה באתר של FREE TV'); return; }
+      vpStat(l.length + ' תוצאות מ-FREE TV');
+      for (const f of l.slice(0, 12)) {
+        const li = el('li'), b = el('button', 'btn', f.title + (f.year ? ' · ' + f.year : '') + (f.dur ? ' · ' + Math.round(f.dur / 60) + ' דק\'' : '')); b.type = 'button';
+        b.onclick = () => vpOpen({ media: 'movie', title: f.title, year: f.year || '', key: '', poster: '', web: true, min: f.dur ? Math.round(f.dur / 60) : 0 });
+        li.appendChild(b); $('vpRes').appendChild(li);
+      }
+    } catch (e) { vpStat('⚠️ ' + (e.message || e)); }
+    finally { $('vpWebGo').disabled = false; }
+  };
   // when to record (Elior 2.12, design ג): quick buttons + a Hebrew day / time pair instead of the browser's date field
   const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   function fillWhen() {
@@ -9309,6 +9343,8 @@ if (NATIVE_APP) (() => {
     },
     async watchAdd(a) { return addWatch(a.q, a.act); },
     async catchName(a) { if (a.movie && a.dub == null) a.dub = window.__recutDub.of(String(a.title || '')); if (a.movie && a.svc == null) a.svc = window.__recutFilmSvc.of(String(a.title || '')); return queueCatchByName(a); },
+    async svcOf(a) { return { ok: true, v: window.__recutFilmSvc.of(String(a.title || '')) }; },
+    async svcSet(a) { window.__recutFilmSvc.set(String(a.title || ''), String(a.v || '')); return { ok: true }; },
     async dubOf(a) { return { ok: true, v: window.__recutDub.of(String(a.title || '')) }; },
     async dubSet(a) { window.__recutDub.set(String(a.title || ''), /^(dub|sub)$/.test(a.v || '') ? a.v : ''); return { ok: true }; },
     async watchDel(a) { return delWatch(String(a.id || '')); }

@@ -10,7 +10,7 @@
   },
   "author": "אליאור מצליח סאסי",
   "devDependencies": {
-    "electron": "^45.5.0",
+    "electron": "github:castlabs/electron-releases#v44.9.3+wvcus",
     "electron-builder": "^26.18.0"
   },
   "productName": "Recut",
@@ -85,7 +85,10 @@
     "asarUnpack": [
       "node_modules/tesseract.js/**",
       "node_modules/tesseract.js-core/**"
-    ]
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "electronVersion": "44.9.3",
+    "afterPack": "build/vmp-sign.js"
   },
   "dependencies": {
     "@fontsource-variable/heebo": "^5.3.0",

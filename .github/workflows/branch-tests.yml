@@ -1,0 +1,77 @@
+name: Branch tests (no release)
+on:
+  push:
+    branches: [ecs]
+permissions:
+  contents: read
+# a newer push replaces a build still running
+concurrency:
+  group: branch-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Version (1.<build number>.0 - the updater needs a rising number)
+        shell: pwsh
+        run: npm version "1.9000.0" --no-git-tag-version --allow-same-version
+      - name: FFmpeg (BtbN GPL build - NVENC, x265, SVT-AV1)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff
+          New-Item -ItemType Directory -Force resources/ffmpeg | Out-Null
+          Get-ChildItem ff -Recurse -Include ffmpeg.exe | Copy-Item -Destination resources/ffmpeg
+          Get-ChildItem ff -Recurse -Include ffprobe.exe | Copy-Item -Destination test
+          resources/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String "nvenc|libx265|libsvtav1"
+      - name: rclone (Google Drive upload)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/rclone/rclone/releases/download/v1.71.2/rclone-v1.71.2-windows-amd64.zip -OutFile rc.zip
+          Expand-Archive rc.zip -DestinationPath rc
+          New-Item -ItemType Directory -Force resources/rclone | Out-Null
+          Get-ChildItem rc -Recurse -Include rclone.exe | Copy-Item -Destination resources/rclone
+          resources/rclone/rclone.exe version
+      - name: Self test (real app window + export engine on Windows)
+        run: npx electron test/run.js
+      - name: Self test (TV guide + a scheduled recording from a fake capture card)
+        run: npx electron test/sched.js
+      - name: Self test (VOD series recording is split into episodes)
+        run: npx electron test/vod.js
+      - name: Self test (screen text + episode borders from the opening song)
+        run: npx electron test/theme.js
+      - name: Self test (sound replaced from another file - sync, plan, one MP4)
+        run: npx electron test/swap.js
+      - name: Self test (phone remote on the home network)
+        run: npx electron test/remote.js
+      - name: Self test (the guard - a crash and a hang mid-recording are logged, reloaded and the recording goes on)
+        run: npx electron test/crash.js
+      - name: Long-run test (3 minutes of recording, memory per minute, parts joined)
+        shell: pwsh
+        run: |
+          Get-Process electron -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          npx electron test/soak.js
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sign in to castLabs EVS (Widevine VMP signature of the packed app)
+        shell: bash
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: |
+          python -m pip install --upgrade castlabs-evs
+          python -m castlabs_evs.account -n reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
+      - name: Package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+        run: npx electron-builder --win --x64 --publish never
