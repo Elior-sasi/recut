@@ -246,6 +246,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .catchk input{width:20px;height:20px}
 #tvCatchBar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#1a2233;border:1px solid #4a7bd0;border-radius:8px;padding:10px 12px;margin-top:8px}
 #tvCatchBar[hidden]{display:none!important}
+#vpSvcW[hidden],#vpEchoW[hidden],#vpWhen[hidden],#vpPoster[hidden]{display:none!important}
 .prog .pt{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13.5px}
 .prog .pn{font-weight:600;font-size:15px;color:#fff}
 .prog .pd{color:var(--dim);font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -491,8 +492,8 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
             <div id="vpDub" class="vpchips" role="radiogroup" aria-label="גרסת הסרט" hidden>
               <button type="button" role="radio" data-dub="">לא משנה</button><button type="button" role="radio" data-dub="dub">מדובב</button><button type="button" role="radio" data-dub="sub">מתורגם</button>
             </div>
-            <label id="vpSvcW" class="tvnote" hidden>להקליט מ- <select id="vpSvc" aria-label="מאיזה שירות להקליט את הסרט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בתוך Recut (בלי הסטרימר)</option></select></label>
-            <label id="vpEchoW" class="tvnote" hidden><input type="checkbox" id="vpEcho"> 🔊 להשמיע את הסרט ברמקולים בזמן ההקלטה</label>
+            <label id="vpSvcW" class="tvnote" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" hidden>להקליט מ- <select id="vpSvc" style="width:auto;max-width:100%" aria-label="מאיזה שירות להקליט את הסרט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בתוך Recut (בלי הסטרימר)</option></select></label>
+            <label id="vpEchoW" class="tvnote" style="display:flex;align-items:center;gap:8px" hidden><input type="checkbox" id="vpEcho" style="width:auto"> 🔊 להשמיע את הסרט ברמקולים בזמן ההקלטה</label>
             <div id="vpWhen" class="tvrow" hidden><label>יום <select id="vpWhenDay" aria-label="באיזה יום להקליט את הסרט"></select></label><label>שעה <select id="vpWhenTime" aria-label="באיזו שעה להקליט את הסרט"></select></label><button class="btn primary" id="vpWhenGo" type="button">⏰ תזמן את הסרט</button></div>
             <div id="vpCheck" class="tvnote" role="status" aria-live="polite"></div>
             <ul id="vpEps" class="vpeps" aria-label="פרקים"></ul>
@@ -5043,7 +5044,8 @@ if (NATIVE_APP) (() => {
   window.__recutWebPick = webPick;
   window.__recutWebCapture = async () => {
     try {
-      const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: true });
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: { channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      { const vt = st.getVideoTracks()[0], at = st.getAudioTracks()[0], vs = vt ? vt.getSettings() : {}, as = at ? at.getSettings() : {}; window.__recutWebCap = (vs.width || '?') + '×' + (vs.height || '?') + ' · ' + (at ? (as.channelCount || '?') + ' ערוצי קול' : 'בלי קול'); }
       addSourceCard(st, '🌐 FREE TV', currentQ(), { kind: 'screen' }); window.__recutWebCtl = sources[sources.length - 1];
       return { ok: true };
     } catch (e) { return { ok: false, err: e.message || e.name }; }
@@ -5066,7 +5068,9 @@ if (NATIVE_APP) (() => {
       if (!film) return fail('לא נמצא באתר של FREE TV');
       it.note = 'פותח את הסרט…'; save();
       await C.nav(film.url + '#autoplay');
-      const ready = "new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.duration>300&&v.readyState>=2)return r(v.duration);if(++n>N)return r(0);setTimeout(f,500)};f()})";
+      // the film's own video: about as long as the site says (8.12 live: a 4-minute clip never passed the old "over 5 minutes" test, which only meant "not the trailer")
+      const minDur = film.dur ? Math.max(20, film.dur * 0.8) : 300;
+      const ready = "new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.duration>" + minDur + "&&v.readyState>=2)return r(v.duration);if(++n>N)return r(0);setTimeout(f,500)};f()})";
       let dur = await C.ev(ready.replace('N', '50'));
       if (!dur) { // the page didn't start it by itself: its watch button
         await C.ev("(()=>{const b=[...document.querySelectorAll('button')].find(x=>/צפייה/.test(x.innerText));if(b)b.click();return !!b})()");
@@ -5083,7 +5087,7 @@ if (NATIVE_APP) (() => {
       await wsl(1500);
       const nm = it.title + (it.year ? ' (' + it.year + ')' : '');
       let startSec = null;
-      it.status = 'recording'; it.note = 'מקליט מ-FREE TV (בתוך Recut)'; save(); ctl.itemId = it.id;
+      it.status = 'recording'; it.note = 'מקליט מ-FREE TV (בתוך Recut) · ' + (window.__recutWebCap || ''); save(); ctl.itemId = it.id;
       notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)');
       await ctl.start({
         name: nm, stopAfter: Math.round(dur + 240),
@@ -6451,7 +6455,7 @@ if (NATIVE_APP) (() => {
     VP.hit = h; VP.have = null; VP.eps = []; VP.svc = ''; $('vpDub').hidden = true;
     $('vpSvcW').hidden = h.media !== 'movie'; $('vpSvc').value = h.media === 'movie' ? fsvcOf(h.title) : '';
     $('vpDet').hidden = false; $('vpRes').innerHTML = ''; vpStat('');
-    $('vpTitle').textContent = h.title; $('vpPoster').src = h.poster || ''; $('vpPoster').alt = 'פוסטר של ' + h.title;
+    $('vpTitle').textContent = h.title; $('vpPoster').hidden = !h.poster; if (h.poster) { $('vpPoster').src = h.poster; $('vpPoster').alt = 'פוסטר של ' + h.title; } else $('vpPoster').removeAttribute('src');
     $('vpMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
     $('vpSeasons').innerHTML = ''; $('vpEps').innerHTML = ''; $('vpCheck').textContent = '';
     $('vpWhen').hidden = true;
