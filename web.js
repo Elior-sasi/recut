@@ -39,6 +39,8 @@ async function open(url) {
   const args = ['--user-data-dir=' + dir, '--remote-debugging-port=' + PORT, '--remote-allow-origins=*', '--no-first-run', '--no-default-browser-check',
     // the window is recorded while Recut is in front of it: Chrome must keep drawing a covered window
     '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+    // Elior 6.12: Chrome's "Use hardware acceleration when available" off for this window (the same as the setting's switch)
+    '--disable-gpu',
     '--autoplay-policy=no-user-gesture-required', '--window-size=1936,1119', '--window-position=0,0',
     '--app=' + (url || 'https://web.freetv.tv/')];
   try { child = spawn(exe, args, { detached: true, stdio: 'ignore' }); child.unref(); child.on('exit', () => { child = null; }); }
