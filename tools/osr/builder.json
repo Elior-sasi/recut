@@ -1,0 +1,12 @@
+{
+  "appId": "il.eliorsasi.recut.osrtest",
+  "productName": "RecutOsrTest",
+  "directories": { "output": "dist-osr" },
+  "files": ["tools/osr/main.js"],
+  "extraMetadata": { "main": "tools/osr/main.js", "name": "recut-osr-test" },
+  "win": { "target": [{ "target": "dir", "arch": ["x64"] }] },
+  "electronDist": "node_modules/electron/dist",
+  "electronVersion": "44.9.3",
+  "afterPack": "build/vmp-sign.js",
+  "compression": "store"
+}
