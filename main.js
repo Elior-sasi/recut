@@ -511,6 +511,14 @@ app.whenReady().then(() => {
   // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
   let pickSeq = 0, lastPick = null, autoPick = 0, framePick = 0;
   // FREE TV inside Recut (web.js): the next request takes Recut's own FREE TV window - its picture and its own sound
+  // look (Elior 6.12): Windows' accent colour for the page's accent, and the window frame follows the page's theme
+  {
+    const { systemPreferences, nativeTheme } = require('electron');
+    const acc = () => { try { const a = systemPreferences.getAccentColor && systemPreferences.getAccentColor(); return a && /^[0-9a-f]{6}/i.test(a) ? '#' + a.slice(0, 6).toLowerCase() : ''; } catch (_) { return ''; } };
+    ipcMain.handle('sys:accent', () => acc());
+    ipcMain.handle('sys:theme', (_e, t) => { try { nativeTheme.themeSource = t === 'dark' || t === 'light' ? t : 'system'; } catch (_) {} return true; });
+    try { systemPreferences.on('accent-color-changed', () => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('sys:accent', acc()); } catch (_) {} } }); } catch (_) {}
+  }
   const web = require('./web'); let frameEcho = false, frameSlot = 0; web.setup((n, echo) => { framePick = Date.now() + 20e3; frameSlot = n; frameEcho = !!echo; });
   try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
   // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
