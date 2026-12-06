@@ -22,7 +22,7 @@ async function open(url, n) {
   const d = screen.getPrimaryDisplay(), sf = d.scaleFactor || 1, wa = d.workAreaSize;
   let w = Math.round(1920 / sf), h = Math.round(1080 / sf);
   if (w > wa.width || h > wa.height - 48) { const k = Math.min(wa.width / w, (wa.height - 48) / h); w = Math.floor(w * k / 16) * 16; h = Math.round(w * 9 / 16); }
-  const o = { useContentSize: true, width: w, height: h, title: 'FREE TV - Recut' + (n ? ' (' + (n + 1) + ')' : ''), autoHideMenuBar: true, backgroundColor: '#000000',
+  const o = { useContentSize: true, width: w, height: h, title: 'FREE TV - Recut' + (n ? ' (' + (n + 1) + ')' : ''), autoHideMenuBar: true, backgroundColor: '#000000', minimizable: false,
     webPreferences: { partition: 'persist:ftv', backgroundThrottling: false } };
   if (n) { o.x = (d.workArea.x || 0) + 40 * n; o.y = (d.workArea.y || 0) + 40 * n; } // the second one a little aside, so both are seen
   const s = new BrowserWindow(o);
@@ -30,6 +30,9 @@ async function open(url, n) {
   s.setMenuBarVisibility(false);
   s.on('closed', () => { if (sites[n] === s) sites[n] = null; });
   s.on('page-title-updated', e => e.preventDefault());
+  // Elior 6.12 "and if I minimize it?" - a minimized window stops painting = a frozen recording. No minimize button; a minimize
+  // anyway (Win+D, the taskbar) brings it straight back, behind Recut's own window
+  s.on('minimize', () => { setTimeout(() => { try { if (s.isDestroyed()) return; s.restore(); s.blur(); const m = BrowserWindow.getAllWindows().find(w => !sites.includes(w) && !w.isDestroyed() && w.isVisible()); if (m) m.focus(); } catch (_) {} }, 50); });
   s.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   try { await s.loadURL(url || 'https://web.freetv.tv/'); } catch (_) {}
   return { ok: true, fresh: true };
