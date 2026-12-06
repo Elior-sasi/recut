@@ -493,6 +493,9 @@ function createWindow() {
   return win;
 }
 
+// FREE TV's window (web.js) hidden behind others must go on painting, or its recording freezes: Windows' occlusion tracking
+// marks a covered window hidden. Has to be set before the app is ready
+try { app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); } catch (_) {}
 app.whenReady().then(() => {
   if (!FIRST) return;
   const ses = session.defaultSession;
