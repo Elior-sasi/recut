@@ -523,7 +523,7 @@ html[data-theme=light] .card{background:#ffffff}
         <label style="flex:1">חיפוש <input type="search" id="vpQ" placeholder="ברוטו" aria-label="שם של סדרה או סרט" style="width:100%"></label>
         <button class="btn" id="vpGo" type="submit">🔎 חפש</button>
         <button class="btn" id="vpWebGo" type="button">🌐 חפש ב-FREE TV</button>
-        <button class="btn" id="vpAll" type="button" title="בודק בבת אחת: האתר של FREE TV, לוח השידורים (שבוע אחורה וקדימה) ומה שכבר שמור אצלך">🔍 איפה יש את זה?</button>
+        <button class="btn" id="vpWhere" type="button" title="בודק בבת אחת: האתר של FREE TV, לוח השידורים (שבוע אחורה וקדימה) ומה שכבר שמור אצלך">🔍 איפה יש את זה?</button>
       </form>
       <div id="vpStat" class="tvnote" role="status" aria-live="polite"></div>
       <section id="allBox" hidden aria-labelledby="allH" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0"><h5 id="allH" style="margin:0 0 6px;font-size:14px">איפה יש את זה</h5><div id="allBody"></div></section>
@@ -7295,9 +7295,9 @@ if (NATIVE_APP) (() => {
   /* one search for every source (Elior 6.12): FREE TV's site (its API with the signed-in session - no window), the guide a week back
      and ahead (the channels Recut knows: favourites / numbered, else the first 25), what is already saved here; STING+ is checked
      only from the database's result ("בדוק ב-STING+" moves the TV) - said, not done. Each found place has its own button. */
-  $('vpAll').onclick = async () => {
+  $('vpWhere').onclick = async () => {
     const q = $('vpQ').value.trim(); if (q.length < 2) { vpStat('כתוב שם של סרט או סדרה'); return; }
-    const box = $('allBox'), body = $('allBody'); box.hidden = false; body.textContent = ''; $('vpAll').disabled = true;
+    const box = $('allBox'), body = $('allBody'); box.hidden = false; body.textContent = ''; $('vpWhere').disabled = true;
     const sec = (title, n) => { const h = el('h6'); h.style.cssText = 'margin:8px 0 4px;font-size:13px;color:var(--dim)'; h.textContent = title + (n != null ? ' (' + n + ')' : ''); body.appendChild(h); const ul = el('ul'); ul.style.cssText = 'list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px'; body.appendChild(ul); return ul; };
     const row = (ul, txt, btnTxt, fn, lbl) => { const li = el('li'); li.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap'; const sp = el('span'); sp.textContent = txt; sp.style.flex = '1'; li.appendChild(sp); if (btnTxt) { const b = el('button', 'btn', btnTxt); b.type = 'button'; if (lbl) b.setAttribute('aria-label', lbl); b.onclick = () => fn(b); li.appendChild(b); } ul.appendChild(li); };
     vpStat('מחפש בכל המקורות…');
@@ -7342,7 +7342,7 @@ if (NATIVE_APP) (() => {
       const us = sec('ב-STING+');
       row(us, 'כדי לא להזיז את הטלוויזיה בלי שביקשת: חפש במאגר ("🔎 חפש"), בחר את התוצאה ולחץ "בדוק ב-STING+".', 'חפש במאגר', () => $('vpGo').click());
       vpStat('✓ ' + total + ' תוצאות ב-FREE TV ובלוח' + (mine.length ? ', ' + mine.length + ' פרקים שמורים' : ''));
-    } catch (e) { vpStat('⚠️ ' + (e.message || e)); } finally { $('vpAll').disabled = false; }
+    } catch (e) { vpStat('⚠️ ' + (e.message || e)); } finally { $('vpWhere').disabled = false; }
   };
   // when to record (Elior 2.12, design ג): quick buttons + a Hebrew day / time pair instead of the browser's date field
   const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
