@@ -5405,6 +5405,7 @@ if (NATIVE_APP) (() => {
     } catch (e) { fallback(e.message || String(e)); return false; }
   }
   async function startWebSeries(P, item) {
+    { const w = LS.get('recutWebShows', []), k = U.loose(P.name); if (!w.includes(k)) LS.set('recutWebShows', w.concat(k).slice(-200)); } // a broken episode is redone from here too
     const eps = (P.eps || []).slice(), run = { title: P.name, abort: false, series: true };
     const say = m => { vStat(m); if (item) { item.note = m.replace(/^[^א-ת0-9]+/, ''); save(); } };
     const n = webFree();
@@ -8954,7 +8955,12 @@ if (NATIVE_APP) (() => {
   // STING+'s page after the episode (Elior 2.12): a short tail (≤ 20s) after the last black break whose picture OCR reads as
   // STING+'s show page ("לצפייה", "פרק N | 23 דקות", "עונה N") is cut off at the break, before the upload and the raw's deletion
   const STING_PAGE = /לצפייה|\d+\s*דקות|פרק\s*\d+\s*\||עונה\s*\d+.*פרק|CatchUp|ישודר בקרוב/;
-  window.__recutStingPage = t => STING_PAGE.test(String(t || '').replace(/\s+/g, ' '));
+  // FREE TV's TV app (Elior 6.12: the same cuts there): its end buttons over the credits / its show page; not "סיווג צפייה" (the
+  // rating card at every episode start - kept) and not "בפרק הבא" (the show's own preview card)
+  const FTV_PAGE = /צפייה עד הסוף|(^|[^ב])הפרק הבא|CATCH ?UP|עונה\s*\d+\s+צפייה|צפייה\s+עונה\s*\d+/i;
+  const pageNorm = t => String(t || '').replace(/\s+/g, ' ');
+  window.__recutStingPage = t => STING_PAGE.test(pageNorm(t)) || FTV_PAGE.test(pageNorm(t));
+  const pageOf = t => FTV_PAGE.test(pageNorm(t)) && !STING_PAGE.test(pageNorm(t)) ? 'FREE TV' : 'STING+';
   async function tailFix(p, name) {
     if (cfg.epTail === false || !R.tail || !R.trimEnd) return null;
     try {
@@ -8963,11 +8969,12 @@ if (NATIVE_APP) (() => {
       if (!last || r.dur - last.e > 20) return null;
       const txt = R.ocr ? await R.ocr(r.png) : '';
       if (!window.__recutStingPage(txt)) return null;
+      const app = pageOf(txt);
       const cut = +(last.s + Math.min(0.3, (last.e - last.s) / 2)).toFixed(2);
       const res = await R.trimEnd(p, cut);
       const log = LS.get('recutChecks', []);
-      log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף STING+ בסוף: ' + Math.round(r.dur - cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
-      if (res && res.ok) notify('Recut - הסוף תוקן', name + ': נחתכו ' + Math.round(r.dur - cut) + ' שניות של דף STING+ אחרי הפרק');
+      log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף ' + app + ' בסוף: ' + Math.round(r.dur - cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
+      if (res && res.ok) notify('Recut - הסוף תוקן', name + ': נחתכו ' + Math.round(r.dur - cut) + ' שניות של דף ' + app + ' אחרי הפרק');
       return res && res.ok ? r.dur - cut : null;
     } catch (_) { return null; }
   }
@@ -8980,8 +8987,8 @@ if (NATIVE_APP) (() => {
     if (cfg.epTail === false || !R.head || !R.trimStart || !R.stills || !R.ocr) return null;
     try {
       const st = await R.stills(p, 0, 70, 2); if (!st || !st.ok) return null;
-      let lastPage = -1;
-      for (const s of st.list) { const txt = await R.ocr(s.png).catch(() => ''); if (window.__recutStingPage(txt)) lastPage = s.t; }
+      let lastPage = -1, app = 'STING+';
+      for (const s of st.list) { const txt = await R.ocr(s.png).catch(() => ''); if (window.__recutStingPage(txt)) { lastPage = s.t; app = pageOf(txt); } }
       if (lastPage < 0) return null;
       const h = await R.head(p); if (!h || !h.ok) return null;
       const bl = (h.blacks || []).find(b => b.e > lastPage && b.s < lastPage + 6);
@@ -8992,8 +8999,8 @@ if (NATIVE_APP) (() => {
       const res = ok != null ? await R.trimStart(p, ok, false) : await R.trimStart(p, start, true);
       const cut = ok != null ? ok : start;
       const log = LS.get('recutChecks', []);
-      log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף STING+ בהתחלה: ' + Math.round(cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
-      if (res && res.ok) notify('Recut - ההתחלה תוקנה', name + ': נחתכו ' + Math.round(cut) + ' שניות לפני הפרק (דף STING+' + (lastPage > 4 ? ' וסוף הפרק הקודם' : '') + ')');
+      log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף ' + app + ' בהתחלה: ' + Math.round(cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
+      if (res && res.ok) notify('Recut - ההתחלה תוקנה', name + ': נחתכו ' + Math.round(cut) + ' שניות לפני הפרק (דף ' + app + (lastPage > 4 ? ' וסוף הפרק הקודם' : '') + ')');
       return res && res.ok ? cut : null;
     } catch (_) { return null; }
   }
@@ -9247,8 +9254,12 @@ if (NATIVE_APP) (() => {
       if ((redo[key] || 0) >= 1 || cfg.epRedo === false || !window.__recutSchedVod) { notify('Recut - פרק פגום', name + ': ' + why.join(', ') + '. לא מקליט שוב אוטומטית (כבר ניסיתי פעם אחת).'); return; }
       redo[key] = (redo[key] || 0) + 1; LS.set('recutRedo', redo);
       const P = { name: ep.show, S: ep.S, eps: [ep.E], L: exp || 30 * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, allowDup: true, redoOf: name };
+      // again from where it came from (Elior 6.12): FREE TV inside Recut / FREE TV's TV app / STING+
+      const svc = LS.get('recutWebShows', []).includes(U.loose(ep.show)) ? 'web' : (LS.get('recutSvcOf', {})[U.loose(ep.show)] === 'ftv' ? 'ftv' : '');
+      if (svc) P.svc = svc;
+      const from = svc === 'web' ? 'FREE TV (בתוך Recut)' : svc === 'ftv' ? 'FREE TV' : 'STING+';
       const res = await window.__recutSchedVod(P, Date.now() + 2 * 60e3);
-      notify('Recut - פרק פגום, מקליט שוב', name + ': ' + why.join(', ') + (res && res.ok ? '. יוקלט שוב מ-STING+ ' + (res.msg || '') + ' (ממתין אם משהו אחר רץ).' : '. לא הצלחתי לתזמן הקלטה חוזרת: ' + (res && res.err || '')));
+      notify('Recut - פרק פגום, מקליט שוב', name + ': ' + why.join(', ') + (res && res.ok ? '. יוקלט שוב מ-' + from + ' ' + (res.msg || '') + ' (ממתין אם משהו אחר רץ).' : '. לא הצלחתי לתזמן הקלטה חוזרת: ' + (res && res.err || '')));
     } catch (_) {}
   }
   // a VOD recording (raw) goes once all its episodes are saved, passed the check and reached Drive (setting vodRawDel)
