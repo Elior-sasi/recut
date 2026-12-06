@@ -1,0 +1,24 @@
+name: ECS trial
+on:
+  push:
+    branches: [ecs-trial]
+  workflow_dispatch:
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Electron for Content Security (castLabs), Windows x64
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ECS: v44.9.3+wvcus
+        run: |
+          gh release download "$ECS" --repo castlabs/electron-releases --pattern '*win32-x64.zip' --dir dl || { gh release list --repo castlabs/electron-releases --limit 15; exit 1; }
+          ls -la dl
+          mkdir RecutTrial && cd RecutTrial && unzip -q ../dl/*win32-x64.zip && rm -f ../dl/*symbols* && ls
+          mkdir -p resources/app && cp ../trial-ecs/* resources/app/
+          rm -f resources/default_app.asar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RecutTrial
+          path: RecutTrial

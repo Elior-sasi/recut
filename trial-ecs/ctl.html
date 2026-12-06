@@ -1,0 +1,35 @@
+<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>ניסיון Recut</title>
+<style>body{font:17px/1.6 "Segoe UI",sans-serif;background:#16171a;color:#f2f2f2;margin:18px}h1{font-size:20px;margin:0 0 8px}
+button{font:inherit;font-weight:600;padding:14px 20px;border-radius:8px;border:2px solid #fff;background:#e5484d;color:#fff;cursor:pointer;min-height:52px}
+button:disabled{opacity:.5}button:focus-visible{outline:3px solid #ffd60a;outline-offset:2px}
+#out{margin-top:14px;padding:12px;background:#22242a;border-radius:8px;white-space:pre-wrap}small{color:#c8c8c8;direction:ltr;unicode-bidi:isolate;display:block}</style></head>
+<body><h1>ניסיון: FREE TV בתוך התוכנה</h1>
+<ol><li>בחלון השני התחבר ל-FREE TV והפעל סרט.</li><li>כשהסרט מתנגן, לחץ כאן:</li></ol>
+<button id="go">הקלט 20 שניות</button>
+<div id="out" role="status" aria-live="polite">טוען…</div><small id="ver"></small>
+<script>
+const out = document.getElementById('out'), go = document.getElementById('go');
+trial.info().then(i => { document.getElementById('ver').textContent = 'Electron ' + i.electron + ' · Chrome ' + i.chrome + ' · Widevine ' + i.wv; out.textContent = 'מוכן.'; });
+go.onclick = async () => {
+  go.disabled = true; out.textContent = 'מתחיל להקליט…';
+  try {
+    const st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: true });
+    const v = document.createElement('video'); v.muted = true; v.srcObject = st; await v.play();
+    const mr = new MediaRecorder(st, { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: 8e6 }); const parts = [];
+    mr.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    const lumas = []; const c = document.createElement('canvas'); c.width = 64; c.height = 36; const g = c.getContext('2d', { willReadFrequently: true });
+    const sample = () => { try { g.drawImage(v, 0, 0, 64, 36); const d = g.getImageData(0, 0, 64, 36).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; lumas.push(Math.round(s / (64 * 36))); } catch (e) { lumas.push(-1); } };
+    mr.start(1000); let n = 0;
+    const iv = setInterval(() => { sample(); out.textContent = 'מקליט… ' + (++n) + ' / 20 שניות'; }, 1000);
+    await new Promise(r => setTimeout(r, 20500)); clearInterval(iv);
+    await new Promise(r => { mr.onstop = r; mr.stop(); });
+    const vt = st.getVideoTracks()[0], set = vt ? vt.getSettings() : {};
+    const report = { when: new Date().toISOString(), lumas, size: [set.width, set.height], fps: set.frameRate, audioTracks: st.getAudioTracks().length };
+    st.getTracks().forEach(t => t.stop());
+    const p = await trial.save(await new Blob(parts, { type: 'video/webm' }).arrayBuffer(), report);
+    const avg = lumas.filter(x => x >= 0).reduce((a, b) => a + b, 0) / Math.max(1, lumas.filter(x => x >= 0).length);
+    out.textContent = (avg > 12 ? '✅ יש תמונה בהקלטה' : '❌ ההקלטה יצאה שחורה') + ' (בהירות ממוצעת ' + Math.round(avg) + ')\nגודל: ' + set.width + '×' + set.height + ' · ערוצי קול: ' + report.audioTracks + '\nנשמר: ' + p;
+  } catch (e) { out.textContent = '⚠️ נכשל: ' + (e.message || e.name); }
+  go.disabled = false;
+};
+</script></body></html>
