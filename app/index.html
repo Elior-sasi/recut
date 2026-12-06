@@ -5100,7 +5100,7 @@ if (NATIVE_APP) (() => {
         if (!dur) return resolve({ ok: false, err: 'לא התחיל להתנגן באתר' });
         if (o.aborted()) return resolve({ ok: false, err: 'בוטל', aborted: true });
         // held at 00:00 (8.12 live: the site played on by itself - the recording began with the film already running), the picture alone on the whole window
-        await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;{const k=document.getElementById('recut-black');if(k)k.remove()}if(!v.__recutH){v.__recutH=1;v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now();try{let k=document.getElementById('recut-black');if(!k){k=document.createElement('div');k.id='recut-black';k.style.cssText='position:fixed;inset:0;background:#000;z-index:2147483647';document.documentElement.appendChild(k)}}catch(_){}})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;const tt=v.textTracks;if(tt){const off=()=>{for(const t of tt)t.mode='disabled'};off();if(!v.__recutTT){v.__recutTT=1;tt.addEventListener('addtrack',off);tt.addEventListener('change',()=>{for(const t of tt)if(t.mode!=='disabled')t.mode='disabled'})}}let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
+        await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;{const k=document.getElementById('recut-black');if(k)k.remove()}window.__recutQ={stall:0,stallMs:0,w:0,minH:0};if(!v.__recutH){v.__recutH=1;v.addEventListener('waiting',()=>{const q=window.__recutQ;if(q&&!window.__recutHold&&!q.w){q.w=Date.now();q.stall++}});v.addEventListener('playing',()=>{const q=window.__recutQ;if(q&&q.w){q.stallMs+=Date.now()-q.w;q.w=0}});v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now();try{let k=document.getElementById('recut-black');if(!k){k=document.createElement('div');k.id='recut-black';k.style.cssText='position:fixed;inset:0;background:#000;z-index:2147483647';document.documentElement.appendChild(k)}}catch(_){}})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;const tt=v.textTracks;if(tt){const off=()=>{for(const t of tt)t.mode='disabled'};off();if(!v.__recutTT){v.__recutTT=1;tt.addEventListener('addtrack',off);tt.addEventListener('change',()=>{for(const t of tt)if(t.mode!=='disabled')t.mode='disabled'})}}let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
         await C.ev("new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.currentTime<0.3&&v.readyState>=3&&!v.seeking)return r(true);if(++n>40)return r(false);setTimeout(f,250)};f()})");
         // the window's capture: the one already open (a series' next episode), else a new one
         const W = webCaps[C.n];
@@ -5112,7 +5112,7 @@ if (NATIVE_APP) (() => {
           if (!ctl) return resolve({ ok: false, err: 'לא הצלחתי להקליט את החלון של FREE TV' + (cap && cap.err ? ' (' + cap.err + ')' : '') });
           await wsl(1500);
         }
-        let startSec = null, playAt = 0, endAt = 0;
+        let startSec = null, playAt = 0, endAt = 0, qual = null;
         o.note('מקליט מ-FREE TV (בתוך Recut' + (C.n ? ', חלון 2' : '') + ') · ' + (W.cap || '')); ctl.itemId = o.itemId || '';
         await ctl.start({
           name: o.raw, stopAfter: Math.round(dur + 240),
@@ -5135,9 +5135,17 @@ if (NATIVE_APP) (() => {
               }
             } catch (_) {}
             const whole = e0 - s0 >= L - 2 && L >= dur - 15;
+            // the site's own picture during the recording (Elior 6.12): a lower resolution, stalls, frames the player dropped
+            let qwhy = [];
+            if (qual) {
+              if (qual.minH && qual.minH < 1000) qwhy.push('האתר ירד לאיכות ' + qual.minH + 'p');
+              if (qual.stall) qwhy.push('נטען ' + qual.stall + ' פעמים (' + Math.round(qual.ms / 1000) + ' שנ\')');
+              if (qual.tot && qual.drop / qual.tot > 0.01) qwhy.push('הנגן איבד ' + Math.round(qual.drop / qual.tot * 100) + '% מהפריימים');
+            }
+            if (qwhy.length) { try { const lg = LS.get('recutChecks', []); lg.push({ name: o.out, t: Date.now(), ok: false, why: 'לבדיקה: ' + qwhy.join(', ') }); LS.set('recutChecks', lg.slice(-80)); } catch (_) {} notify('Recut - כדאי לבדוק', o.out + ': ' + qwhy.join(', ')); }
             addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'edit', precise: false, codec: recCodecPref() }, e0 - s0);
             if (outDir) setTimeout(() => { const b = document.getElementById('qsaveall'); if (b) b.click(); }, 500); // saved by itself, like a series' episodes
-            resolve({ ok: true, whole, sec: e0 - s0 });
+            resolve({ ok: true, whole, sec: e0 - s0, warn: qwhy.join(', ') });
           }
         });
         const t0 = ctl.recT0();
@@ -5149,7 +5157,7 @@ if (NATIVE_APP) (() => {
         while (ctl.recording()) {
           await wsl(startSec == null ? 150 : 1000);
           if (o.aborted()) break;
-          let s = null; try { s = await C.ev("(()=>{const v=" + WEB_V + ",a=window.__recutEndedAt||0;return v?{t:v.currentTime,d:v.duration,p:v.paused,e:v.ended||!!window.__recutEnded,a}:(window.__recutEnded?{t:0,d:0,p:true,e:true,a}:null)})()"); } catch (_) {}
+          let s = null; try { s = await C.ev("(()=>{const v=" + WEB_V + ",a=window.__recutEndedAt||0,q=window.__recutQ||{};if(v&&!v.paused&&v.videoHeight&&(!q.minH||v.videoHeight<q.minH))q.minH=v.videoHeight;const pq=v&&v.getVideoPlaybackQuality?v.getVideoPlaybackQuality():null;return v?{t:v.currentTime,d:v.duration,p:v.paused,e:v.ended||!!window.__recutEnded,a,h:v.videoHeight,q:{stall:q.stall||0,ms:(q.stallMs||0)+(q.w?Date.now()-q.w:0),minH:q.minH||0,drop:pq?pq.droppedVideoFrames:0,tot:pq?pq.totalVideoFrames:0}}:(window.__recutEnded?{t:0,d:0,p:true,e:true,a}:null)})()"); } catch (_) {}
           // 8.12 live: at the end the site takes its player away - 30 more seconds were recorded waiting for it
           if (!s) { if (startSec != null && lastT > dur - 8) { if (!endAt) endAt = lastAt; break; } if (++miss > 30) break; continue; }
           // 8.12 live (הופה היי 5): near the end the site moves on to the next episode in the same player (time back to ~0,
@@ -5157,6 +5165,7 @@ if (NATIVE_APP) (() => {
           if (startSec != null && lastT > dur - 40 && ((s.t && s.t < lastT - 5) || (s.d && Math.abs(s.d - dur) > 2))) { if (!endAt) endAt = lastAt; break; }
           miss = 0; if (s.t) { lastT = s.t; lastAt = Date.now(); }
           if (s.a) endAt = s.a;
+          if (s.q) qual = s.q;
           if (startSec == null && s.t > 0.02 && !s.p) { playAt = Date.now() - s.t * 1000; startSec = Math.max(0, (playAt - t0) / 1000); }
           if (s.e || (s.d && s.t >= s.d - 0.3)) { await wsl(1500); break; }
           if (s.p && kicks < 20) { kicks++; C.ev(PLAY).catch(() => {}); }
@@ -5232,7 +5241,9 @@ if (NATIVE_APP) (() => {
         const ep = L.eps.find(e => e.n === +E);
         if (!ep) { miss.push(E); continue; }
         if (!P.allowDup && await haveEp(P.name, P.S, E)) { had.push(E); say('⏭ פרק ' + E + ' כבר שמור - מדלג'); continue; }
-        const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E;
+        // the site's own episode name (Elior 6.12): "<show> - עונה 1 פרק 5 - תקר בשום מקום" (not when it's only "פרק 5")
+        const epName = String(ep.title || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+        const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E + (epName && !/^(פרק|episode)\s*\d+$/i.test(epName) && epName !== P.name ? ' - ' + epName : '');
         say('🌐 פרק ' + E + ' (' + Math.round(ep.dur / 60) + ' דק\') - פותח…');
         const r = await webRecordPage(C, { url: ep.url, dur: ep.dur, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
         if (r.ok && r.whole) saved++; else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
