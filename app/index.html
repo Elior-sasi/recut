@@ -5175,10 +5175,13 @@ if (NATIVE_APP) (() => {
     } catch (e) { return { ok: false, err: e.message || e.name }; }
   };
   // the window signed in and on the site; null + a message when it isn't (the window then stays open for the sign-in)
+  // signed in? (live 6.12: the page drawn with no window showed a narrow header - no profile button - though it was signed in):
+  // the profile button, or the site's own subscriptions answer (403 when not signed in)
+  const WEB_LOGGED = n => "new Promise(r=>{let k=0;const f=async()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(k%4===0){try{const a=await fetch('/api/subscribers/subscriptions?platform=BROWSER',{credentials:'include'});if(a.ok)return r(true)}catch(e){}}if(++k>" + n + ")return r(false);setTimeout(f,500)};f()})";
   async function webReady(C) {
     if (C.fresh) await wsl(4000);
     if (!/web\.freetv\.tv/.test(await C.ev('location.origin'))) { await C.nav('https://web.freetv.tv/'); await wsl(3000); }
-    const ok = await C.ev("new Promise(r=>{let n=0;const f=()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(++n>30)return r(false);setTimeout(f,500)};f()})");
+    const ok = await C.ev(WEB_LOGGED(30));
     // not signed in and no window to sign in with (FREE TV inside Recut with no window): a real window opens for signing in
     if (!ok && C.hidden) { try { await R.web.close(C.n); await R.web.open('https://web.freetv.tv/', C.n, false); } catch (_) {} }
     return ok;
@@ -6972,7 +6975,7 @@ if (NATIVE_APP) (() => {
     try {
       const qn = Math.max(0, webFree()); // a window that isn't recording (both busy = the site's search runs in the first, nothing is moved)
       const C = await webCdp(qn); if (C.fresh) await wsl(3500);
-      const logged = await C.ev("new Promise(r=>{let n=0;const f=()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(++n>20)return r(false);setTimeout(f,500)};f()})");
+      const logged = await webReady(C); // the hidden page can't be signed into - a real window opens for that
       if (!logged) { vpStat('צריך להתחבר ל-FREE TV בחלון ש-Recut פתח (פעם אחת), ואז לחפש שוב'); return; }
       const l = await webSearch(C, q);
       if (!webRuns[qn]) R.web.close(qn).catch(() => {});
