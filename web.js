@@ -76,6 +76,14 @@ function setup(arm) {
     if (!r.ok) return null;
     return r.json();
   });
+  // signed in to FREE TV (the window's own session)? true / false, null = the site didn't answer - no window needed
+  ipcMain.handle('web:logged', async () => {
+    try {
+      const { session } = require('electron');
+      const r = await session.fromPartition('persist:ftv').fetch('https://web.freetv.tv/api/subscribers/subscriptions?platform=BROWSER', { headers: { accept: 'application/json' } });
+      return r.ok ? true : (r.status === 401 || r.status === 403) ? false : null;
+    } catch (_) { return null; }
+  });
   ipcMain.handle('web:capture', async (e, echo, n) => {
     n = slotOf(n);
     if (!alive(n)) return { ok: false, err: 'החלון של FREE TV נסגר' };

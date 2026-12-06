@@ -294,6 +294,7 @@ function setup(getWin, iconDir) {
   ipcMain.handle('drive:enqueue', (_e, file, folder) => drive.enqueue(file, folder));
   ipcMain.handle('drive:retry', (_e, id) => drive.retry(id));
   ipcMain.handle('drive:cancel', (_e, id) => drive.cancel(id));
+  ipcMain.handle('drive:retryAll', () => drive.retryAll());
   ipcMain.handle('drive:clearDone', () => drive.clearDone());
   ipcMain.handle('drive:states', (_e, files) => (files || []).map(f => drive.state(f)));
 

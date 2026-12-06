@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld('recut', {
   // real path of a File on disk ('' when it has none) - lets ffmpeg read big recordings in place
   regrant: () => ipcRenderer.invoke('fs:regrant'),
   sys: { accent: () => ipcRenderer.invoke('sys:accent'), theme: t => ipcRenderer.invoke('sys:theme', t), onAccent: cb => ipcRenderer.on('sys:accent', (_e, a) => cb(a)) },
-  web: { open: (u, n, hidden) => ipcRenderer.invoke('web:open', u, n || 0, !!hidden), eval: (c, n) => ipcRenderer.invoke('web:eval', c, n || 0), nav: (u, n) => ipcRenderer.invoke('web:nav', u, n || 0), close: n => ipcRenderer.invoke('web:close', n), capture: (echo, n) => ipcRenderer.invoke('web:capture', !!echo, n || 0), api: p => ipcRenderer.invoke('web:api', p) },
+  web: { open: (u, n, hidden) => ipcRenderer.invoke('web:open', u, n || 0, !!hidden), eval: (c, n) => ipcRenderer.invoke('web:eval', c, n || 0), nav: (u, n) => ipcRenderer.invoke('web:nav', u, n || 0), close: n => ipcRenderer.invoke('web:close', n), capture: (echo, n) => ipcRenderer.invoke('web:capture', !!echo, n || 0), api: p => ipcRenderer.invoke('web:api', p), logged: () => ipcRenderer.invoke('web:logged') },
   rec: { open: (p, base, ext) => ipcRenderer.invoke('rec:open', p, base, ext), write: (id, buf) => ipcRenderer.invoke('rec:write', id, buf), close: id => ipcRenderer.invoke('rec:close', id) },
   wd: { good: w => ipcRenderer.invoke('wd:good', w), canary: r => ipcRenderer.invoke('wd:canary', r), openDir: () => ipcRenderer.invoke('wd:openDir'), beat: b => ipcRenderer.invoke('wd:beat', b), log: (what, o) => ipcRenderer.invoke('wd:log', what, o), info: () => ipcRenderer.invoke('wd:info'), armPick: () => ipcRenderer.invoke('wd:armPick'), swapRecover: (p, skip) => ipcRenderer.invoke('fs:swapRecover', p, skip) },
   locateDir: (name, probes) => ipcRenderer.invoke('fs:locateDir', name, probes),
@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld('recut', {
     enqueue: (file, folder) => ipcRenderer.invoke('drive:enqueue', file, folder),
     retry: id => ipcRenderer.invoke('drive:retry', id),
     cancel: id => ipcRenderer.invoke('drive:cancel', id),
+    retryAll: () => ipcRenderer.invoke('drive:retryAll'),
     clearDone: () => ipcRenderer.invoke('drive:clearDone'),
     states: files => ipcRenderer.invoke('drive:states', files),
     onUpdate: cb => ipcRenderer.on('drive:update', (_e, st) => cb(st)),

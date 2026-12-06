@@ -18,7 +18,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(() => setTimeout(async () => {
   const win = BrowserWindow.getAllWindows()[0];
   const errs = [];
-  win.webContents.on('console-message', e => { if (e.level === 'error') errs.push(e.message); });
+  win.webContents.on('console-message', e => { if (e.level === 'error') errs.push(e.message + (process.env.DBGRES ? ' @' + e.lineNumber : '')); });
   await wait(2500);
   const b64 = fs.readFileSync(IN).toString('base64');
   const res = await win.webContents.executeJavaScript(`(async()=>{
@@ -341,6 +341,50 @@ app.whenReady().then(() => setTimeout(async () => {
         window.__recutStore().items = window.__recutStore().items.filter(i => i !== it); window.__recutVpRecReset();
         out.filmBtn = [s1, s2, s3].join('|');
       }
+      // 6.12: startVod with ADB (a live "r is not defined" after the episode was found - nothing recorded, no test reached it):
+      // the simulated STING+ finds the episode, "לצפייה" is pressed, the recording starts with STING+'s episode name kept
+      {
+        const T = window.__recutTest, oldApp = localStorage.getItem('recutTvApp'); localStorage.removeItem('recutTvApp');
+        const card = document.createElement('div'); card.appendChild(document.createElement('video'));
+        let rec = false; const started = [];
+        const ctl = { deviceLabel: 'sim', card, itemId: '', recording: () => rec, stop() { rec = false; }, start: async o => { rec = true; started.push(o.name); } };
+        const lit = [];
+        window.__recutTvSim = { ctl, playing: true, status: async () => ({ paired: true, list: [{ host: 'h', adb: true }] }), tune: async () => ({ ok: true }), restartApp: async () => ({ ok: true }),
+          key: async k => sim.keys([k]), adLit: async () => ({ ok: true, lit: false }) };
+        screen = 'series0'; typed = ''; inEps = false; epI = 0; menuI = 0; fr = 0; fc = 0;
+        let sv = '';
+        try {
+          await T.startVod({ name: 'ברוטו', S: 1, eps: [3], L: 1380, ai: true, remote: true, allowDup: true });
+          const v = T.getVod();
+          sv = v ? [started.join(','), v.E0, v.seen && v.seen[0] && v.seen[0].E, rec, v.adb].join('|') : 'novod:' + document.getElementById('vStat').textContent;
+          if (v) { v.stopped = true; rec = false; T.setVod(null); }
+        } catch (e) { sv = 'THROW ' + (e && e.message); }
+        localStorage.removeItem('recutVodRun'); if (oldApp != null) localStorage.setItem('recutTvApp', oldApp);
+        out.startVod = sv;
+        // the channel's opener (lit on ADB's screenshot, no "פרסומת" on the picture) stays; a real ad is cut
+        const adCase = async ocrText => {
+          const t0 = Date.now(), v = { host: 'h', S: 1, E0: 1, N: 1, L: 1380, live: [], seen: {}, t0, stopped: false, ctl: { card: null, recording: () => false } };
+          window.__recutTvSim.adLit = async () => ({ ok: true, lit: Date.now() - t0 < 900 });
+          window.__recutTvSim.ocr = async () => ocrText;
+          T.setVod(v); await window.__recutAdWatch(v, 0, t0); T.setVod(null);
+          return v.playAts && v.playAts[0] != null ? +v.playAts[0].toFixed(1) : 'kept';
+        };
+        const a1 = await adCase(''), a2 = await adCase('פרסומת 00:10');
+        out.adWatch = a1 + '|' + (typeof a2 === 'number' && a2 > 0.8 && a2 < 2.6 ? 'cut' : a2);
+        window.__recutTvSim = null;
+      }
+      // the film's service: remembered per film, the phone's "catchName" takes it, the catch-up tries only that one
+      {
+        const st = window.__recutStore(); const n0 = st.items.length;
+        window.__recutFilmSvc.set('סרט השירות', 'web');
+        const q1 = await window.__recutExtraCmd.catchName({ title: 'סרט השירות', movie: true, year: 2020, len: 90, when: Date.now() + 3600e3 });
+        const it1 = st.items.find(i => i.id === q1.id);
+        window.__recutFilmSvc.set('סרט אחר', '');
+        const q2 = await window.__recutExtraCmd.catchName({ title: 'סרט אחר', movie: true, len: 90, when: Date.now() + 3600e3 });
+        const it2 = st.items.find(i => i.id === q2.id);
+        out.filmSvc = [window.__recutFilmSvc.of('סרט השירות'), it1 && it1.svcPref, window.__recutCatchOrder(it1 || {}).join('+'), window.__recutCatchOrder(it2 || { movie: true }).join('+')].join('|');
+        window.__recutCancelQueued(q1.id); window.__recutCancelQueued(q2.id); window.__recutFilmSvc.set('סרט השירות', ''); // saved: a pending web film left behind opened FREE TV's window in the next test
+      }
       out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
     } catch (e) { out.err = String(e.stack || e); }
@@ -519,6 +563,9 @@ app.whenReady().then(() => setTimeout(async () => {
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bsJump === 'ok|חבורת המערב|search' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
-  console.log(ok ? 'VODTEST OK' : 'VODTEST FAILED');
-  app.exit(ok ? 0 : 1);
+  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv';
+  console.log('UIERR', res.ui.err); if (process.env.DBGRES) console.log('RES', JSON.stringify(res));
+  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc);
+  console.log(ok && ok2 ? 'VODTEST OK' : 'VODTEST FAILED');
+  app.exit(ok && ok2 ? 0 : 1);
 }, 300));
