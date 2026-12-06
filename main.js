@@ -546,7 +546,10 @@ app.whenReady().then(() => {
   try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
   // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
   ipcMain.handle('wd:armPick', () => { if (!lastPick) return false; autoPick = Date.now() + 20e3; return true; });
-  ses.setDisplayMediaRequestHandler(async (req, cb) => {
+  ses.setDisplayMediaRequestHandler(async (req, cb0) => {
+    // answered once only (6.12 crash.log on 1.223: "One-time callback was called more than once" - an answer that threw, then
+    // the catch below answered again); the first failure is written to the log
+    let answered = false; const cb = g => { if (answered) return; answered = true; try { cb0(g); } catch (e) { mainErr('pick-answer', e); } };
     try {
       if (framePick > Date.now()) {
         framePick = 0; const f = web.frame(frameSlot);
@@ -584,7 +587,7 @@ app.whenReady().then(() => {
       const grant = { video: src };
       if (choice.audio && process.platform === 'win32') grant.audio = 'loopback'; // system sound
       cb(grant);
-    } catch (err) { console.error('display picker failed:', err); cb({}); }
+    } catch (err) { mainErr('display-picker', err); cb({}); }
   });
 
   setupIpc();
