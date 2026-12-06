@@ -13,11 +13,25 @@ const slotOf = n => { n = +n || 0; return n >= 0 && n < MAX ? n : 0; };
 const alive = n => { const w = sites[slotOf(n)]; return !!w && !w.isDestroyed(); };
 const win = n => { if (!alive(n)) throw new Error('החלון של FREE TV נסגר'); return sites[slotOf(n)]; };
 
-async function open(url, n) {
+async function open(url, n, hidden) {
   n = slotOf(n);
   if (!components) return { ok: false, err: 'הגרסה הזאת של Recut לא מנגנת תוכן מוגן' };
   try { await components.whenReady(); } catch (e) { return { ok: false, err: 'Widevine לא נטען: ' + ((e && e.message) || e) }; }
-  if (alive(n)) return { ok: true, fresh: false };
+  if (alive(n)) return { ok: true, fresh: false, hidden: !!sites[n].__hidden };
+  // Elior 6.12 "why not inside Recut?": drawn with no window at all (offscreen) at 1920x1080 real pixels - checked live 6.12 on
+  // his PC (test app): the protected film plays offscreen at 25fps; the picture shows in Recut's own source card like a capture card
+  if (hidden) {
+    const d0 = screen.getPrimaryDisplay(), sf0 = d0.scaleFactor || 1;
+    const s = new BrowserWindow({ show: false, width: Math.round(1920 / sf0), height: Math.round(1080 / sf0), useContentSize: true, title: 'FREE TV - Recut',
+      webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: sf0 } } });
+    s.__hidden = true; sites[n] = s;
+    try { s.webContents.setFrameRate(60); } catch (_) {}
+    s.webContents.on('paint', () => {}); // keeps the offscreen page drawing
+    s.on('closed', () => { if (sites[n] === s) sites[n] = null; });
+    s.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    try { await s.loadURL(url || 'https://web.freetv.tv/'); } catch (_) {}
+    return { ok: true, fresh: true, hidden: true };
+  }
   // the page's area = 1920x1080 real pixels (the recording's size), smaller only when the screen can't hold it (16:9 kept)
   const d = screen.getPrimaryDisplay(), sf = d.scaleFactor || 1, wa = d.workAreaSize;
   let w = Math.round(1920 / sf), h = Math.round(1080 / sf);
@@ -46,7 +60,7 @@ const frame = n => (alive(n) ? sites[slotOf(n)].webContents.mainFrame : null);
 
 // `arm(slot, echo)` = the next screen-recording request of the page takes that window (picture + its own sound), no picker
 function setup(arm) {
-  ipcMain.handle('web:open', (_e, url, n) => open(String(url || ''), n));
+  ipcMain.handle('web:open', (_e, url, n, hidden) => open(String(url || ''), n, !!hidden));
   ipcMain.handle('web:eval', (_e, code, n) => win(n).webContents.executeJavaScript(String(code), true));
   ipcMain.handle('web:nav', async (_e, url, n) => { const w = win(n); if (!/^https:\/\/web\.freetv\.tv\//.test(String(url))) throw new Error('כתובת לא צפויה'); try { await w.loadURL(String(url)); } catch (_) {} return true; });
   ipcMain.handle('web:close', (_e, n) => close(n));
