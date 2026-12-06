@@ -956,7 +956,7 @@ $('vdGo').onclick = async () => {
   const r = await cmd('vodStart', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), svc: $('vdSvc').value }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn(b, '✓ ' + (r.msg || 'מתחיל'));
 };
-$('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast('מעקב עובד על סדרות'); return; } const ch = vdChosen(); cmd('vpFollow', { title: VD.hit.title, tmdb: VD.hit.tmdb, S: VD.S, poster: VD.hit.poster, fromEp: ch.length ? ch[0] : 1 }); };
+$('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast('מעקב עובד על סדרות'); return; } const ch = vdChosen(); cmd('vpFollow', { title: VD.hit.title, tmdb: VD.hit.tmdb, S: VD.S, poster: VD.hit.poster, fromEp: ch.length ? ch[0] : 1, svc: $('vdSvc').value }); };
 $('vdSched').onclick = async () => {
   if (!VD.hit) return;
   const t = $('vdDay').value ? new Date($('vdDay').value + 'T' + $('vdH').value + ':' + $('vdM').value).getTime() : NaN;

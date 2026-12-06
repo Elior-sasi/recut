@@ -4751,7 +4751,9 @@ if (NATIVE_APP) (() => {
     if (followBusy || !store.follow.length) return { ok: false, err: 'אין סדרות במעקב' };
     if (!force) LS.set('recutFollowDay', new Date().toDateString()); // the nightly try happens once, even when it can't run
     const st = await R.tv.status();
-    if (!(st && st.list && st.list.some(t => t.adb))) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
+    const adbOk = !!(st && st.list && st.list.some(t => t.adb));
+    // series followed on FREE TV's site (Elior 6.12) need no streamer - the site's own list of the season
+    if (!adbOk && !store.follow.some(f => f.svc === 'web')) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
     if (!force && (vod || catchRun || sources.some(x => x.recording && x.recording()))) return { ok: false, err: 'Recut עסוק' };
     followBusy = true; LS.set('recutFollowDay', new Date().toDateString());
     let at = Date.now() + 2 * 60e3, found = 0;
@@ -4759,20 +4761,27 @@ if (NATIVE_APP) (() => {
       const appLink = LS.get('recutTvApp', '');
       let inApp = '';
       // STING+ or FREE TV (Elior 2.12): the title's own service first (svcOrder: remembered / free channel), then the other one
+      let webSlot = -1, webC = null;
       const listIn = async (sv, title, S) => {
+        if (sv === 'web') {
+          if (!webC) { webSlot = webFree(); if (webSlot < 0) return { ok: false, err: 'שני החלונות של FREE TV תפוסים' }; webC = await webCdp(webSlot); if (webC.fresh) await wsl(3000); }
+          const L = await webSeries(webC, title, S).catch(e => ({ ok: false, err: e.message }));
+          return L.ok ? { ok: true, list: L.eps.map(e => ({ ep: e.n, min: Math.max(1, Math.round(e.dur / 60)) })) } : L;
+        }
+        if (!adbOk) return { ok: false, err: 'צריך חיבור ADB לסטרימר' };
         if (sv === 'ftv') { if (inApp !== 'ftv') { await ftvStart(undefined); inApp = 'ftv'; } return ftvFind(undefined, title, 'עונה ' + S, () => {}, { list: true }).catch(e => ({ ok: false, err: e.message })); }
         if (inApp !== 'sting') { if (appLink) { await R.tv.tune({ appLink }); await new Promise(r => setTimeout(r, 6000)); } inApp = 'sting'; }
         return uiFindByName(undefined, title, 'עונה ' + S, () => {}, { list: true }).catch(e => ({ ok: false, err: e.message }));
       };
       for (const f of store.follow) {
         let r = null, svc = 'sting'; const errs = [];
-        for (const sv of svcOrder(f.title, f.svc)) {
+        for (const sv of (f.svc === 'web' ? ['web'] : svcOrder(f.title, f.svc))) {
           r = await listIn(sv, f.title, f.S);
           if (r && r.ok && r.list && r.list.length) { svc = sv; break; }
-          errs.push((sv === 'ftv' ? 'FREE TV: ' : 'STING+: ') + ((r && r.err) || 'אין פרקים'));
+          errs.push((sv === 'web' ? 'האתר של FREE TV: ' : sv === 'ftv' ? 'FREE TV: ' : 'STING+: ') + ((r && r.err) || 'אין פרקים'));
         }
         if (!(r && r.ok && r.list && r.list.length)) r = { ok: false, err: errs.join(' · ') };
-        else svcRemember(f.title, svc);
+        else if (svc !== 'web') svcRemember(f.title, svc);
         let S = f.S;
         let fresh = [];
         if (r.ok) for (const x of r.list) if (!(await haveEp(f.title, S, x.ep)) && x.ep >= (f.fromEp || 1)) fresh.push(x);
@@ -4784,7 +4793,7 @@ if (NATIVE_APP) (() => {
           }
         }
         f.lastCheck = Date.now();
-        f.note = !r.ok ? r.err : (fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : '');
+        f.note = !r.ok ? r.err : (fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : svc === 'web' ? ' (האתר של FREE TV)' : '');
         if (fresh.length) {
           const eps = fresh.map(x => x.ep).sort((a, b) => a - b), L = (fresh[0].min || 45) * 60;
           const P = { name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, svc };
@@ -4793,11 +4802,11 @@ if (NATIVE_APP) (() => {
         }
         save();
       }
-    } finally { followBusy = false; renderFollow(); }
+    } finally { followBusy = false; renderFollow(); try { if (webSlot >= 0 && !webRuns[webSlot]) R.web.close(webSlot).catch(() => {}); } catch (_) {} }
     return { ok: true, msg: found ? 'נמצאו ' + found + ' פרקים חדשים - נכנסו לתור' : 'אין פרקים חדשים' };
   }
   window.__recutFollow = {
-    add: f => { if (!f || !f.title) return { ok: false, err: 'חסר שם' }; if (!store.follow.some(x => norm2(x.title) === norm2(f.title))) store.follow.push({ id: uid(), title: f.title, tmdb: f.tmdb || null, S: +f.S || 1, poster: f.poster || '', fromEp: +f.fromEp || 1, added: Date.now() }); save(); renderFollow(); return { ok: true, msg: 'במעקב: ' + f.title + ' - Recut יבדוק כל לילה אם עלו פרקים חדשים' }; },
+    add: f => { if (!f || !f.title) return { ok: false, err: 'חסר שם' }; if (!store.follow.some(x => norm2(x.title) === norm2(f.title))) store.follow.push({ id: uid(), title: f.title, tmdb: f.tmdb || null, S: +f.S || 1, poster: f.poster || '', fromEp: +f.fromEp || 1, added: Date.now(), svc: /^(sting|ftv|web)$/.test(f.svc || '') ? f.svc : '' }); save(); renderFollow(); return { ok: true, msg: 'במעקב: ' + f.title + ' - Recut יבדוק כל לילה אם עלו פרקים חדשים' }; },
     del: id => { store.follow = store.follow.filter(x => x.id !== id); save(); renderFollow(); return { ok: true }; },
     run: () => runFollow(true), list: () => store.follow
   };
@@ -4811,7 +4820,11 @@ if (NATIVE_APP) (() => {
       const t = el('div'); t.style.flex = '1'; t.appendChild(el('div', '', f.title + ' · עונה ' + f.S));
       t.appendChild(el('div', 'tvnote', f.lastCheck ? 'נבדק ' + dayLabel(f.lastCheck) + ' ' + hhmm(f.lastCheck) + (f.note ? ' - ' + f.note : '') : 'עוד לא נבדק'));
       const b = el('button', 'btn', 'הסר'); b.setAttribute('aria-label', 'הסר מהמעקב את ' + f.title); b.onclick = () => window.__recutFollow.del(f.id);
-      li.append(t, b); ul.appendChild(li);
+      // where to look and record from (Elior 6.12: the site of FREE TV needs no streamer)
+      const sv = document.createElement('select'); sv.setAttribute('aria-label', 'מאיפה לבדוק ולהקליט את ' + f.title); sv.style.cssText = 'min-height:40px;font:inherit';
+      for (const [v, l] of [['', 'אוטומטי'], ['sting', 'STING+'], ['ftv', 'FREE TV'], ['web', 'FREE TV בתוך Recut']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; sv.appendChild(o); }
+      sv.value = f.svc || ''; sv.onchange = () => { f.svc = sv.value; save(); };
+      li.append(t, sv, b); ul.appendChild(li);
     }
   }
   setTimeout(renderFollow, 500);
@@ -6744,7 +6757,7 @@ if (NATIVE_APP) (() => {
   $('vpFollow').onclick = () => {
     if (!VP.hit || VP.hit.media === 'movie') { $('vpCheck').textContent = 'מעקב עובד על סדרות'; return; }
     const chosen = vpChosen();
-    const r = window.__recutFollow.add({ title: VP.hit.title, tmdb: VP.hit.tmdb, S: VP.S, poster: VP.hit.poster, fromEp: chosen.length ? chosen[0] : 1 });
+    const r = window.__recutFollow.add({ title: VP.hit.title, tmdb: VP.hit.tmdb, S: VP.S, poster: VP.hit.poster, fromEp: chosen.length ? chosen[0] : 1, svc: ($('vSvc') && $('vSvc').value) || '' });
     $('vpCheck').textContent = r.ok ? '⭐ ' + r.msg : '⚠️ ' + r.err;
   };
   $('vfRun').onclick = async () => { $('vfRun').disabled = true; $('vfStat').textContent = '⏳ בודק ב-STING+ (הטלוויזיה תזוז)…'; const r = await window.__recutFollow.run(); $('vfRun').disabled = false; $('vfStat').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err; };
@@ -9398,7 +9411,7 @@ if (NATIVE_APP) (() => {
       const r = await window.__recutUi.find(undefined, String(a.title || ''), a.movie ? '' : 'עונה ' + (+a.S || 1), () => {}, a.movie ? { movie: true, year: a.year || '', dub: window.__recutDub.of(String(a.title || '')), versions: true } : { list: true });
       return r.ok ? { ok: true, list: r.list || null, min: r.min || null, dubNote: r.dubNote || '', both: window.__recutBothVersions(r.versions), dub: a.movie ? window.__recutDub.of(String(a.title || '')) : '' } : { ok: false, err: r.err };
     },
-    async vpFollow(a) { return window.__recutFollow ? window.__recutFollow.add({ title: String(a.title || '').slice(0, 80), tmdb: +a.tmdb || null, S: +a.S || 1, poster: String(a.poster || ''), fromEp: +a.fromEp || 1 }) : { ok: false, err: 'לא זמין' }; },
+    async vpFollow(a) { return window.__recutFollow ? window.__recutFollow.add({ title: String(a.title || '').slice(0, 80), tmdb: +a.tmdb || null, S: +a.S || 1, poster: String(a.poster || ''), fromEp: +a.fromEp || 1, svc: String(a.svc || '') }) : { ok: false, err: 'לא זמין' }; },
     async vodSched(a) {
       const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '')) : [];
       if (name.length < 2 || !eps.length) return { ok: false, err: 'חסרים שם ופרקים' };
