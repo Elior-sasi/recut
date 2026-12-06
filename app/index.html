@@ -5108,6 +5108,9 @@ if (NATIVE_APP) (() => {
     // no subtitles in the recording (Elior 6.12; burned into the picture = nothing to do): the browser's own cues and the
     // players' subtitle layers (the video is put over everything, but a layer could still sit on top)
     'video::cue{opacity:0!important;color:transparent!important;background:transparent!important}' +
+    // the site's own layers (found in its player code 6.12): the age-rating card at the start (Elior: off if it can be),
+    // "next episode", the loading circle, the thumbnail stripe, settings
+    '.ui-player-gui-parental-pictogram,.ui-player-gui-next-episode,.ui-player-gui-loader,.ui-player-gui-stripe,.ui-player-gui-settings,.ui-player-gui-tooltip{display:none!important}' +
     '.shaka-text-container,.vjs-text-track-display,[class*="subtitle" i]:not(video):not(:has(video)),[class*="caption" i]:not(video):not(:has(video)){display:none!important}';
   const WEB_V = "document.querySelector('video.ui-player__video')";
   const wsl = ms => new Promise(r => setTimeout(r, ms));
@@ -5154,7 +5157,7 @@ if (NATIVE_APP) (() => {
   // the site's subtitle cues → SRT (Elior 6.12: kept as a file beside the film, not drawn on it); Hebrew first, else the first language
   function toSrt(cues, len) {
     if (!cues.length) return '';
-    const langs = [...new Set(cues.map(c => c.l))], lang = langs.find(l => /^(he|heb|iw)/i.test(l)) || langs[0];
+    const langs = [...new Set(cues.map(c => c.l))], lang = langs.find(l => /^(he|heb|iw)/i.test(l)) || langs.find(l => l !== 'dom') || langs[0]; // 'dom' = the site's own drawn lines
     const ts = t => { t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s2 = Math.floor(t % 60), ms = Math.round((t % 1) * 1000) % 1000; return [h, m, s2].map(x => String(x).padStart(2, '0')).join(':') + ',' + String(ms).padStart(3, '0'); };
     const l = cues.filter(c => c.l === lang && c.s < len + 1 && String(c.x).trim()).sort((a, b) => a.s - b.s);
     return l.map((c, i) => (i + 1) + '\n' + ts(c.s) + ' --> ' + ts(Math.min(c.e, len)) + '\n' + String(c.x).replace(/<[^>]+>/g, '').replace(/\r/g, '').trim() + '\n').join('\n');
@@ -5265,7 +5268,7 @@ if (NATIVE_APP) (() => {
           if (startSec != null && lastT > dur - 40 && ((s.t && s.t < lastT - 5) || (s.d && Math.abs(s.d - dur) > 2))) { if (!endAt) endAt = lastAt; break; }
           miss = 0; if (s.t) { lastT = s.t; lastAt = Date.now(); }
           if (s.a) endAt = s.a;
-          if (o.srt && startSec != null) C.ev("(()=>{const v=" + WEB_V + ",K=window.__recutCues||(window.__recutCues={});if(v&&v.textTracks)for(const t of v.textTracks){if(!/subtitles|captions/.test(t.kind)||!t.cues)continue;for(const c of t.cues){const k=(t.language||'')+'|'+c.startTime.toFixed(3);if(!K[k])K[k]={l:t.language||'',s:c.startTime,e:c.endTime,x:c.text||''}}}return Object.keys(K).length})()").catch(() => {});
+          if (o.srt && startSec != null) C.ev("(()=>{const v=" + WEB_V + ",K=window.__recutCues||(window.__recutCues={});if(v&&v.textTracks)for(const t of v.textTracks){if(!/subtitles|captions/.test(t.kind)||!t.cues)continue;for(const c of t.cues){const k=(t.language||'')+'|'+c.startTime.toFixed(3);if(!K[k])K[k]={l:t.language||'',s:c.startTime,e:c.endTime,x:c.text||''}}}if(!window.__recutSubObs&&document.body){const f=()=>{const w=" + WEB_V + ",L=document.querySelector('.ui-player-gui-subtitle');if(!w)return;const x=L?([...L.querySelectorAll('.ui-player-gui-subtitle__line')].map(e=>e.textContent.trim()).filter(Boolean).join('\\n')||L.textContent.trim()):'',D=window.__recutDomCue,t=w.currentTime;if(D&&D.x===x)return;if(D&&D.x)K['dom|'+D.s.toFixed(3)]={l:'dom',s:D.s,e:t,x:D.x};window.__recutDomCue=x?{s:t,x}:null};window.__recutSubObs=new MutationObserver(f);window.__recutSubObs.observe(document.body,{subtree:true,childList:true,characterData:true})}return Object.keys(K).length})()").catch(() => {});
           if (s.q) qual = s.q;
           if (startSec == null && s.t > 0.02 && !s.p) { playAt = Date.now() - s.t * 1000; startSec = Math.max(0, (playAt - t0) / 1000); }
           if (s.e || (s.d && s.t >= s.d - 0.3)) { await wsl(1500); break; }
