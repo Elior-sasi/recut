@@ -10154,13 +10154,28 @@ if (NATIVE_APP) (() => {
       const r = await window.__recutUi.find(undefined, String(a.title || ''), a.movie ? '' : 'עונה ' + (+a.S || 1), () => {}, a.movie ? { movie: true, year: a.year || '', dub: window.__recutDub.of(String(a.title || '')), versions: true } : { list: true });
       return r.ok ? { ok: true, list: r.list || null, min: r.min || null, dubNote: r.dubNote || '', both: window.__recutBothVersions(r.versions), dub: a.movie ? window.__recutDub.of(String(a.title || '')) : '' } : { ok: false, err: r.err };
     },
-    // the phone's "🌐 FREE TV": films from the site's own search (no window - main reads the site's API)
+    // the phone's "🌐 FREE TV": films + series from the site's own search (no window - main reads the site's API; Elior 7.12: live)
     async webFind(a) {
-      const q = String(a.q || '').trim().slice(0, 80); if (q.length < 2) return { ok: false, err: 'כתוב שם של סרט' };
+      const q = String(a.q || '').trim().slice(0, 80); if (q.length < 2) return { ok: false, err: 'כתוב שם של סרט או סדרה' };
       if (!R.web || !R.web.api) return { ok: false, err: 'הגרסה הזאת לא תומכת' };
-      const j = await R.web.api('/api/products/vods/search/VOD?keyword=' + encodeURIComponent(q) + '&platform=BROWSER').catch(() => null);
-      const list = ((j && j.items) || []).filter(i => /\/movie,/.test(i.webUrl || '')).slice(0, 15).map(i => { const im = i.images || {}, x = (im['2x3'] || im['3x4'] || im['16x9'] || [])[0]; return { title: i.title, year: +i.year || 0, min: i.duration ? Math.round(i.duration / 60) : null, img: x && x.url ? (x.url.startsWith('//') ? 'https:' + x.url : x.url) : '' }; });
-      return { ok: true, list };
+      const img = i => { const im = i.images || {}, x = (im['2x3'] || im['3x4'] || im['16x9'] || [])[0]; return x && x.url ? (x.url.startsWith('//') ? 'https:' + x.url : x.url) : ''; };
+      const get = t => R.web.api('/api/products/vods/search/' + t + '?keyword=' + encodeURIComponent(q) + '&platform=BROWSER').then(j => (j && j.items) || []).catch(() => []);
+      const [v, s] = await Promise.all([get('VOD'), get('SERIAL')]);
+      const list = v.filter(i => /\/movie,/.test(i.webUrl || '')).slice(0, 15).map(i => ({ title: i.title, year: +i.year || 0, min: i.duration ? Math.round(i.duration / 60) : null, img: img(i) }));
+      const series = s.slice(0, 8).map(i => ({ id: i.id, title: i.title, img: img(i) }));
+      return { ok: true, list, series };
+    },
+    async webSeasons(a) {
+      if (!R.web || !R.web.api) return { ok: false, err: 'הגרסה הזאת לא תומכת' };
+      const j = await R.web.api('/api/products/vods/serials/' + encodeURIComponent(String(a.id || '')) + '/seasons?platform=BROWSER').catch(() => null);
+      const l = Array.isArray(j) ? j : ((j && j.items) || []);
+      return { ok: true, seasons: l.map(x => ({ id: x.id, n: +x.number || 0 })).filter(x => x.n).sort((x, y) => x.n - y.n) };
+    },
+    async webEps(a) {
+      if (!R.web || !R.web.api) return { ok: false, err: 'הגרסה הזאת לא תומכת' };
+      const j = await R.web.api('/api/products/vods/serials/' + encodeURIComponent(String(a.id || '')) + '/seasons/' + encodeURIComponent(String(a.sid || '')) + '/episodes?platform=BROWSER').catch(() => null);
+      const l = Array.isArray(j) ? j : ((j && j.items) || []);
+      return { ok: true, eps: l.map(x => ({ e: +x.number || 0, name: String(x.title || '').replace(/^.*?פרק\s*\d+\s*[-:–]?\s*/, ''), runtime: x.duration ? Math.round(x.duration / 60) : null })).filter(x => x.e).sort((x, y) => x.e - y.e) };
     },
     async vpFollow(a) { return window.__recutFollow ? window.__recutFollow.add({ title: String(a.title || '').slice(0, 80), tmdb: +a.tmdb || null, S: +a.S || 1, poster: String(a.poster || ''), fromEp: +a.fromEp || 1, svc: String(a.svc || '') }) : { ok: false, err: 'לא זמין' }; },
     async vodSched(a) {
@@ -10304,7 +10319,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
-    { id: 7, when: '7.12', items: ['חיפוש ב-FREE TV מהיר בהרבה (בלי לפתוח חלון), ואחרי "🌐 חפש ב-FREE TV" התוצאות מתעדכנות תוך כדי הקלדה'] },
+    { id: 7, when: '7.12', items: ['חיפוש ב-FREE TV מהיר בהרבה (בלי לפתוח חלון), ואחרי "🌐 חפש ב-FREE TV" התוצאות מתעדכנות תוך כדי הקלדה', 'בטלפון: "🌐 FREE TV" מוצא גם סדרות (עונות ופרקים מהאתר) ומתעדכן תוך כדי הקלדה'] },
     { id: 6, when: '6.12 לילה (3)', items: ['כתוביות מ-FREE TV: שורה אחת לכל משפט (לא חתיכות של 2 שניות) ובתזמון מדויק יותר (0.2 שניות מוקדם יותר, לפי הקול)', 'קובץ כתוביות שהשתנה ליד סרט שכבר עלה ל-Drive עולה מחדש לבד ומחליף את הישן'] },
     { id: 5, when: '6.12 לילה (2)', items: ['"🔍 איפה יש את זה?" בלשונית VOD - חיפוש אחד באתר של FREE TV, בלוח השידורים (שבוע אחורה וקדימה) ובמה שכבר שמור אצלך, עם כפתור הקלטה ליד כל תוצאה', 'בטלפון: כפתור FREE TV במסך הבית', 'בטלפון: "מה חדש" אחרי עדכון'] },
     { id: 4, when: '6.12 לילה', items: ['כפתור FREE TV בשורה העליונה - ישר לחיפוש ול-CATCH UP של FREE TV', 'תצוגת השבוע גם בטלפון, במסך הבית', 'אותה עוצמת קול בכל הפרקים והסרטים שנשמרים (רק הקול מקודד מחדש; הגדרות ← אפשר לכבות)', 'גיבוי ההגדרות: "גבה עכשיו" / "שחזר מקובץ גיבוי" בהגדרות, וגיבוי אוטומטי פעם בשבוע לתיקיית השמירה ול-Drive'] },
