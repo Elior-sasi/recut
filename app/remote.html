@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141415">
+<meta name="theme-color" content="#141415" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f3f3f5" media="(prefers-color-scheme: light)"><meta name="color-scheme" content="dark light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -153,6 +153,9 @@ dialog .row{display:flex;gap:8px}
 dialog .row button{flex:1}
 video{width:100%;border-radius:var(--r-card);background:#000}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}button:active{transform:none}}
+/* light (Elior 6.12, "העיצוב החדש" - the phone follows its own light / dark setting); the picture stays on black */
+@media (prefers-color-scheme:light){:root{--bg:#f3f3f5;--deep:#e9e9ee;--card:#ffffff;--raised:#ececf0;--line:rgba(26,26,29,.10);--line2:rgba(26,26,29,.18);--t1:#1a1a1d;--t2:#55555e;--t3:#686871;--focus:#1a1a1d;--tally:#c8272d}
+  video,img.live,#rtcV,#frameImg{background:#000}}
 @media (prefers-contrast:more){:root{--line:rgba(237,237,237,.3);--t2:#d4d4d8;--t3:#c4c4ca}}
 .tv{position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--r-card);overflow:hidden;background:var(--deep);margin:0 0 12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .tv img,.tv video{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
