@@ -2211,10 +2211,10 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       let black = false;
       try { const cv = fpsEl._cv || (fpsEl._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 9 })); const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(video, 0, 0, 16, 9); const px = cx.getImageData(0, 0, 16, 9).data; let l = 0; for (let i = 0; i < px.length; i += 4) l += px[i] + px[i + 1] + px[i + 2]; black = l / (px.length * 0.75) < 10; } catch (_) {}
       if (black) { fpsEl.textContent = 'אין תמונה'; fpsEl.style.color = 'var(--dim)'; lowStreak = 0; return; }
-      const bad = real > 0 && real < fps * 0.7;
+      const bad = !meta.web && real > 0 && real < fps * 0.7;
       fpsEl.style.color = bad ? '#ff8589' : 'var(--green)';
       lowStreak = bad ? lowStreak + 1 : 0;
-      if (lowStreak === 4 && !fpsWarned) {
+      if (lowStreak === 4 && !fpsWarned && !meta.web) { // FREE TV's page draws at the film's own rate (25fps) - not a card problem (live 6.12)
         fpsWarned = true;
         showErr(`⚠️ כרטיס הלכידה מספק בפועל רק ~${real.toFixed(0)}fps במקום ${Math.round(fps)} — זה בדיוק מה שגורם לווידאו לצאת קצר ולא מסונכרן!\nפתרונות לפי הסדר:\n1) חבר את הכרטיס ליציאת USB 3.0 (כחולה) — לא USB2\n2) החלף כבל USB לקצר/איכותי\n3) פתח את המקור מחדש ברזולוציה 1280×720\n4) סגור תוכנות כבדות שרצות ברקע`);
       }
@@ -2413,6 +2413,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
     const fpsMon = { low: 0, worst: null }; let fLast = null, fT = 0;
     const fpsIv = setInterval(() => {
       if (!recording()) { clearInterval(fpsIv); return; }
+      if (meta.web) return; // FREE TV's page: the film's own frame rate, not a capture card
       try {
         const s3 = vt.stats; if (!s3 || s3.totalFrames == null) return;
         const now = performance.now();
@@ -5203,7 +5204,7 @@ if (NATIVE_APP) (() => {
     try {
       const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } }, audio: { channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       { const vt = st.getVideoTracks()[0], at = st.getAudioTracks()[0], vs = vt ? vt.getSettings() : {}, as = at ? at.getSettings() : {}; W.cap = (vs.width || '?') + '×' + (vs.height || '?') + ' · ' + (at ? (as.channelCount || '?') + ' ערוצי קול' : 'בלי קול'); }
-      addSourceCard(st, '🌐 FREE TV' + (n ? ' (2)' : ''), currentQ(), { kind: 'screen' }); W.ctl = sources[sources.length - 1]; W.stream = st;
+      addSourceCard(st, '🌐 FREE TV' + (n ? ' (2)' : ''), currentQ(), { kind: 'screen', web: true }); W.ctl = sources[sources.length - 1]; W.stream = st;
       return { ok: true };
     } catch (e) { return { ok: false, err: e.message || e.name }; }
   };
