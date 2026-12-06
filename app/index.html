@@ -516,6 +516,17 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
       <ul id="vfList" style="list-style:none;margin:0;padding:0"></ul>
       <div class="tvrow"><button class="btn" id="vfRun">🔄 בדוק עכשיו</button><span class="tvnote" id="vfStat" role="status" aria-live="polite"></span></div>
     </div>
+    <div class="tvbox" id="wcBox">
+      <h4>📺 צפייה חוזרת מהאתר של FREE TV</h4>
+      <p class="tvnote">מה ששודר בערוצים של FREE TV ב-14 הימים האחרונים, ישר מהאתר. "הקלט" מקליט בתוך Recut, בלי הסטרימר.</p>
+      <div class="tvrow">
+        <label>ערוץ <select id="wcCh" aria-label="ערוץ"><option value="3370462">כאן 11</option><option value="3340020">קשת 12</option><option value="3328044">רשת 13</option><option value="3457869">ערוץ 14</option><option value="4821192">i24 עברית</option></select></label>
+        <label>יום <select id="wcDay" aria-label="יום"></select></label>
+        <button class="btn" id="wcGo" type="button">הצג</button>
+        <span class="tvnote" id="wcStat" role="status" aria-live="polite"></span>
+      </div>
+      <ul id="wcList" aria-label="תוכניות ששודרו" style="list-style:none;margin:0;padding:0"></ul>
+    </div>
     <div class="tvbox">
       <h4>הקלטת סדרה מ-VOD - פרק אחרי פרק</h4>
       <p class="tvnote">1. בסטרימר, פתח את הפרק הראשון ועצור אותו בהתחלה (Pause). 2. מלא כאן את הפרטים ולחץ "התחל". Recut מפעיל את הפרק, מקליט, ממשיך לפרק הבא, ובסוף מחלק לקבצים נפרדים לכל פרק. בשדה "פרקים" אפשר לדלג: "1, 4-7" מקליט את פרק 1 ואז את 4 עד 7.</p>
@@ -4831,6 +4842,41 @@ if (NATIVE_APP) (() => {
     }
   }
   setTimeout(renderFollow, 500);
+  // ---- CATCH UP straight from FREE TV's site (Elior 6.12): a channel + a day → the programmes, each with "הקלט" ----
+  (() => {
+    const day = $('wcDay'); if (!day) return;
+    const names = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+    for (let k = 0; k <= 14; k++) { const d = new Date(); d.setDate(d.getDate() - k); const o = document.createElement('option'); o.value = String(k); o.textContent = k === 0 ? 'היום' : k === 1 ? 'אתמול' : 'יום ' + names[d.getDay()] + ' · ' + d.getDate() + '.' + (d.getMonth() + 1); day.appendChild(o); }
+    let more = false;
+    const addMore = async () => { // the site's other channels after the five free ones
+      if (more || !R.web || !R.web.api) return; more = true;
+      try { const j = await R.web.api('/api/products/lives?platform=BROWSER&maxResults=100'); const have = new Set([...$('wcCh').options].map(o => o.value));
+        for (const l of (Array.isArray(j) ? j : (j && j.items) || [])) if (l && l.id && !have.has(String(l.id)) && !l.radio) { const o = document.createElement('option'); o.value = String(l.id); o.textContent = l.title; $('wcCh').appendChild(o); } } catch (_) { more = false; }
+    };
+    $('wcCh').onfocus = addMore;
+    $('wcGo').onclick = async () => {
+      const id = $('wcCh').value, chName = $('wcCh').selectedOptions[0].textContent, k = +day.value;
+      const d0 = new Date(); d0.setHours(0, 0, 0, 0); d0.setDate(d0.getDate() - k);
+      $('wcStat').textContent = 'טוען מהאתר…'; $('wcList').innerHTML = '';
+      let l = null;
+      try { l = await R.web.api('/api/products/lives/programmes?liveId[]=' + id + '&since=' + encodeURIComponent(isoP(d0.getTime())) + '&till=' + encodeURIComponent(isoP(d0.getTime() + 86400e3)) + '&lang=HEB&platform=BROWSER'); } catch (_) {}
+      const list = (Array.isArray(l) ? l : (l && l.items) || []).map(p => ({ title: p.title, start: Date.parse(p.since), end: Date.parse(p.till), ok: p.available !== false, cu: p.catchupTill ? Date.parse(p.catchupTill) : 0 }))
+        .filter(p => p.start >= d0.getTime() - 3600e3 && p.start < d0.getTime() + 86400e3).sort((a, b) => a.start - b.start);
+      $('wcStat').textContent = list.length ? list.length + ' תוכניות' : 'האתר לא החזיר תוכניות ליום הזה';
+      const now = Date.now();
+      for (const p of list) {
+        const li = el('li'); li.style.cssText = 'display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)';
+        const t = el('div'); t.style.flex = '1'; t.appendChild(el('div', '', hhmm(p.start) + ' · ' + p.title)); t.appendChild(el('div', 'tvnote', Math.round((p.end - p.start) / 60e3) + ' דק\''));
+        const b = el('button', 'btn', 'הקלט'); b.type = 'button'; b.setAttribute('aria-label', 'הקלט מהצפייה החוזרת: ' + p.title + ', ' + hhmm(p.start));
+        const c = { id: 'ftv:' + id, name: chName, num: null };
+        const gone = p.end > now ? 'עוד לא שודר' : (!p.ok || (p.cu && p.cu < now)) ? 'לא זמין' : '';
+        if (gone) { b.disabled = true; b.textContent = gone; }
+        else if (isCatch(c.id, p)) { b.disabled = true; b.textContent = '✓ בתור'; }
+        b.onclick = () => { const n = queueCatch([{ c, p }]); if (n) { b.disabled = true; b.textContent = '✓ בתור'; } else { b.textContent = lastDup ? 'כבר הוקלט' : 'לא נוסף'; } };
+        li.append(t, b); $('wcList').appendChild(li);
+      }
+    };
+  })();
 
   function tick() {
     const now = Date.now();
