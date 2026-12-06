@@ -5133,6 +5133,9 @@ if (NATIVE_APP) (() => {
           let s = null; try { s = await C.ev("(()=>{const v=" + WEB_V + ";return v?{t:v.currentTime,d:v.duration,p:v.paused,e:v.ended||!!window.__recutEnded}:(window.__recutEnded?{t:0,d:0,p:true,e:true}:null)})()"); } catch (_) {}
           // 8.12 live: at the end the site takes its player away - 30 more seconds were recorded waiting for it
           if (!s) { if (startSec != null && lastT > dur - 8) break; if (++miss > 30) break; continue; }
+          // 8.12 live (הופה היי 5): near the end the site moves on to the next episode in the same player (time back to ~0,
+          // another length) before "ended" - the recording ran 4 more minutes into episode 6
+          if (startSec != null && lastT > dur - 40 && ((s.t && s.t < lastT - 5) || (s.d && Math.abs(s.d - dur) > 2))) break;
           miss = 0; if (s.t) lastT = s.t;
           if (startSec == null && s.t > 0.02 && !s.p) startSec = Math.max(0, (Date.now() - t0) / 1000 - s.t);
           if (s.e || (s.d && s.t >= s.d - 0.3)) { await wsl(1500); break; }
