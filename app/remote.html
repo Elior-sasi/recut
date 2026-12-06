@@ -249,7 +249,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
       <div id="vdSeasons" class="vdchips" role="group" aria-label="עונות"></div>
       <p id="vdChk" class="m" role="status" aria-live="polite" style="margin:6px 0"></p>
       <ul id="vdEps" class="vdeps" aria-label="פרקים"></ul>
-      <label id="vdSvcL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0" hidden>להקליט מ- <select id="vdSvc" aria-label="מאיזה שירות להקליט את הסרט" style="min-height:44px;font:inherit;flex:1"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בתוך Recut (בלי הסטרימר)</option></select></label>
+      <label id="vdSvcL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0" hidden>להקליט מ- <select id="vdSvc" aria-label="מאיזה שירות להקליט" style="min-height:44px;font:inherit;flex:1"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בתוך Recut (בלי הסטרימר)</option></select></label>
       <label id="vdDubL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0" hidden>גרסת הסרט: <select id="vdDub" style="min-height:44px;font:inherit"><option value="">לא משנה</option><option value="dub">מדובב</option><option value="sub">מתורגם</option></select></label>
       <label id="vdCropL" style="display:flex;align-items:center;gap:10px;min-height:48px;margin:4px 0"><input type="checkbox" id="vdCrop" style="width:24px;height:24px"> ✂️ להסיר שוליים שחורים (למשל 4:3)</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
@@ -891,7 +891,7 @@ $('vdForm').onsubmit = async e => {
     b.onclick = () => vdOpen(h); li.appendChild(b); $('vdRes').appendChild(li);
   }
 };
-$('vdSvc').onchange = () => { if (VD.hit) vdCall('svcSet', { title: VD.hit.title, v: $('vdSvc').value }); };
+$('vdSvc').onchange = () => { if (VD.hit && VD.hit.media === 'movie') vdCall('svcSet', { title: VD.hit.title, v: $('vdSvc').value }); };
 $('vdDub').onchange = () => { if (VD.hit) vdCall('dubSet', { title: VD.hit.title, v: $('vdDub').value }); };
 async function vdOpen(h) {
   Object.assign(VD, { hit: h, have: null, eps: [], movieMin: null });
@@ -903,7 +903,7 @@ async function vdOpen(h) {
   const movie = h.media === 'movie';
   okReset($('vdGo')); delete $('vdGo').dataset.lbl; $('vdGo').removeAttribute('aria-label');
   $('vdAll').hidden = movie; $('vdFollow').hidden = movie; $('vdGo').textContent = movie ? 'הקלט את הסרט' : 'הקלט';
-  $('vdCropL').hidden = movie; $('vdCrop').checked = false; vdWhenFill(); $('vdSvcL').hidden = !movie; $('vdSvc').value = '';
+  $('vdCropL').hidden = movie; $('vdCrop').checked = false; vdWhenFill(); $('vdSvcL').hidden = false; $('vdSvc').value = ''; // series too (Elior 6.12: FREE TV inside Recut for series from the phone)
   if (movie) vdCall('svcOf', { title: h.title }).then(r => { if (r && r.ok && VD.hit === h) $('vdSvc').value = r.v || ''; }).catch(() => {});
   $('vdDubL').hidden = true; // only after "בדוק ב-STING+" found both versions (Elior 2.12)
   if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + VD.runtime + ' דקות'; return; }
@@ -953,7 +953,7 @@ $('vdGo').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodStart', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps) }, $('vdCrop').checked ? { crop: true } : {}));
+  const r = await cmd('vodStart', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), svc: $('vdSvc').value }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn(b, '✓ ' + (r.msg || 'מתחיל'));
 };
 $('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast('מעקב עובד על סדרות'); return; } const ch = vdChosen(); cmd('vpFollow', { title: VD.hit.title, tmdb: VD.hit.tmdb, S: VD.S, poster: VD.hit.poster, fromEp: ch.length ? ch[0] : 1 }); };
@@ -968,7 +968,7 @@ $('vdSched').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodSched', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t }, $('vdCrop').checked ? { crop: true } : {}));
+  const r = await cmd('vodSched', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t, svc: $('vdSvc').value }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn($('vdSched'), '✓ ' + (r.msg || 'תוזמן'));
 };
 { let lastSave = 0; const v = $('vid');

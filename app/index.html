@@ -9371,7 +9371,7 @@ if (NATIVE_APP) (() => {
       if (name.length < 2) return { ok: false, err: 'חסר שם סדרה' };
       if (!eps.length) return { ok: false, err: 'חסרים פרקים, למשל 1-5' };
       if (!window.__recutVodStart) return { ok: false, err: 'לא זמין' };
-      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined });
+      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined, svc: /^(sting|ftv|web)$/.test(a.svc || '') ? a.svc : '' });
       return { ok: true, msg: 'מתחיל: ' + name + ' עונה ' + (+a.S || 1) };
     },
     // the VOD picker on the phone: TMDB search / title / season, and what STING+ really has (ADB)
@@ -9403,7 +9403,7 @@ if (NATIVE_APP) (() => {
       const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '')) : [];
       if (name.length < 2 || !eps.length) return { ok: false, err: 'חסרים שם ופרקים' };
       if (!window.__recutSchedVod) return { ok: false, err: 'לא זמין' };
-      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined }, +a.when);
+      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined, svc: /^(sting|ftv|web)$/.test(a.svc || '') ? a.svc : '' }, +a.when);
     },
     // type into STING+'s search keyboard (open on the TV) from the phone
     async uiType(a) {
