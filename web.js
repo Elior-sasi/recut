@@ -22,8 +22,11 @@ async function open(url, n, hidden) {
   // his PC (test app): the protected film plays offscreen at 25fps; the picture shows in Recut's own source card like a capture card
   if (hidden) {
     // 1280x720 at 1.5 = 1920x1080 real pixels on any screen (6.12 test: 1536x864 at the screen's 1.25 was cut to 817 by the taskbar)
-    const s = new BrowserWindow({ show: false, width: 1280, height: 720, useContentSize: true, title: 'FREE TV - Recut',
-      webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: 1.5 } } });
+    const mk = (w, h, k) => new BrowserWindow({ show: false, width: w, height: h, useContentSize: true, title: 'FREE TV - Recut',
+      webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: k } } });
+    let s = mk(1280, 720, 1.5);
+    // 6.12 live test 3: the window came 1536x864 anyway (2304x1296 drawn) - then made again with the scale that gives exactly 1920
+    try { const [cw, ch] = s.getContentSize(); if (cw && Math.abs(cw * 1.5 - 1920) > 2) { s.destroy(); s = mk(cw, ch, 1920 / cw); } } catch (_) {}
     s.__hidden = true; sites[n] = s;
     try { s.webContents.setFrameRate(60); } catch (_) {}
     s.webContents.on('paint', () => {}); // keeps the offscreen page drawing
