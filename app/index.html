@@ -5096,7 +5096,7 @@ if (NATIVE_APP) (() => {
         if (!dur) return resolve({ ok: false, err: 'לא התחיל להתנגן באתר' });
         if (o.aborted()) return resolve({ ok: false, err: 'בוטל', aborted: true });
         // held at 00:00 (8.12 live: the site played on by itself - the recording began with the film already running), the picture alone on the whole window
-        await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;if(!v.__recutH){v.__recutH=1;v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now()})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
+        await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;{const k=document.getElementById('recut-black');if(k)k.remove()}if(!v.__recutH){v.__recutH=1;v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now();try{let k=document.getElementById('recut-black');if(!k){k=document.createElement('div');k.id='recut-black';k.style.cssText='position:fixed;inset:0;background:#000;z-index:2147483647';document.documentElement.appendChild(k)}}catch(_){}})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
         await C.ev("new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.currentTime<0.3&&v.readyState>=3&&!v.seeking)return r(true);if(++n>40)return r(false);setTimeout(f,250)};f()})");
         // the window's capture: the one already open (a series' next episode), else a new one
         const W = webCaps[C.n];
@@ -5120,7 +5120,17 @@ if (NATIVE_APP) (() => {
             // player said "ended" (wall clock from the play), the stated length only when that wasn't seen
             const played = playAt && endAt > playAt ? (endAt - playAt) / 1000 : 0;
             const L = played > 5 ? Math.min(dur, played) : dur;
-            const s0 = Math.max(0, startSec + 0.25), e0 = Math.min(recSec, s0 + L), whole = e0 - s0 >= L - 2 && L >= dur - 15;
+            let s0 = Math.max(0, startSec + 0.25), e0 = Math.min(recSec, s0 + L), how = 'שעון';
+            // then the picture itself (Elior 6.12 "exact"): the held first frame starting to move, the black Recut puts at "ended"
+            try {
+              const p = await diskPathOf(card.srcBlob);
+              const g = p && R.webEdges ? await R.webEdges(p, s0, e0) : null;
+              if (g && g.ok) {
+                if (g.start != null) { e0 = Math.min(recSec, e0 + (g.start - s0)); s0 = g.start; how = 'תמונה'; }
+                if (g.end != null && g.end > s0 + 5) { e0 = Math.min(recSec, g.end); how = 'תמונה'; }
+              }
+            } catch (_) {}
+            const whole = e0 - s0 >= L - 2 && L >= dur - 15;
             addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'edit', precise: false, codec: recCodecPref() }, e0 - s0);
             if (outDir) setTimeout(() => { const b = document.getElementById('qsaveall'); if (b) b.click(); }, 500); // saved by itself, like a series' episodes
             resolve({ ok: true, whole, sec: e0 - s0 });

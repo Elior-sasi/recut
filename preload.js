@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('recut', {
   analyze: file => ipcRenderer.invoke('ff:analyze', file),
   pcm: (file, t, len) => ipcRenderer.invoke('ff:pcm', file, t, len),
   stills: (file, from, len, every) => ipcRenderer.invoke('ff:stills', file, from, len, every),
+  webEdges: (file, s, e) => ipcRenderer.invoke('ff:webEdges', file, s, e),
   prof: { get: k => ipcRenderer.invoke('prof:get', k), set: (k, v) => ipcRenderer.invoke('prof:set', k, v) },
   replaceFile: (a, b) => ipcRenderer.invoke('fs:replace', a, b),
   delUploaded: p => ipcRenderer.invoke('fs:delUploaded', p),
