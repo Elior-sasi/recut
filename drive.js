@@ -32,7 +32,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     }
     return n;
   };
-  revive();
+  revive(); try { subsFollow(); } catch (_) {}
   let running = false, authProc = null, current = null, upProc = null, quitting = false;
 
   const connected = () => !!MOCK || (fs.existsSync(conf) && /token\s*=/.test(fs.readFileSync(conf, 'utf8')));
@@ -168,7 +168,23 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const uploaded = () => new Set(q.items.filter(i => i.status === 'done').map(i => i.path));
   const state = file => { const it = [...q.items].reverse().find(i => i.path === file); return it ? it.status : ''; };
 
-  setInterval(() => { if (revive()) { saveQ(); update(); } pump(); }, 60e3); // retries after a network break
+  // a subtitle file beside an uploaded video that is new or changed (Elior 6.12: the Sing SRT was fixed by hand after it had gone up)
+  // goes up too, into the video's Drive folder - rclone copy replaces the older one there
+  function subsFollow() {
+    let n = 0;
+    for (const v of q.items.slice()) {
+      if (v.status !== 'done' || !/\.(mp4|mkv|mov|m4v)$/i.test(v.path)) continue;
+      for (const ext of ['.he.srt', '.srt']) {
+        const sp = v.path.replace(/\.[^.\\/]+$/, ext); let st; try { st = fs.statSync(sp); } catch (_) { continue; }
+        const last = [...q.items].reverse().find(i => i.path === sp);
+        if (last && (last.status === 'queued' || last.status === 'uploading' || last.status === 'stopped' || last.status === 'failed')) continue;
+        if (last && last.status === 'done' && (last.t || 0) >= st.mtimeMs) continue;
+        q.items.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: sp, folder: v.folder || 'Recut', status: 'queued', tries: 0, t: Date.now(), subs: true }); n++;
+      }
+    }
+    return n;
+  }
+  setInterval(() => { let ch = revive(); try { ch += subsFollow(); } catch (_) {} if (ch) { saveQ(); update(); } pump(); }, 60e3); // retries after a network break
   setTimeout(pump, 5000);
   app.on('before-quit', () => { quitting = true; if (authProc) try { authProc.kill(); } catch (_) {} if (upProc) try { upProc.kill(); } catch (_) {} });
   return { status, failed, retryAll, connect, disconnect, enqueue, retry, cancel, clearDone, uploaded, state, folders, mkdir };
