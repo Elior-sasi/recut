@@ -23,9 +23,9 @@ app.whenReady().then(async () => {
     if (fs.existsSync(src)) { copyDir(src, path.join(app.getPath('userData'), 'Partitions', 'ftv')); say('sign-in copied'); } else say('no sign-in at ' + src);
     await components.whenReady(); say('widevine ready');
     const d = screen.getPrimaryDisplay(), sf = d.scaleFactor || 1;
-    const w0 = Math.round(1920 / sf), h0 = Math.round(1080 / sf);
-    say('screen scale ' + sf + ' → window ' + w0 + 'x' + h0 + ' x' + sf);
-    const osr = new BrowserWindow({ show: false, width: w0, height: h0, useContentSize: true, webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: sf } } });
+    // 1280x720 at 1.5 = 1920x1080, and small enough that no screen clamps it (1536x864 was cut to 817 by the taskbar)
+    say('screen scale ' + sf + ' → window 1280x720 x1.5');
+    const osr = new BrowserWindow({ show: false, width: 1280, height: 720, useContentSize: true, webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: 1.5 } } });
     osr.webContents.setFrameRate(60);
     let lastImg = null, paints = 0; osr.webContents.on('paint', (_e, _d, img) => { lastImg = img; paints++; });
     let film = null;
@@ -40,7 +40,8 @@ app.whenReady().then(async () => {
     // the recorder: a hidden page whose screen-recording request takes the offscreen page (picture + its own sound, not heard)
     const rec = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
     rec.webContents.session.setDisplayMediaRequestHandler((_req, cb) => cb({ video: osr.webContents.mainFrame, audio: osr.webContents.mainFrame, enableLocalEcho: false }));
-    await rec.loadURL('data:text/html,<title>rec</title>');
+    const recHtml = path.join(app.getPath('userData'), 'rec.html'); fs.writeFileSync(recHtml, '<!doctype html><title>rec</title>');
+    await rec.loadFile(recHtml); // a file page has navigator.mediaDevices (a data: page has none)
     say('recording 20s');
     const r = await rec.webContents.executeJavaScript(REC, true).catch(e => ({ error: e.message }));
     if (r.error) say('rec error ' + r.error);
