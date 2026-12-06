@@ -1809,7 +1809,7 @@ async function processTrim(job, ui) {
   }
   // Smart Cut copies the body as-is, so the chosen codec must match the recording - otherwise full encode
   if (ve.codec && ve.codec !== srcCodec && job.mode === 'smart') job = Object.assign({}, job, { precise: true, mode: 'precise' });
-  const outCodec = job.mode === 'fast' && !job.vf ? srcCodec : (ve.codec || 'h264');
+  const outCodec = (job.mode === 'fast' || job.mode === 'edit') && !job.vf ? srcCodec : (ve.codec || 'h264');
   if (outCodec === 'av1' && job.fmt === 'mov') job = Object.assign({}, job, { fmt: 'mp4' });
   if (job.fmt !== outName.split('.').pop()) outName = 'out.' + job.fmt;
   const s = job.s.toFixed(3), e = job.e.toFixed(3), len = (job.e - job.s).toFixed(3);
@@ -1830,7 +1830,12 @@ async function processTrim(job, ui) {
       say(`מחבר ${job.segs.length} קטעים ומקודד ל־${job.fmt.toUpperCase()}...`);
       code = await ff.exec(buildConcatArgs(job, inName, outName, ve.args));
     }
-  } else if (job.mode === 'smart' && !job.vf) {
+  } else if (job.mode === 'edit' && !job.vf && NATIVE && !(await ff.exec(['-ss', s, '-i', inName, '-t', len, '-map', '0', '-c', 'copy', '-movflags', '+faststart', outName]))) {
+    // FREE TV inside Recut (8.12 live): Smart Cut's edges never joined the recorder's HEVC (a full encode at ~0.7 Mbps instead of
+    // the recording's 3.3) - this copies everything from the keyframe before the start and marks the exact start in the file
+    // (an MP4 edit list), so nothing is encoded again and players begin on the film's first frame
+    say('שומר בלי קידוד מחדש (העתקה מדויקת)...'); code = 0;
+  } else if ((job.mode === 'smart' || job.mode === 'edit') && !job.vf) {
     const okSmart = await smartCut(ff, job, inName, outName, say, srcCodec, srcColor);
     if (okSmart) code = 0;
     else if (job.swap && !job.swap.allowFull) { try { await ff.deleteFile(inName); } catch (_) {} throw swapNeedsFull('החיתוך המדויק בלי קידוד (Smart Cut) לא הצליח בקובץ הזה'); } // never a full encode nobody was told about
@@ -5043,8 +5048,15 @@ if (NATIVE_APP) (() => {
     const l = await C.ev("fetch('/api/products/vods/search/VOD?keyword='+encodeURIComponent(" + JSON.stringify(String(title)) + ")+'&platform=BROWSER',{credentials:'include'}).then(r=>r.ok?r.json():{items:[]}).then(j=>(j.items||[]).map(i=>({id:i.id,title:i.title,year:+i.year||0,dur:+i.duration||0,url:i.webUrl||''})))");
     return (l || []).filter(i => /\/movie,/.test(i.url));
   }
+  // 8.12 live: the site calls it "הופה היי - הדור הבא" - a title that starts with the whole name (then " - " / ":") counts too
+  const webName = (cand, name) => {
+    if (nameMatch(cand, name)) return true;
+    const k = t => String(t || '').replace(/[֑-ׇ"'״׳`וי]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const c = k(cand), n = k(name);
+    return n.length >= 3 && c.startsWith(n) && /^[-–:(]/.test(c.slice(n.length).trim());
+  };
   const webPick = (list, title, year) => {
-    const ok = list.filter(i => nameMatch(i.title, title));
+    const ok = list.filter(i => webName(i.title, title));
     return ok.find(i => !year || !i.year || Math.abs(i.year - +year) <= 1) || null;
   };
   window.__recutWebPick = webPick;
@@ -5104,7 +5116,7 @@ if (NATIVE_APP) (() => {
             if (recSec < 15 || startSec == null || !card || !card.srcBlob) return resolve({ ok: false, sec: recSec, err: startSec == null ? 'לא התחיל להתנגן בזמן ההקלטה' : 'ההקלטה נעצרה מוקדם מדי' });
             // the film itself: from where the player's clock was 0 to exactly its length (the picture reaches the recording a moment late)
             const s0 = Math.max(0, startSec + 0.1), e0 = Math.min(recSec, s0 + dur), whole = e0 - s0 >= dur - 2;
-            addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'smart', precise: false, codec: recCodecPref() }, e0 - s0);
+            addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'edit', precise: false, codec: recCodecPref() }, e0 - s0);
             if (outDir) setTimeout(() => { const b = document.getElementById('qsaveall'); if (b) b.click(); }, 500); // saved by itself, like a series' episodes
             resolve({ ok: true, whole, sec: e0 - s0 });
           }
@@ -5169,7 +5181,7 @@ if (NATIVE_APP) (() => {
   async function webSeries(C, name, S) {
     const J = u => "fetch(" + JSON.stringify(u) + ",{credentials:'include'}).then(r=>r.ok?r.json():null).then(j=>Array.isArray(j)?j:((j&&j.items)||[]))";
     const hits = await C.ev("fetch('/api/products/vods/search/SERIAL?keyword='+encodeURIComponent(" + JSON.stringify(String(name)) + ")+'&platform=BROWSER',{credentials:'include'}).then(r=>r.ok?r.json():{items:[]}).then(j=>(j.items||[]).map(i=>({id:i.id,title:i.title})))");
-    const ser = (hits || []).find(h => nameMatch(h.title, name));
+    const ser = (hits || []).find(h => nameMatch(h.title, name)) || (hits || []).find(h => webName(h.title, name));
     if (!ser) return { ok: false, err: 'הסדרה לא נמצאה באתר של FREE TV' };
     const seasons = (await C.ev(J('/api/products/vods/serials/' + ser.id + '/seasons?platform=BROWSER') + ".then(l=>l.map(s=>({id:s.id,n:+s.number||0,title:s.title})))")) || [];
     const se = seasons.find(s => s.n === +S) || (seasons.length === 1 && +S === 1 ? seasons[0] : null);
@@ -5191,12 +5203,12 @@ if (NATIVE_APP) (() => {
       if (!(await webReady(C))) { webRuns[n] = null; $('vStop').disabled = true; say('⚠️ ' + WEB_LOGIN); if (item) { item.status = 'failed'; save(); } return; }
       const L = await webSeries(C, P.name, P.S);
       if (!L.ok) return end(L.err, false);
-      let saved = 0; const miss = [], bad = [];
+      let saved = 0; const miss = [], bad = [], had = [];
       for (const E of eps) {
         if (run.abort) break;
         const ep = L.eps.find(e => e.n === +E);
         if (!ep) { miss.push(E); continue; }
-        if (!P.allowDup && await haveEp(P.name, P.S, E)) { say('⏭ פרק ' + E + ' כבר שמור - מדלג'); continue; }
+        if (!P.allowDup && await haveEp(P.name, P.S, E)) { had.push(E); say('⏭ פרק ' + E + ' כבר שמור - מדלג'); continue; }
         const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E;
         say('🌐 פרק ' + E + ' (' + Math.round(ep.dur / 60) + ' דק\') - פותח…');
         const r = await webRecordPage(C, { url: ep.url, dur: ep.dur, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
@@ -5204,10 +5216,11 @@ if (NATIVE_APP) (() => {
         await wsl(2500); // the clip card and the save list settle before the next page loads
       }
       const parts = [saved === 1 ? 'פרק אחד הוקלט ונשמר' : saved + ' פרקים הוקלטו ונשמרו'];
+      if (had.length) parts.push('כבר שמורים ולא הוקלטו שוב: ' + had.join(', ')); // 8.12 live: "0 פרקים" alone looked like a failure
       if (miss.length) parts.push('לא נמצאו באתר: ' + miss.join(', '));
       if (bad.length) parts.push('לא הושלמו: ' + bad.join(', '));
       if (run.abort) parts.push('נעצר לבקשתך');
-      end(parts.join(' · '), saved > 0 && !bad.length);
+      end(parts.join(' · '), (saved > 0 || had.length > 0) && !bad.length && !miss.length);
     } catch (e) { end(e.message || String(e), false); }
   }
   window.__recutWebFilm = { start: startWebFilm, search: async t => { const C = await webCdp(Math.max(0, webFree())); try { return await webSearch(C, t); } finally { C.close(); } } };
