@@ -72,9 +72,21 @@ jobs:
             $names = if ($r.isDraft) { @() } else { gh release view $r.tagName --repo ${{ github.repository }} --json assets --jq '.assets[].name' }
             if ($r.isDraft -or -not ($names -contains 'latest.yml')) { gh release delete $r.tagName --repo ${{ github.repository }} --yes --cleanup-tag; Write-Host "removed $($r.tagName)" }
           }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sign in to castLabs EVS (Widevine VMP signature of the packed app)
+        shell: bash
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: |
+          python -m pip install --upgrade castlabs-evs
+          python -m castlabs_evs.account -n reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
       - name: Package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
         run: npx electron-builder --win --x64 --publish never
       - name: Publish the release (the app updates from it)
         shell: pwsh

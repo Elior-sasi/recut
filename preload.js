@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('recut', {
   version: () => ipcRenderer.invoke('app:version'),
   // real path of a File on disk ('' when it has none) - lets ffmpeg read big recordings in place
   regrant: () => ipcRenderer.invoke('fs:regrant'),
-  web: { open: u => ipcRenderer.invoke('web:open', u), targets: () => ipcRenderer.invoke('web:targets'), close: () => ipcRenderer.invoke('web:close'), capture: n => ipcRenderer.invoke('web:capture', n) },
+  web: { open: u => ipcRenderer.invoke('web:open', u), eval: c => ipcRenderer.invoke('web:eval', c), nav: u => ipcRenderer.invoke('web:nav', u), close: () => ipcRenderer.invoke('web:close'), capture: echo => ipcRenderer.invoke('web:capture', !!echo) },
   rec: { open: (p, base, ext) => ipcRenderer.invoke('rec:open', p, base, ext), write: (id, buf) => ipcRenderer.invoke('rec:write', id, buf), close: id => ipcRenderer.invoke('rec:close', id) },
   wd: { good: w => ipcRenderer.invoke('wd:good', w), canary: r => ipcRenderer.invoke('wd:canary', r), openDir: () => ipcRenderer.invoke('wd:openDir'), beat: b => ipcRenderer.invoke('wd:beat', b), log: (what, o) => ipcRenderer.invoke('wd:log', what, o), info: () => ipcRenderer.invoke('wd:info'), armPick: () => ipcRenderer.invoke('wd:armPick'), swapRecover: (p, skip) => ipcRenderer.invoke('fs:swapRecover', p, skip) },
   locateDir: (name, probes) => ipcRenderer.invoke('fs:locateDir', name, probes),

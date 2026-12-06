@@ -1,68 +1,45 @@
-// FREE TV in the browser (Elior 6.12): Recut opens web.freetv.tv in the user's Chrome - a window of its own, with a profile of its
-// own (userData/chrome-ftv; Chrome refuses remote debugging on the default profile) - and the page drives it over the DevTools
-// protocol on 127.0.0.1 (play from 00:00, the player's layers hidden by CSS, the player's own clock says when the film ended).
-// Nothing here touches the stream: the film is recorded from the window like any screen recording.
-const { app, ipcMain } = require('electron');
-const { spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const http = require('http');
+// FREE TV inside Recut (Elior 6.12): web.freetv.tv plays in a window of Recut's own. Recut runs on Electron for Content Security
+// (castLabs' build of Electron with Widevine; each build is VMP-signed through their free EVS service - build/vmp-sign.js), so the
+// site plays like in Chrome. The page drives it with plain page JavaScript (`web:eval`: play from 00:00, the player's layers
+// hidden by CSS, the player's own clock says when the film started / ended) and records that window alone - its picture and its
+// sound, nothing else of the computer. Nothing here touches the stream.
+const { app, ipcMain, BrowserWindow, screen } = require('electron');
+let components = null; try { components = require('electron').components || null; } catch (_) {}
 
-const PORT = 18092;
-let child = null;
+let site = null;
+const alive = () => !!site && !site.isDestroyed();
 
-function findChrome() {
-  if (process.env.RECUT_CHROME) return process.env.RECUT_CHROME;
-  const tails = ['Google\\Chrome\\Application\\chrome.exe'];
-  const roots = [process.env['PROGRAMFILES'], process.env['PROGRAMFILES(X86)'], process.env['LOCALAPPDATA']].filter(Boolean);
-  for (const r of roots) for (const t of tails) { const p = path.join(r, t); try { if (fs.existsSync(p)) return p; } catch (_) {} }
-  if (process.platform !== 'win32') for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) { try { if (fs.existsSync(p)) return p; } catch (_) {} }
-  return '';
-}
-const getJson = (p, ms) => new Promise(resolve => {
-  const rq = http.get({ host: '127.0.0.1', port: PORT, path: p, timeout: ms || 2500 }, res => {
-    let b = ''; res.on('data', d => { b += d; }); res.on('end', () => { try { resolve(JSON.parse(b)); } catch (_) { resolve(null); } });
-  });
-  rq.on('error', () => resolve(null)); rq.on('timeout', () => { rq.destroy(); resolve(null); });
-});
-async function targets() {
-  const l = await getJson('/json/list');
-  return Array.isArray(l) ? l.filter(t => t.type === 'page').map(t => ({ id: t.id, url: t.url, title: t.title, ws: t.webSocketDebuggerUrl })) : null;
-}
 async function open(url) {
-  let t = await targets();
-  if (t && t.length) return { ok: true, port: PORT, targets: t, fresh: false };
-  const exe = findChrome();
-  if (!exe) return { ok: false, err: 'לא מצאתי את Google Chrome במחשב' };
-  const dir = path.join(app.getPath('userData'), 'chrome-ftv');
-  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
-  const args = ['--user-data-dir=' + dir, '--remote-debugging-port=' + PORT, '--remote-allow-origins=*', '--no-first-run', '--no-default-browser-check',
-    // the window is recorded while Recut is in front of it: Chrome must keep drawing a covered window
-    '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
-    '--autoplay-policy=no-user-gesture-required', '--window-size=1936,1119', '--window-position=0,0',
-    '--app=' + (url || 'https://web.freetv.tv/')];
-  try { child = spawn(exe, args, { detached: true, stdio: 'ignore' }); child.unref(); child.on('exit', () => { child = null; }); }
-  catch (e) { return { ok: false, err: 'Chrome לא נפתח: ' + e.message }; }
-  for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 500)); t = await targets(); if (t && t.length) return { ok: true, port: PORT, targets: t, fresh: true }; }
-  return { ok: false, err: 'Chrome נפתח אבל לא ענה' };
+  if (!components) return { ok: false, err: 'הגרסה הזאת של Recut לא מנגנת תוכן מוגן' };
+  try { await components.whenReady(); } catch (e) { return { ok: false, err: 'Widevine לא נטען: ' + ((e && e.message) || e) }; }
+  if (alive()) return { ok: true, fresh: false };
+  // the page's area = 1920x1080 real pixels (the recording's size), smaller only when the screen can't hold it (16:9 kept)
+  const d = screen.getPrimaryDisplay(), sf = d.scaleFactor || 1, wa = d.workAreaSize;
+  let w = Math.round(1920 / sf), h = Math.round(1080 / sf);
+  if (w > wa.width || h > wa.height - 48) { const k = Math.min(wa.width / w, (wa.height - 48) / h); w = Math.floor(w * k / 16) * 16; h = Math.round(w * 9 / 16); }
+  site = new BrowserWindow({ useContentSize: true, width: w, height: h, title: 'FREE TV - Recut', autoHideMenuBar: true, backgroundColor: '#000000',
+    webPreferences: { partition: 'persist:ftv', backgroundThrottling: false } });
+  site.setMenuBarVisibility(false);
+  site.on('closed', () => { site = null; });
+  site.on('page-title-updated', e => e.preventDefault());
+  site.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try { await site.loadURL(url || 'https://web.freetv.tv/'); } catch (_) {}
+  return { ok: true, fresh: true };
 }
-async function close() {
-  const v = await getJson('/json/version');
-  if (v && v.webSocketDebuggerUrl && typeof WebSocket !== 'undefined') {
-    await new Promise(resolve => { try { const ws = new WebSocket(v.webSocketDebuggerUrl); ws.onopen = () => { ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })); setTimeout(resolve, 800); }; ws.onerror = () => resolve(); setTimeout(resolve, 2500); } catch (_) { resolve(); } });
-  }
-  try { if (child) child.kill(); } catch (_) {}
-  child = null; return true;
-}
+function close() { try { if (alive()) site.destroy(); } catch (_) {} site = null; return true; }
+const frame = () => (alive() ? site.webContents.mainFrame : null);
 
-// `arm(name)` = the next screen-recording request takes the window whose title holds `name`, with the computer's sound, no picker
+// `arm()` = the next screen-recording request of the page takes this window (picture + its own sound), no picker
 function setup(arm) {
   ipcMain.handle('web:open', (_e, url) => open(String(url || '')));
-  ipcMain.handle('web:targets', () => targets());
+  ipcMain.handle('web:eval', (_e, code) => { if (!alive()) throw new Error('החלון של FREE TV נסגר'); return site.webContents.executeJavaScript(String(code), true); });
+  ipcMain.handle('web:nav', async (_e, url) => { if (!alive()) throw new Error('החלון של FREE TV נסגר'); if (!/^https:\/\/web\.freetv\.tv\//.test(String(url))) throw new Error('כתובת לא צפויה'); try { await site.loadURL(String(url)); } catch (_) {} return true; });
   ipcMain.handle('web:close', () => close());
-  ipcMain.handle('web:capture', async (e, name) => {
-    arm(String(name || ''));
+  ipcMain.handle('web:capture', async (e, echo) => {
+    if (!alive()) return { ok: false, err: 'החלון של FREE TV נסגר' };
+    arm(!!echo);
     return e.sender.executeJavaScript('window.__recutWebCapture ? window.__recutWebCapture() : false', true).catch(err => ({ ok: false, err: err && err.message }));
   });
+  app.on('before-quit', close);
 }
-module.exports = { setup, PORT };
+module.exports = { setup, frame, close, has: () => !!components };
