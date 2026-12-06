@@ -322,6 +322,9 @@ function setupIpc() {
   const PROF = path.join(app.getPath('userData'), 'profiles.json');
   let profs = null; const profLoad = () => { if (!profs) { try { profs = JSON.parse(fs.readFileSync(PROF, 'utf8')); } catch (_) { profs = {}; } } return profs; };
   ipcMain.handle('prof:get', (_e, k) => { const v = profLoad()[String(k)]; return v === undefined ? null : v; });
+  // the settings backup (Elior 6.12): the series profiles go with it
+  ipcMain.handle('prof:dump', () => profLoad());
+  ipcMain.handle('prof:load', (_e, o) => { if (!o || typeof o !== 'object') return false; const cur = profLoad(); Object.assign(cur, o); try { fs.writeFileSync(PROF + '.tmp', JSON.stringify(cur)); fs.renameSync(PROF + '.tmp', PROF); } catch (_) { return false; } return true; });
   ipcMain.handle('prof:set', (_e, k, v) => { const o = profLoad(); if (v == null) delete o[String(k)]; else o[String(k)] = v; try { fs.writeFileSync(PROF + '.tmp', JSON.stringify(o)); fs.renameSync(PROF + '.tmp', PROF); } catch (_) {} return true; });
   // the start of a saved episode (Elior 3.12: GT episode 2 began with episode 1's credits + STING+'s pages): black breaks in
   // the first 90s and the keyframe times there (a stream-copy cut can only start on one)
@@ -383,6 +386,26 @@ function setupIpc() {
       if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * 0.8) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
       fs.renameSync(tmp, file);
       return { ok: true };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // the same loudness in every saved episode / film (Elior 6.12): EBU R128 loudnorm measured first (one pass over the sound only); off by
+  // more than 1.5 LU → the sound is re-encoded with the measured values (linear - no pumping), the picture and everything else copied
+  ipcMain.handle('ff:loud', async (_e, file, target) => {
+    try {
+      const T = Math.max(-30, Math.min(-12, +target || -20));
+      if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file)) return { ok: false, err: 'bad' };
+      const run = args => new Promise(res => { let err = ''; const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', ...args], { windowsHide: true }); p.stderr.on('data', d => { err = (err + d).slice(-20000); }); p.on('error', () => res({ code: 1, err })); p.on('close', code => res({ code, err })); });
+      const m = await run(['-i', file, '-map', '0:a:0?', '-af', 'loudnorm=I=' + T + ':TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-']);
+      const js = /\{[\s\S]*"input_i"[\s\S]*?\}/.exec(m.err); if (m.code !== 0 || !js) return { ok: false, err: 'no audio' };
+      const j = JSON.parse(js[0]), I = +j.input_i;
+      if (!isFinite(I) || I < -70) return { ok: true, skip: true, i: I }; // silence / no sound: nothing to level
+      if (Math.abs(I - T) <= 1.5) return { ok: true, skip: true, i: I };
+      const tmp = file.replace(/(\.[^.]+)$/, '.loud$1');
+      const af = 'loudnorm=I=' + T + ':TP=-1.5:LRA=11:measured_I=' + j.input_i + ':measured_TP=' + j.input_tp + ':measured_LRA=' + j.input_lra + ':measured_thresh=' + j.input_thresh + ':offset=' + j.target_offset + ':linear=true';
+      const r = await run(['-i', file, '-map', '0', '-c', 'copy', '-c:a:0', 'aac', '-b:a:0', '192k', '-filter:a:0', af, '-ar:a:0', '48000', '-map_metadata', '0', '-movflags', '+faststart', tmp]);
+      if (r.code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * 0.85) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + r.code }; }
+      fs.renameSync(tmp, file);
+      return { ok: true, i: I, to: T };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
   ipcMain.handle('ff:cancel', (_e, id) => { const p = procs.get(id); if (p) p.kill(); return true; });

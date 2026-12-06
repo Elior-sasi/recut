@@ -85,6 +85,14 @@ details.mrd>.in{padding:0 14px 14px}
 .now .t{font-size:1.0625rem}
 .clock{font-size:1.75rem;font-weight:400;font-variant-numeric:tabular-nums;direction:ltr;text-align:end;margin:4px 0 12px;white-space:nowrap}
 .status{display:flex;flex-direction:column;border-top:1px solid var(--line);margin-top:20px}
+.wkax,.wkrow{display:grid;grid-template-columns:62px 1fr;gap:6px;align-items:center}.wkax{color:var(--dim,#8a8a92);font-size:.6875rem;margin-bottom:2px}.wkax div{display:flex;justify-content:space-between}
+#wkRows{display:flex;flex-direction:column;gap:5px}.wkd{font-size:.75rem;color:var(--dim,#8a8a92);line-height:1.2}.wkrow.today .wkd{font-weight:600;color:inherit}
+.wkbar{position:relative;border-radius:6px;min-height:30px;overflow:hidden;background:rgba(127,127,127,.14)}
+.wkbar button.wkev{position:absolute;display:block;height:30px;min-height:0;margin:0;box-shadow:none;min-width:44px;border-radius:5px;padding:0 4px;font:inherit;font-size:.75rem;line-height:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f3f3f3;border:0;border-inline-start:3px solid;text-align:start}
+.wkbar button.wkev.wk-tv{background:#1f4d6e;border-color:#4cc2ff}.wkbar button.wkev.wk-web{background:#2b4d2b;border-color:#6ee07a}.wkbar button.wkev.wk-vod{background:#4d3a6e;border-color:#b98cff}.wkbar button.wkev.clash{outline:2px solid #ff8a8d;outline-offset:-2px}
+.wknow{position:absolute;top:0;bottom:0;width:2px;background:#ff8a8d}
+.wkleg{display:flex;flex-wrap:wrap;gap:12px;font-size:.75rem;color:var(--dim,#8a8a92);margin-top:6px}.wkleg .wkk::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-inline-end:4px}
+.wkleg .ktv::before{background:#4cc2ff}.wkleg .kweb::before{background:#6ee07a}.wkleg .kvod::before{background:#b98cff}.wkleg .kcl::before{border:2px solid #ff8a8d;width:6px;height:6px}
 .tile{display:flex;justify-content:space-between;align-items:center;min-height:44px;border-bottom:1px solid var(--line);font-size:.9375rem}
 .tile .v{font-weight:500;text-align:end;max-width:65%;padding-block:6px}
 .tile .v.bad{color:var(--tally)}
@@ -197,6 +205,11 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
   <div id="recBox"></div>
   <div class="status" id="tiles"></div>
   <section class="block" aria-labelledby="hUp"><h2 id="hUp">הבא בתור</h2><ul class="list" id="upList"></ul></section>
+  <section class="block" aria-labelledby="hWk"><h2 id="hWk">השבוע</h2>
+    <div class="wkax" aria-hidden="true"><span></span><div><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+    <div id="wkRows" role="list" aria-labelledby="hWk"></div>
+    <div class="wkleg" aria-hidden="true"><span class="wkk ktv">שידור</span><span class="wkk kweb">FREE TV</span><span class="wkk kvod">VOD</span><span class="wkk kcl">חופף</span></div>
+    <p class="s" id="wkInfo" role="status" aria-live="polite"></p></section>
   <section class="block" id="recentCard" hidden aria-labelledby="hRecent"><h2 id="hRecent">לאחרונה</h2><ul class="list" id="recentList"></ul></section>
 </section>
 
@@ -598,6 +611,32 @@ function liveView(label, recording) {
 }
 function cdFmt(ms) { const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
 function cdText(c) { return c ? c.what + (c.at ? ' בעוד ' + cdFmt(c.at - Date.now()) : '…') + (c.then ? ' · ' + c.then : '') : ''; }
+// the week (design ב like the computer's, Elior 6.12): a row per day, 24 hours across (right = 00:00); a tap says what it is
+function renderWeek(S) {
+  const rows = $('wkRows'); if (!rows) return; rows.innerHTML = '';
+  const its = S.items || [], d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const kindTxt = { tv: 'שידור / צפייה חוזרת', web: 'FREE TV בתוך Recut', vod: 'סדרה מ-VOD' };
+  for (let k = 0; k < 7; k++) {
+    const a = new Date(d0); a.setDate(d0.getDate() + k); const A = a.getTime(), B = A + 864e5;
+    const day = its.filter(i => i.start < B && (i.end || i.start) > A).sort((x, y) => x.start - y.start);
+    const row = el('div', 'wkrow' + (k ? '' : ' today')); row.setAttribute('role', 'listitem');
+    const dl = dayLabel(A); row.appendChild(el('div', 'wkd', /\d/.test(dl) ? dl : dl + ' ' + a.getDate() + '.' + (a.getMonth() + 1)));
+    const bar = el('div', 'wkbar'); const lanes = [];
+    for (const i of day) {
+      const s0 = Math.max(A, i.start), e0 = Math.min(B, Math.max(i.end || i.start, i.start + 15 * 60e3));
+      let ln = lanes.findIndex(t => t <= s0); if (ln < 0) { ln = lanes.length; lanes.push(0); } lanes[ln] = Math.max(e0, s0 + 150 * 60e3);
+      const kd = i.wk || 'tv', b = el('button', 'wkev wk-' + kd + (i.clash ? ' clash' : ''), i.title);
+      b.style.right = ((s0 - A) / 864e5 * 100) + '%'; b.style.width = ((e0 - s0) / 864e5 * 100) + '%'; b.style.top = (3 + ln * 33) + 'px';
+      const say = i.title + ', ' + kindTxt[kd] + ', ' + hhmm(i.start) + '-' + hhmm(i.end || i.start) + (i.status === 'recording' ? ', מקליט עכשיו' : '') + (i.clash ? ', חופף ליותר מ-2 הקלטות מ-FREE TV' : '');
+      b.setAttribute('aria-label', say); b.onclick = () => { $('wkInfo').textContent = say + (i.note ? ' · ' + i.note : ''); };
+      bar.appendChild(b);
+    }
+    bar.style.height = Math.max(36, 6 + Math.max(1, lanes.length) * 33) + 'px';
+    if (!k) { const nw = el('div', 'wknow'); nw.style.right = ((Date.now() - A) / 864e5 * 100) + '%'; nw.setAttribute('aria-hidden', 'true'); bar.appendChild(nw); }
+    bar.setAttribute('aria-label', dl + ': ' + (day.length ? day.length + ' הקלטות' : 'אין הקלטות'));
+    row.appendChild(bar); rows.appendChild(row);
+  }
+}
 function renderHome() {
   const box = $('recBox'); box.innerHTML = '';
   if (S.next && !(S.next.at && S.next.at - Date.now() > 12 * 3600e3)) { // what happens next, counting down
@@ -657,6 +696,7 @@ function renderHome() {
   tile('ניווט חכם', S.ai ? 'מוכן' : 'לא מוגדר', !!S.ai);
   tile('ADB לסטרימר', S.adb ? 'מחובר' : 'לא מחובר', !!S.adb);
   if (S.health) tile('מצב התוכנה', S.health.text, S.health.ok); // the daily checks, failed uploads, crashes (Elior 6.12)
+  renderWeek(S);
   const up = $('upList'); up.innerHTML = '';
   const items = (S.items || []).filter(i => i.status !== 'recording');
   if (!items.length) up.appendChild(el('li', 'empty-note', 'אין הקלטות מתוזמנות. מתזמנים מהלוח.'));
