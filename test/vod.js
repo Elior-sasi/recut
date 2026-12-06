@@ -377,13 +377,13 @@ app.whenReady().then(() => setTimeout(async () => {
       {
         const st = window.__recutStore(); const n0 = st.items.length;
         window.__recutFilmSvc.set('סרט השירות', 'web');
-        const q1 = await window.__recutExtraCmd.catchName({ title: 'סרט השירות', movie: true, year: 2020, len: 90 });
+        const q1 = await window.__recutExtraCmd.catchName({ title: 'סרט השירות', movie: true, year: 2020, len: 90, when: Date.now() + 3600e3 });
         const it1 = st.items.find(i => i.id === q1.id);
         window.__recutFilmSvc.set('סרט אחר', '');
-        const q2 = await window.__recutExtraCmd.catchName({ title: 'סרט אחר', movie: true, len: 90 });
+        const q2 = await window.__recutExtraCmd.catchName({ title: 'סרט אחר', movie: true, len: 90, when: Date.now() + 3600e3 });
         const it2 = st.items.find(i => i.id === q2.id);
         out.filmSvc = [window.__recutFilmSvc.of('סרט השירות'), it1 && it1.svcPref, window.__recutCatchOrder(it1 || {}).join('+'), window.__recutCatchOrder(it2 || { movie: true }).join('+')].join('|');
-        st.items = st.items.filter(i => i !== it1 && i !== it2);
+        window.__recutCancelQueued(q1.id); window.__recutCancelQueued(q2.id); window.__recutFilmSvc.set('סרט השירות', ''); // saved: a pending web film left behind opened FREE TV's window in the next test
       }
       out.err = (out.err || '') + (r3.err || '');
       out.err = (r.err || '') + (r2.err || '');
