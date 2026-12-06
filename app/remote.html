@@ -608,7 +608,7 @@ function renderHome() {
     box.appendChild(liveView(r.name, true));
     const now = el('div', 'now');
     now.appendChild(el('div', 't', r.name));
-    const sub = [r.kind === 'catchup' ? 'מהצפייה החוזרת' : '', r.until ? 'עד ' + hhmm(r.until) + (S.padA ? ', כולל ' + S.padA + ' דק\' מרווח' : '') : 'בלי סוף מתוכנן'].filter(Boolean).join(' · ');
+    const sub = [r.web ? 'FREE TV בתוך Recut · חלון ' + r.web : '', r.kind === 'catchup' ? 'מהצפייה החוזרת' : '', r.until ? 'עד ' + hhmm(r.until) + (S.padA ? ', כולל ' + S.padA + ' דק\' מרווח' : '') : 'בלי סוף מתוכנן'].filter(Boolean).join(' · ');
     if (sub) now.appendChild(el('div', 's', sub));
     const clk = el('div', 'clock', hms((Date.now() - r.since) / 1000)); clk.dataset.since = r.since; clk.setAttribute('aria-label', 'משך ההקלטה'); now.appendChild(clk);
     // design ב (Elior 2.12): a wide pill with the word - red square + "עצור" + the running time
