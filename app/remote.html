@@ -86,7 +86,7 @@ details.mrd>.in{padding:0 14px 14px}
 .clock{font-size:1.75rem;font-weight:400;font-variant-numeric:tabular-nums;direction:ltr;text-align:end;margin:4px 0 12px;white-space:nowrap}
 .status{display:flex;flex-direction:column;border-top:1px solid var(--line);margin-top:20px}
 .tile{display:flex;justify-content:space-between;align-items:center;min-height:44px;border-bottom:1px solid var(--line);font-size:.9375rem}
-.tile .v{font-weight:500}
+.tile .v{font-weight:500;text-align:end;max-width:65%;padding-block:6px}
 .tile .v.bad{color:var(--tally)}
 section.block{margin-top:24px}
 ul.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
@@ -656,6 +656,7 @@ function renderHome() {
   tile('סטרימר', S.tvList && S.tvList.length ? 'מחובר' : 'לא מחובר', !!(S.tvList && S.tvList.length));
   tile('ניווט חכם', S.ai ? 'מוכן' : 'לא מוגדר', !!S.ai);
   tile('ADB לסטרימר', S.adb ? 'מחובר' : 'לא מחובר', !!S.adb);
+  if (S.health) tile('מצב התוכנה', S.health.text, S.health.ok); // the daily checks, failed uploads, crashes (Elior 6.12)
   const up = $('upList'); up.innerHTML = '';
   const items = (S.items || []).filter(i => i.status !== 'recording');
   if (!items.length) up.appendChild(el('li', 'empty-note', 'אין הקלטות מתוזמנות. מתזמנים מהלוח.'));

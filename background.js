@@ -16,7 +16,24 @@ const writeJson = (n, v) => { try { fs.writeFileSync(dataFile(n), JSON.stringify
 let settings = { tray: true, hotkey: true, wake: true, login: false };
 let tray = null, quitting = false, blockerId = null;
 
+// old diagnostics go by themselves (Elior 6.12): ADB diag files, phone thumbnails, minidumps, rotated logs older than 30 days.
+// Only inside Recut's own userData folders - never the save folder or anything of the user's.
+function cleanOld(days = 30) {
+  const lim = Date.now() - days * 864e5; let n = 0;
+  const sweep = (dir, depth) => {
+    let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of es) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 3) sweep(p, depth + 1); continue; }
+      try { if (fs.statSync(p).mtimeMs < lim) { fs.unlinkSync(p); n++; } } catch (_) {}
+    }
+  };
+  for (const d of ['adb-diag', 'thumbs', path.join('Crashpad', 'reports'), path.join('Crashpad', 'completed')]) sweep(dataFile(d), 0);
+  for (const f of ['ui-trace.log.old', 'crash.log.old', 'health.log.old', 'epg-channels.json', 'epg-channels-v2.json']) try { const p = dataFile(f); if (fs.statSync(p).mtimeMs < lim) { fs.unlinkSync(p); n++; } } catch (_) {}
+  return n;
+}
 function setup(getWin, iconDir) {
+  setTimeout(() => { try { cleanOld(); } catch (_) {} }, 90e3); setInterval(() => { try { cleanOld(); } catch (_) {} }, 864e5);
   const show = () => { const w = getWin(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); };
 
   /* ---------- tray: Recut keeps running (and keeps its schedule) when the window is closed ---------- */
