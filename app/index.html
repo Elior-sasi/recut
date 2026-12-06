@@ -5034,7 +5034,11 @@ if (NATIVE_APP) (() => {
   const webAny = () => webRuns.some(Boolean);
   const WEB_CSS = '.ui-player-gui-unmute,.ui-player__overlay-controls,.ui-player-gui-controls,.ui-player-gui-skip__buttons{display:none!important}' +
     'video.ui-player__video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important}' +
-    'html,body,.ui-player,.ui-player *{cursor:none!important;overflow:hidden!important}';
+    'html,body,.ui-player,.ui-player *{cursor:none!important;overflow:hidden!important}' +
+    // no subtitles in the recording (Elior 6.12; burned into the picture = nothing to do): the browser's own cues and the
+    // players' subtitle layers (the video is put over everything, but a layer could still sit on top)
+    'video::cue{opacity:0!important;color:transparent!important;background:transparent!important}' +
+    '.shaka-text-container,.vjs-text-track-display,[class*="subtitle" i]:not(video),[class*="caption" i]:not(video){display:none!important}';
   const WEB_V = "document.querySelector('video.ui-player__video')";
   const wsl = ms => new Promise(r => setTimeout(r, ms));
   async function webCdp(n) {
@@ -5096,7 +5100,7 @@ if (NATIVE_APP) (() => {
         if (!dur) return resolve({ ok: false, err: 'לא התחיל להתנגן באתר' });
         if (o.aborted()) return resolve({ ok: false, err: 'בוטל', aborted: true });
         // held at 00:00 (8.12 live: the site played on by itself - the recording began with the film already running), the picture alone on the whole window
-        await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;{const k=document.getElementById('recut-black');if(k)k.remove()}if(!v.__recutH){v.__recutH=1;v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now();try{let k=document.getElementById('recut-black');if(!k){k=document.createElement('div');k.id='recut-black';k.style.cssText='position:fixed;inset:0;background:#000;z-index:2147483647';document.documentElement.appendChild(k)}}catch(_){}})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
+        await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;{const k=document.getElementById('recut-black');if(k)k.remove()}if(!v.__recutH){v.__recutH=1;v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now();try{let k=document.getElementById('recut-black');if(!k){k=document.createElement('div');k.id='recut-black';k.style.cssText='position:fixed;inset:0;background:#000;z-index:2147483647';document.documentElement.appendChild(k)}}catch(_){}})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;const tt=v.textTracks;if(tt){const off=()=>{for(const t of tt)t.mode='disabled'};off();if(!v.__recutTT){v.__recutTT=1;tt.addEventListener('addtrack',off);tt.addEventListener('change',()=>{for(const t of tt)if(t.mode!=='disabled')t.mode='disabled'})}}let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
         await C.ev("new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.currentTime<0.3&&v.readyState>=3&&!v.seeking)return r(true);if(++n>40)return r(false);setTimeout(f,250)};f()})");
         // the window's capture: the one already open (a series' next episode), else a new one
         const W = webCaps[C.n];
