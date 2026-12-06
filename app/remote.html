@@ -395,6 +395,7 @@ const iconBtn = (name, label, cls, aria) => { const b = el('button', cls || '');
 fillIcons(document);
 
 const pad2 = n => String(n).padStart(2, '0');
+const heN = (n, one, many, fem) => (+n === 1 ? one + (fem ? ' אחת' : ' אחד') : n + ' ' + many); // 1 = "פרק אחד", else "2 פרקים" (Elior 6.12)
 // Elior 2.12: day / hour / minute lists instead of the browser's date-time field (like the computer's VOD form)
 function vdWhenFill() {
   const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'], d0 = new Date(); d0.setHours(12, 0, 0, 0);
@@ -906,7 +907,7 @@ async function vdOpen(h) {
   $('vdCropL').hidden = movie; $('vdCrop').checked = false; vdWhenFill(); $('vdSvcL').hidden = !movie; $('vdSvc').value = '';
   if (movie) vdCall('svcOf', { title: h.title }).then(r => { if (r && r.ok && VD.hit === h) $('vdSvc').value = r.v || ''; }).catch(() => {});
   $('vdDubL').hidden = true; // only after "בדוק ב-STING+" found both versions (Elior 2.12)
-  if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + VD.runtime + ' דקות'; return; }
+  if (movie) { if (VD.runtime) $('vdMeta').textContent += ' · ' + heN(VD.runtime, 'דקה', 'דקות', 1); return; }
   for (const sn of (d.ok ? d.seasons : [])) { const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.onclick = () => vdSeason(sn.n); $('vdSeasons').appendChild(b); }
   if (d.ok && d.seasons.length) vdSeason(d.seasons[0].n);
 }
@@ -937,8 +938,8 @@ $('vdSting').onclick = async () => {
   const r = await vdCall('vpCheck', { title: VD.hit.title, S: VD.S, movie, year: VD.hit.year });
   $('vdSting').disabled = false;
   if (!r.ok) { $('vdChk').textContent = r.err || 'הבדיקה לא הצליחה'; return; }
-  if (movie) { VD.movieMin = r.min; $('vdChk').textContent = 'נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : '') + (r.both ? ' · יש מדובב ומתורגם - בחר גרסה' : r.dubNote ? ' · ' + r.dubNote : ''); $('vdDubL').hidden = !r.both; if (r.both) $('vdDub').value = r.dub || ''; return; }
-  VD.have = r.list || []; $('vdChk').textContent = VD.have.length ? 'ב-⁨STING+⁩: ' + VD.have.length + ' פרקים בעונה ' + VD.S : 'לא מצאתי את עונה ' + VD.S + ' ב-⁨STING+⁩'; vdEps();
+  if (movie) { VD.movieMin = r.min; $('vdChk').textContent = 'נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + heN(r.min, 'דקה', 'דקות', 1) : '') + (r.both ? ' · יש מדובב ומתורגם - בחר גרסה' : r.dubNote ? ' · ' + r.dubNote : ''); $('vdDubL').hidden = !r.both; if (r.both) $('vdDub').value = r.dub || ''; return; }
+  VD.have = r.list || []; $('vdChk').textContent = VD.have.length ? 'ב-⁨STING+⁩: ' + heN(VD.have.length, 'פרק', 'פרקים') + ' בעונה ' + VD.S : 'לא מצאתי את עונה ' + VD.S + ' ב-⁨STING+⁩'; vdEps();
 };
 // Elior 2.12: the pressed button itself shows it worked (green "✓ …"); a queued film's button cancels it on a second press
 const okBtn = (b, txt, keep) => { if (!b.dataset.lbl) b.dataset.lbl = b.textContent; b.textContent = txt; b.classList.add('queued'); clearTimeout(b._qt); if (!keep) b._qt = setTimeout(() => okReset(b), 6000); };
@@ -983,7 +984,7 @@ async function loadLib() {
   let r; try { r = await (await api('library')).json(); } catch (e) { $('libInfo').textContent = e.message; return; }
   if (!r.ok) { $('libInfo').textContent = r.err || 'לא הצלחתי לקרוא את התיקייה'; return; }
   const total = r.files.reduce((t, f) => t + f.size, 0);
-  $('libInfo').textContent = r.files.length ? r.files.length + ' קבצים בתיקייה "' + r.dir + '" · ' + size(total) : 'אין עדיין קבצים בתיקייה "' + r.dir + '".';
+  $('libInfo').textContent = r.files.length ? heN(r.files.length, 'קובץ', 'קבצים') + ' בתיקייה "' + r.dir + '" · ' + size(total) : 'אין עדיין קבצים בתיקייה "' + r.dir + '".';
   // grouped by series and season, with the episodes missing in between (Elior 1.12, feature 7)
   const EPR = /(?:^|\/)([^/]+?) - עונה (\d+) פרק (\d+)/;
   const groups = new Map(), other = [];
@@ -997,7 +998,7 @@ async function loadLib() {
     const h = el('li', 'lgrp'); h.setAttribute('role', 'presentation');
     const hd = el('div'); hd.appendChild(el('b', '', g.show + ' · עונה ' + g.S));
     const nums = txt => { const b = document.createElement('bdi'); b.dir = 'ltr'; b.textContent = txt; return b; };
-    const mm = el('div', 'm', have.size + ' פרקים: '); mm.appendChild(nums(runs([...have].sort((a, b) => a - b)))); hd.appendChild(mm);
+    const mm = el('div', 'm', heN(have.size, 'פרק', 'פרקים') + ': '); mm.appendChild(nums(runs([...have].sort((a, b) => a - b)))); hd.appendChild(mm);
     if (miss.length) { const ms = el('div', 'm lmiss', 'חסרים: '); ms.appendChild(nums(runs(miss))); hd.appendChild(ms); }
     h.appendChild(hd); ordered.push(h); g.list.forEach(f => ordered.push(f));
   }

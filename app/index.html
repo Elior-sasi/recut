@@ -919,6 +919,8 @@ if (NATIVE_APP) {
 
 /* ---------- helpers ---------- */
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+// Hebrew counts (Elior 6.12): 1 = the noun + אחד / אחת ("פרק אחד", "דקה אחת"), 2 and up = the digits + the plural ("2 פרקים")
+const heN = (n, one, many, fem) => (+n === 1 ? one + (fem ? ' אחת' : ' אחד') : n + ' ' + many);
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 /* Elior 2.12: day / hour / minute lists instead of the browser's date and time fields (like the VOD form) */
 const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
@@ -2022,7 +2024,7 @@ function startVU(stream, card) {
         const nextS = i + 1 < marks.length ? marks[i + 1].s : n, mid = (m.s + nextS) / 2 / Math.max(n, 1) * 100;
         const sp = document.createElement('span'); sp.textContent = m.label; sp.style.left = Math.min(92, Math.max(0, mid - 4)) + '%'; labs.appendChild(sp);
       });
-      cv.setAttribute('aria-label', 'מפת הקול: ' + Math.round(n / 60) + ' דקות' + (marks.length ? ', ' + marks.map(m => m.label).join(', ') : ''));
+      cv.setAttribute('aria-label', 'מפת הקול: ' + heN(Math.round(n / 60), 'דקה', 'דקות', 1) + (marks.length ? ', ' + marks.map(m => m.label).join(', ') : ''));
     };
     (function loop() {
       if (!card.isConnected) { ac.close().catch(() => {}); return; }
@@ -3499,9 +3501,9 @@ async function addClipCard(blob, mime, fps, srcLabel, hasAudio, recSec = 0, preN
       }
       markPartSel();
     }
-    if (band) { if (!quiet) status('📼 ' + eps.length + ' פרקים נשלחו לרשימת הפרקים - לחיצה על פרק בפס שמתחת לציר בוחרת אותו', 'ok'); return; }
+    if (band) { if (!quiet) status('📼 ' + (eps.length === 1 ? 'פרק אחד נשלח' : eps.length + ' פרקים נשלחו') + ' לרשימת הפרקים - לחיצה על פרק בפס שמתחת לציר בוחרת אותו', 'ok'); return; }
     eps.slice(0, -1).forEach(([, b]) => { const mk = document.createElement('div'); mk.className = 'admk'; mk.title = 'סוף פרק ב-' + fmtTime(b); mk.style.left = (b / dur * 100) + '%'; mk.style.width = '0.4%'; mk.style.background = '#4d8dff'; tl.appendChild(mk); });
-    status('📼 ' + eps.length + ' פרקים נשלחו לרשימת הפרקים (הקווים הכחולים = גבולות בין פרקים)', 'ok');
+    status('📼 ' + (eps.length === 1 ? 'פרק אחד נשלח' : eps.length + ' פרקים נשלחו') + ' לרשימת הפרקים (הקווים הכחולים = גבולות בין פרקים)', 'ok');
   };
 
   const inExt = opts.inExt || (mime.includes('mp4') ? 'mp4' : 'webm');
@@ -4411,7 +4413,7 @@ if (NATIVE_APP) (() => {
       const what = { 'page-gone': 'קריסה', 'app-died': 'התוכנה נסגרה באמצע', 'hung-kill': 'תקיעה - נטען מחדש', 'no-beat': 'לא הגיב' };
       const c = i.canary;
       $('wdSum').textContent = 'גרסה ' + i.version + (i.good === i.version ? ' (נבדקה אצלך)' : ' (עוד לא נבדקה אצלך' + (i.good ? ', האחרונה שנבדקה: ' + i.good : '') + ')')
-        + ' · ב-7 הימים האחרונים: ' + i.crashes7 + ' קריסות, ' + i.hangs7 + ' תקיעות' + (its.length ? ', ' + okN + ' מתוך ' + its.length + ' הקלטות מתוזמנות הצליחו' : '')
+        + ' · ב-7 הימים האחרונים: ' + i.crashes7 + ' קריסות, ' + i.hangs7 + ' תקיעות' + (its.length === 1 ? ', ההקלטה המתוזמנת ' + (okN ? 'הצליחה' : 'לא הצליחה') : its.length ? ', ' + okN + ' מתוך ' + its.length + ' הקלטות מתוזמנות הצליחו' : '')
         + ' · הקלטת בדיקה: ' + (c ? (c.ok ? 'תקינה' : 'נכשלה - ' + c.why) + ' (' + when(c.t) + ')' : 'עוד לא רצה')
         + ' · זיכרון עכשיו: ' + Math.round(((i.mem.page || 0) + (i.mem.main || 0) + (i.mem.gpu || 0) + (i.mem.other || 0))) + 'MB'
         + ((i.bad || []).length ? ' · גרסאות שדולגו כי לא היו יציבות: ' + i.bad.join(', ') : '');
@@ -4776,7 +4778,7 @@ if (NATIVE_APP) (() => {
           }
         }
         f.lastCheck = Date.now();
-        f.note = !r.ok ? r.err : (fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : '');
+        f.note = !r.ok ? r.err : (fresh.length === 1 ? 'נמצא פרק חדש אחד' : fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : '');
         if (fresh.length) {
           const eps = fresh.map(x => x.ep).sort((a, b) => a - b), L = (fresh[0].min || 45) * 60;
           const P = { name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, svc };
@@ -4786,7 +4788,7 @@ if (NATIVE_APP) (() => {
         save();
       }
     } finally { followBusy = false; renderFollow(); }
-    return { ok: true, msg: found ? 'נמצאו ' + found + ' פרקים חדשים - נכנסו לתור' : 'אין פרקים חדשים' };
+    return { ok: true, msg: found === 1 ? 'נמצא פרק חדש אחד - נכנס לתור' : found ? 'נמצאו ' + found + ' פרקים חדשים - נכנסו לתור' : 'אין פרקים חדשים' };
   }
   window.__recutFollow = {
     add: f => { if (!f || !f.title) return { ok: false, err: 'חסר שם' }; if (!store.follow.some(x => norm2(x.title) === norm2(f.title))) store.follow.push({ id: uid(), title: f.title, tmdb: f.tmdb || null, S: +f.S || 1, poster: f.poster || '', fromEp: +f.fromEp || 1, added: Date.now() }); save(); renderFollow(); return { ok: true, msg: 'במעקב: ' + f.title + ' - Recut יבדוק כל לילה אם עלו פרקים חדשים' }; },
@@ -6280,7 +6282,7 @@ if (NATIVE_APP) (() => {
       }
       empty = 0;
       vStat('🤖 צעד ' + step + ': ' + (r.say || '') + ' (' + r.keys.join(' ') + ')');
-      if (it) { it.note = 'ניווט AI: צעד ' + step + ' - ' + (r.say ? r.say + ' ' : '') + '(' + r.keys.join(' ') + ')' + (r.rl ? ' · Gemini ביקש להאט ' + r.rl + ' פעמים' : ''); save(); }
+      if (it) { it.note = 'ניווט AI: צעד ' + step + ' - ' + (r.say ? r.say + ' ' : '') + '(' + r.keys.join(' ') + ')' + (r.rl ? ' · Gemini ביקש להאט ' + heN(r.rl, 'פעם', 'פעמים', 1) : ''); save(); }
       const kr = await R.tv.keys(r.keys, host);
       if (kr && kr.ok === false) return { ok: false, err: 'הסטרימר לא קיבל את הלחיצות: ' + (kr.err || '') };
       hist.push(...r.keys);
@@ -6462,13 +6464,13 @@ if (NATIVE_APP) (() => {
     if (h.key && window.__recutYesLearn) window.__recutYesLearn(h, VP.detail); // yes's own spelling, in the background
     if (h.media === 'movie') {
       const rt = VP.detail && VP.detail.runtime;
-      $('vpMeta').textContent = 'סרט' + (h.year ? ' · ' + h.year : '') + (rt ? ' · ' + rt + ' דקות' : '');
+      $('vpMeta').textContent = 'סרט' + (h.year ? ' · ' + h.year : '') + (rt ? ' · ' + heN(rt, 'דקה', 'דקות', 1) : '');
       $('vpAll').hidden = true; vpRecReset();
       return;
     }
     $('vpAll').hidden = false;
     const seasons = (VP.detail && VP.detail.seasons) || [];
-    $('vpMeta').textContent = 'סדרה' + (h.year ? ' · ' + h.year : '') + (seasons.length ? ' · ' + seasons.length + ' עונות' : '');
+    $('vpMeta').textContent = 'סדרה' + (h.year ? ' · ' + h.year : '') + (seasons.length ? ' · ' + heN(seasons.length, 'עונה', 'עונות', 1) : '');
     for (const sn of seasons) {
       const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
       b.onclick = () => vpSeason(sn.n);
@@ -6519,11 +6521,11 @@ if (NATIVE_APP) (() => {
     VP.svc = 'sting';
     if (movie) {
       const both = bothVersions(r.versions);
-      $('vpCheck').textContent = '✅ נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + r.min + ' דקות' : '') + (both ? ' · יש מדובב ומתורגם - בחר גרסה' : r.dubNote ? ' · ' + r.dubNote : '');
+      $('vpCheck').textContent = '✅ נמצא ב-⁨STING+⁩' + (r.min ? ' · ' + heN(r.min, 'דקה', 'דקות', 1) : '') + (both ? ' · יש מדובב ומתורגם - בחר גרסה' : r.dubNote ? ' · ' + r.dubNote : '');
       VP.movieMin = r.min; if (both) dubShow(VP.hit.title); else $('vpDub').hidden = true; return;
     }
     VP.have = r.list || [];
-    $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨STING+⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨STING+⁩';
+    $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨STING+⁩: ' + heN(VP.have.length, 'פרק', 'פרקים') + ' בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨STING+⁩';
     vpRenderEps();
   };
   $('vpFtv').onclick = async () => {
@@ -6538,9 +6540,9 @@ if (NATIVE_APP) (() => {
     $('vpFtv').disabled = false;
     if (!r.ok) { $('vpCheck').textContent = '⚠️ ⁨FREE TV⁩: ' + r.err; return; }
     VP.svc = 'ftv'; svcRemember(VP.hit.title, 'ftv');
-    if (movie) { $('vpCheck').textContent = '✅ נמצא ב-⁨FREE TV⁩' + (r.min ? ' · ' + r.min + ' דקות' : ''); VP.movieMin = r.min; return; }
+    if (movie) { $('vpCheck').textContent = '✅ נמצא ב-⁨FREE TV⁩' + (r.min ? ' · ' + heN(r.min, 'דקה', 'דקות', 1) : ''); VP.movieMin = r.min; return; }
     VP.have = r.list || [];
-    $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨FREE TV⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨FREE TV⁩';
+    $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨FREE TV⁩: ' + heN(VP.have.length, 'פרק', 'פרקים') + ' בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨FREE TV⁩';
     vpRenderEps();
   };
   function vpFill() { // the picked series → the recording form below
@@ -6857,7 +6859,7 @@ if (NATIVE_APP) (() => {
           item.note = 'לא נמצא (' + errs.join(' · ') + ') - ינסה שוב ב-' + hhmm(item.start); item.vod = P; save(); navDone();
           vStat('⏳ ' + item.note); return;
         }
-        fail('לא נמצא אחרי ' + P.navTries + ' ניסיונות: ' + errs.join(' · ')); return;
+        fail('לא נמצא אחרי ' + heN(P.navTries, 'ניסיון', 'ניסיונות') + ': ' + errs.join(' · ')); return;
       }
       else vStat('ℹ️ ' + errs.join(' · ') + ' - עובר לניווט AI');
     }
@@ -7510,7 +7512,7 @@ if (NATIVE_APP) (() => {
       if (v.item) { v.item.status = 'done'; v.item.note = 'הושהתה'; save(); }
       showPaused();
       if (!Nlim) { vStat('⏸ הסדרה הושהתה לפני שפרק הסתיים - לא נשמר פרק. "המשך סדרה" יתחיל מפרק ' + (rest[0] || v.E0) + '.'); return; }
-      vStat('⏸ הסדרה הושהתה אחרי ' + Nlim + ' פרקים. מפצל ושומר אותם…');
+      vStat('⏸ הסדרה הושהתה אחרי ' + heN(Nlim, 'פרק', 'פרקים') + '. מפצל ושומר ' + (Nlim === 1 ? 'אותו' : 'אותם') + '…');
     }
     const more = v && v.runs && v.P && v.P.runIx + 1 < v.runs.length && !v.userStop;
     if (v && v.item && !more) { v.item.status = card ? 'done' : 'failed'; save(); }
@@ -7644,15 +7646,15 @@ if (NATIVE_APP) (() => {
       try { const st = (v.stopsRaw || []).filter(([x]) => x >= a && x < b).map(([x, y]) => [x - a, Math.min(y, b) - a]); if (st.length) (window.__recutStalls = window.__recutStalls || {})[epKey(v.name, nums[i][0], nums[i][1])] = st; } catch (_) {}
       addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: v.crop ? { type: 'auto' } : null, stretch: 0, mode: 'smart', precise: false, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
-    if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + opens.length + ' פרקים - הגבולות לפיו');
+    if (opens) vStat('🎵 נמצא שיר פתיחה שחוזר ב-' + heN(opens.length, 'פרק', 'פרקים') + ' - הגבולות לפיו');
     try { // Elior 2.12: this recording is deleted once every episode from it is saved, checked and in Drive
       const raw = RAW_BY_BLOB.get(card.srcBlob) || card.clipRaw;
       const keys = nums.slice(0, eps.length).map(([S2, E2]) => epKey(v.name, S2, E2));
       if (raw && window.__recutRawDelReg) window.__recutRawDelReg(raw, keys);
     } catch (_) {}
     card.markParts(eps, nums.slice(0, eps.length).map(([, E2]) => 'פרק ' + E2));
-    vStat('✅ ' + eps.length + ' פרקים מוכנים ברשימת הפרקים' + (opens ? ' (גבולות לפי שיר הפתיחה)' : '') + ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
-    notify('Recut - הסדרה הוקלטה', v.name + ': ' + eps.length + ' פרקים');
+    vStat('✅ ' + (eps.length === 1 ? 'פרק אחד מוכן' : eps.length + ' פרקים מוכנים') + ' ברשימת הפרקים' + (opens ? ' (גבולות לפי שיר הפתיחה)' : '') + ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
+    notify('Recut - הסדרה הוקלטה', v.name + ': ' + heN(eps.length, 'פרק', 'פרקים'));
     if ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir) document.getElementById('qsaveall').click();
     nextRun(v);
   }
@@ -7859,7 +7861,7 @@ if (NATIVE_APP) (() => {
   $('tvCatchGo').onclick = () => {
     const n = queueCatch([...catchSel.values()]);
     catchSel.clear(); catchTitle = null; syncCatchBar(); renderGuide();
-    $('tvMsg').textContent = n ? '↺ ' + n + ' תוכניות בתור להקלטה מקאצ\'אפ, אחת אחרי השנייה (לשונית "מתוזמנות").' : 'הכל כבר בתור.';
+    $('tvMsg').textContent = n === 1 ? '↺ תוכנית אחת בתור להקלטה מקאצ\'אפ (לשונית "מתוזמנות").' : n ? '↺ ' + n + ' תוכניות בתור להקלטה מקאצ\'אפ, אחת אחרי השנייה (לשונית "מתוזמנות").' : 'הכל כבר בתור.';
   };
   $('tvCatchClear').onclick = () => { catchSel.clear(); catchTitle = null; syncCatchBar(); renderGuide(); };
   $('tvCatchAll').onclick = async () => {
@@ -8216,7 +8218,7 @@ if (NATIVE_APP) (() => {
     const ep = $('tvFindEp').value.trim();
     const r = await window.__recutUi.find(undefined, t, /^\d+$/.test(ep) ? 'פרק ' + ep : ep, m => { $('tvStat').textContent = '⏳ ' + m; });
     $('tvFindAdb').disabled = false;
-    $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + r.min + ' דקות)' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
+    $('tvStat').textContent = r.ok ? '✅ הסמן על ' + (r.tileTitle || 'הפרק') + (r.min ? ' (' + heN(r.min, 'דקה', 'דקות', 1) + ')' : '') + ' - לא נלחץ OK' : '⚠️ ' + r.err;
   };
   // a film, for testing (Elior 2.12): search → the VOD row → the film's page; stops there, "לצפייה" isn't pressed
   $('tvFindFilm').onclick = async () => {
@@ -8226,7 +8228,7 @@ if (NATIVE_APP) (() => {
     $('tvFindFilm').disabled = true;
     const r = await window.__recutUi.find(undefined, t, '', m => { $('tvStat').textContent = '⏳ ' + m; }, { movie: true, dub: window.__recutDub ? window.__recutDub.of(t) : '' }).catch(e => ({ ok: false, err: e.message }));
     $('tvFindFilm').disabled = false;
-    $('tvStat').textContent = r.ok ? '✅ בדף הסרט: ' + (r.tileTitle || t) + (r.min ? ' (' + r.min + ' דקות)' : '') + (r.dubNote ? ' · ' + r.dubNote : '') + ' - "לצפייה" לא נלחץ' : '⚠️ ' + r.err;
+    $('tvStat').textContent = r.ok ? '✅ בדף הסרט: ' + (r.tileTitle || t) + (r.min ? ' (' + heN(r.min, 'דקה', 'דקות', 1) + ')' : '') + (r.dubNote ? ' · ' + r.dubNote : '') + ' - "לצפייה" לא נלחץ' : '⚠️ ' + r.err;
   };
   // the capture card's sound can go dead (seen: digital silence on every channel until the streamer's HDMI was replugged).
   // Toggling the streamer's surround setting makes it set up its HDMI sound again - the same as a replug, without the cable.
@@ -8535,7 +8537,7 @@ if (NATIVE_APP) (() => {
   }
   const gbs = b => (b / 1e9 >= 100 ? Math.round(b / 1e9) : (b / 1e9).toFixed(1)) + 'GB';
   async function diskTick() {
-    if (cfg.rawAuto && outDir) { const r = await cleanRaws(true); if (r.n) notify('Recut - פינוי מקום', 'נמחקו ' + r.n + ' הקלטות גולמיות שכבר נשמרו מהן פרקים (' + gbs(r.bytes) + ')'); }
+    if (cfg.rawAuto && outDir) { const r = await cleanRaws(true); if (r.n) notify('Recut - פינוי מקום', (r.n === 1 ? 'נמחקה הקלטה גולמית אחת שכבר נשמרו ממנה פרקים (' : 'נמחקו ' + r.n + ' הקלטות גולמיות שכבר נשמרו מהן פרקים (') + gbs(r.bytes) + ')'); }
     const p = window.__recutDiskPath; if (!p) return;
     const free = await R.bg.diskFree(p); if (free == null) return;
     if (!$('paneSet').hidden) renderDisk(free);
@@ -8543,7 +8545,7 @@ if (NATIVE_APP) (() => {
     if (free < cfg.lowGb * 1e9 && LS.get('recutLowWarn', '') !== day) {
       LS.set('recutLowWarn', day);
       const used = raws.filter(r => r.used), sz = used.reduce((t, r) => t + (r.size || 0), 0);
-      notify('Recut - הדיסק מתמלא', 'נשארו ' + gbs(free) + '.' + (used.length ? ' אפשר לפנות ' + gbs(sz) + ' מ-' + used.length + ' הקלטות גולמיות שכבר שמרת מהן פרקים (📺 ← הגדרות ← מקום בדיסק).' : ''));
+      notify('Recut - הדיסק מתמלא', 'נשארו ' + gbs(free) + '.' + (used.length ? ' אפשר לפנות ' + gbs(sz) + (used.length === 1 ? ' מהקלטה גולמית אחת שכבר שמרת ממנה פרקים' : ' מ-' + used.length + ' הקלטות גולמיות שכבר שמרת מהן פרקים') + ' (📺 ← הגדרות ← מקום בדיסק).' : ''));
     }
   }
   setInterval(diskTick, 10 * 60e3); setTimeout(diskTick, 60e3);
@@ -8577,9 +8579,9 @@ if (NATIVE_APP) (() => {
   $('dkCleanUsed').onclick = async () => {
     const used = raws.filter(r => r.used && !inQueue(r.name));
     if (!used.length) { $('dkFree').textContent = 'אין הקלטות גולמיות שכבר נשמרו מהן פרקים.'; return; }
-    if (!confirm('למחוק ' + used.length + ' הקלטות גולמיות שכבר נשמרו מהן פרקים (' + gbs(used.reduce((t, r) => t + (r.size || 0), 0)) + ')?\nהפרקים השמורים לא נמחקים.')) return;
+    if (!confirm((used.length === 1 ? 'למחוק הקלטה גולמית אחת שכבר נשמרו ממנה פרקים (' : 'למחוק ' + used.length + ' הקלטות גולמיות שכבר נשמרו מהן פרקים (') + gbs(used.reduce((t, r) => t + (r.size || 0), 0)) + ')?\nהפרקים השמורים לא נמחקים.')) return;
     const r = await cleanRaws(false); renderRawList(); renderDisk();
-    $('dkFree').textContent = 'נמחקו ' + r.n + ' הקלטות (' + gbs(r.bytes) + ').';
+    $('dkFree').textContent = (r.n === 1 ? 'נמחקה הקלטה אחת (' : 'נמחקו ' + r.n + ' הקלטות (') + gbs(r.bytes) + ').';
   };
 
   /* ---------- Google Drive ---------- */
@@ -8611,7 +8613,7 @@ if (NATIVE_APP) (() => {
       const res = await R.trimEnd(p, cut);
       const log = LS.get('recutChecks', []);
       log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף STING+ בסוף: ' + Math.round(r.dur - cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
-      if (res && res.ok) notify('Recut - הסוף תוקן', name + ': נחתכו ' + Math.round(r.dur - cut) + ' שניות של דף STING+ אחרי הפרק');
+      if (res && res.ok) notify('Recut - הסוף תוקן', name + ': ' + (Math.round(r.dur - cut) === 1 ? 'נחתכה שנייה אחת' : 'נחתכו ' + Math.round(r.dur - cut) + ' שניות') + ' של דף STING+ אחרי הפרק');
       return res && res.ok ? r.dur - cut : null;
     } catch (_) { return null; }
   }
@@ -8637,7 +8639,7 @@ if (NATIVE_APP) (() => {
       const cut = ok != null ? ok : start;
       const log = LS.get('recutChecks', []);
       log.push({ name, t: Date.now(), ok: !!(res && res.ok), why: 'דף STING+ בהתחלה: ' + Math.round(cut) + ' שנ\'' + (res && res.ok ? ' נחתכו' : ' - החיתוך נכשל') }); LS.set('recutChecks', log.slice(-80));
-      if (res && res.ok) notify('Recut - ההתחלה תוקנה', name + ': נחתכו ' + Math.round(cut) + ' שניות לפני הפרק (דף STING+' + (lastPage > 4 ? ' וסוף הפרק הקודם' : '') + ')');
+      if (res && res.ok) notify('Recut - ההתחלה תוקנה', name + ': ' + (Math.round(cut) === 1 ? 'נחתכה שנייה אחת' : 'נחתכו ' + Math.round(cut) + ' שניות') + ' לפני הפרק (דף STING+' + (lastPage > 4 ? ' וסוף הפרק הקודם' : '') + ')');
       return res && res.ok ? cut : null;
     } catch (_) { return null; }
   }
