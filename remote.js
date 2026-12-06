@@ -22,6 +22,9 @@ function ffPath() {
 function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, epg, ipcMain, drive }) {
   let server = null, cfg = Object.assign({ port: 18090, token: '' }, readJson('remote.json', {}));
   if (!cfg.token) { cfg.token = crypto.randomBytes(18).toString('base64url'); writeJson('remote.json', cfg); }
+  // the key the phone notifications' buttons carry (Elior 6.12): it goes through ntfy's server, so it can only stop a recording /
+  // run a failed one again - never the remote's own token
+  if (!cfg.actKey) { cfg.actKey = crypto.randomBytes(12).toString('base64url'); writeJson('remote.json', cfg); }
   let state = { ok: false }, frame = null, frameAt = 0, wantUntil = 0, diskPath = '', fastUntil = 0, fastOn = false;
   const waiting = new Map();
   let seq = 0;
@@ -35,7 +38,7 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
   let pin = null, pinBad = 0;
   ipcMain.handle('remote:pin', () => { pin = { code: String(crypto.randomInt(100000, 1000000)), until: Date.now() + 10 * 60e3 }; pinBad = 0; return pin.code; });
   ipcMain.handle('remote:newToken', () => { cfg.token = crypto.randomBytes(18).toString('base64url'); writeJson('remote.json', cfg); return info(); });
-  ipcMain.handle('remote:push', (_e, topic, title, body) => push(topic, title, body));
+  ipcMain.handle('remote:push', (_e, topic, title, body, o) => push(topic, title, body, o));
 
   // commands that change the schedule are carried out by the page
   const LONG = { vpCheck: 180000, uiType: 120000, vodStart: 60000 }; // these move around the TV for a while
@@ -126,6 +129,15 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
     // the video player can't send headers: the token rides in the query for this one
     // iPhone Shortcuts (Control Center / Action button / Siri): one plain GET, answer as short text to show or speak
     const QUICK = { '/api/quick/stop': ['stop', {}], '/api/quick/rec': ['recNow', {}], '/api/quick/pause': ['vodPause', { when: 'end' }], '/api/quick/pausenow': ['vodPause', { when: 'now' }], '/api/quick/resume': ['vodResume', {}] };
+    // a notification's button: stop that recording / run that failed item again
+    const ACT = { '/api/act/stop': 'cancel', '/api/act/retry': 'retryItem' };
+    if (ACT[p]) {
+      const txt = (code, t) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(t); };
+      const k = Buffer.from(String(u.searchParams.get('k') || '')), want = Buffer.from(cfg.actKey);
+      if (!(k.length === want.length && crypto.timingSafeEqual(k, want))) { txt(401, 'הכפתור לא תקף'); return; }
+      const r = await ask(ACT[p], { id: String(u.searchParams.get('id') || '').slice(0, 40) });
+      txt(200, r.ok ? (r.msg || 'בוצע') : (r.err || 'לא הצליח')); return;
+    }
     if (QUICK[p]) {
       const txt = (code, t) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(t); };
       if (!tokenOk(req, u.searchParams.get('t'))) { txt(401, 'קוד השלט לא תקף - העתק שוב את הקישור מאפליקציית Recut'); return; }
@@ -236,10 +248,17 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
   }
 
   // phone notifications through ntfy (free app). JSON publishing keeps Hebrew titles intact.
-  function push(topic, title, body2) {
+  function push(topic, title, body2, o) {
     return new Promise(resolve => {
       if (!topic || !/^[\w-]{6,64}$/.test(topic)) { resolve(false); return; }
-      const data = Buffer.from(JSON.stringify({ topic, title: String(title || '').slice(0, 200), message: String(body2 || ' ').slice(0, 1000), tags: ['tv'] }));
+      const msg = { topic, title: String(title || '').slice(0, 200), message: String(body2 || ' ').slice(0, 1000), tags: ['tv'] };
+      // buttons (Elior 6.12): the phone calls Recut itself - Tailscale's address first (works away from home too), else the home network's
+      if (o && server && (o.stop || o.retry)) {
+        const ips = lanIps(), ip = ips.find(a => a.startsWith('100.')) || ips[0];
+        const id = encodeURIComponent(String(o.stop || o.retry)), base = 'http://' + ip + ':' + cfg.port + '/api/act/';
+        if (ip) msg.actions = [o.stop ? { action: 'http', label: 'עצור', url: base + 'stop?id=' + id + '&k=' + cfg.actKey, method: 'GET', clear: true } : { action: 'http', label: 'נסה שוב', url: base + 'retry?id=' + id + '&k=' + cfg.actKey, method: 'GET', clear: true }];
+      }
+      const data = Buffer.from(JSON.stringify(msg));
       const req = https.request({ hostname: 'ntfy.sh', path: '/', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': data.length }, timeout: 10000 }, r => { r.resume(); resolve(r.statusCode < 300); });
       req.on('error', () => resolve(false)); req.on('timeout', () => { req.destroy(); resolve(false); });
       req.end(data);

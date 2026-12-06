@@ -157,6 +157,17 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 .admk{position:absolute;bottom:0;height:7px;background:#ff9f2e;opacity:.85;cursor:pointer;z-index:3}
 .segmk{position:absolute;top:0;height:7px;background:var(--green);opacity:.85;z-index:2;pointer-events:none}
 .segchip{background:#20303f;border:1px solid var(--acc);border-radius:3px;padding:2px 6px;font-size:11px;direction:ltr;display:inline-flex;align-items:center;gap:4px;margin-inline-end:4px}
+#newBox{background:var(--panel2);border-bottom:1px solid var(--line);padding:12px 16px}#newBox .newin{max-width:900px}#newBox h2{font-size:16px;margin:0 0 6px}#newBox h3{font-size:13px;margin:8px 0 2px;color:var(--dim);font-weight:600}#newBox ul{margin:0 0 8px;padding-inline-start:20px;line-height:1.6}
+/* the week, design ב (Elior 6.12): a row per day, 24 hours across (right = 00:00) */
+.wkax,.wkrow{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center}.wkax{color:var(--dim);font-size:11px;margin-bottom:2px}.wkax div{display:flex;justify-content:space-between}
+#wkRows{display:flex;flex-direction:column;gap:6px}.wkrow .wkd{color:var(--dim);font-size:13px}.wkrow.today .wkd{color:var(--txt);font-weight:600}
+.wkbar{position:relative;background:var(--panel2);border-radius:6px;min-height:34px;overflow:hidden}
+.wkbar .wkev{position:absolute;height:26px;min-width:64px;border-radius:5px;padding:0 6px;font:inherit;font-size:12px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f3f3f3;border:0;border-inline-start:3px solid;cursor:pointer;text-align:start}
+.wkev.tv{background:#1f4d6e;border-color:#4cc2ff}.wkev.web{background:#2b4d2b;border-color:#6ee07a}.wkev.vod{background:#4d3a6e;border-color:#b98cff}.wkev.clash{outline:2px solid #ff8a8d;outline-offset:-2px}.wkev.rec::after{content:" ●";color:#ff8a8d}
+.wkev:focus-visible{outline:3px solid var(--focus,#fff);outline-offset:1px}
+.wkbar .wknow{position:absolute;top:0;bottom:0;width:2px;background:#ff8a8d}
+.wkleg{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--dim);margin-top:8px}.wkleg .k::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:5px;vertical-align:-1px}
+.wkleg .tv::before{background:#4cc2ff}.wkleg .web::before{background:#6ee07a}.wkleg .vod::before{background:#b98cff}.wkleg .cl::before{border:2px solid #ff8a8d;width:7px;height:7px}
 #errbar{display:none;background:#3a1114;color:#ffb3b5;border-bottom:1px solid var(--red);padding:9px 14px;font-size:12.5px;white-space:pre-wrap;line-height:1.6}
 #qpanel{position:fixed;top:0;bottom:0;inset-inline-start:0;width:320px;max-width:85vw;background:var(--panel2);border-inline-end:1px solid var(--deep);z-index:30;display:none;flex-direction:column;box-shadow:0 0 24px rgba(0,0,0,.6)}
 #qpanel.open{display:flex}
@@ -248,7 +259,7 @@ dialog label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--txt)}
 #tvCatchBar[hidden]{display:none!important}
 #vpSvcW[hidden],#vpEchoW[hidden],#vpWhen[hidden],#vpPoster[hidden]{display:none!important}
 .prog .pt{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13.5px}
-.prog .pn{font-weight:600;font-size:15px;color:#fff}
+.prog .pn{font-weight:600;font-size:15px;color:var(--txt)}
 .prog .pd{color:var(--dim);font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .prog .pa{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .prog .btn{min-height:36px;font-size:13px}
@@ -405,6 +416,7 @@ html[data-theme=light] .card{background:#ffffff}
   <div class="tvnote" id="serPreview"></div>
 </section>
 <div id="errbar"></div>
+<section id="newBox" hidden aria-labelledby="newH"><div class="newin"><h2 id="newH">מה חדש ב-Recut</h2><div id="newList"></div><button class="btn primary" id="newOk">הבנתי</button></div></section>
 
 <div id="qpanel">
   <div class="qhead">📚 רשימת פרקים לשמירה<button class="x" id="qclose" title="הסתר">✕</button></div>
@@ -496,6 +508,11 @@ html[data-theme=light] .card{background:#ffffff}
       <div class="tvlist" id="watchList"></div>
     </div>
     <div class="tvbox"><h4>סדרות שמוקלטות אוטומטית</h4><div class="tvlist" id="rulesList"></div></div>
+    <div class="tvbox" id="wkBox"><h4 id="wkH">השבוע · מה מוקלט מתי</h4>
+      <div class="wkax" aria-hidden="true"><span></span><div><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+      <div id="wkRows" role="list" aria-labelledby="wkH"></div>
+      <div class="wkleg" aria-hidden="true"><span class="k tv">שידור / צפייה חוזרת</span><span class="k web">FREE TV בתוך Recut</span><span class="k vod">סדרה מ-VOD</span><span class="k cl">חופף - יותר מ-2 מ-FREE TV</span></div>
+      <div class="tvnote" id="wkInfo" role="status" aria-live="polite"></div></div>
     <div class="tvbox"><h4>הקלטות</h4><div class="tvlist" id="schedList"></div></div>
   </div>
   <div class="tvpane" id="paneVod" role="tabpanel" aria-labelledby="tabVod" hidden>
@@ -745,6 +762,8 @@ html[data-theme=light] .card{background:#ffffff}
       <div class="tvnote" id="dkFree" role="status"></div>
       <label class="tvchk"><input type="checkbox" id="sRawAuto"> למחוק אוטומטית הקלטה גולמית <input type="number" id="sRawDays" min="0" max="60" style="width:64px" aria-label="אחרי כמה ימים"> ימים אחרי ששמרת ממנה פרקים</label>
       <div class="tvrow"><label>להתריע כשנשארים פחות מ- <input type="number" id="sLowGb" min="1" max="2000" style="width:80px" aria-label="סף התראה בג'יגה"> GB פנויים</label></div>
+      <div class="tvrow"><button class="btn" id="dupFind">חפש פרקים כפולים</button></div>
+      <div id="dupStat" class="tvnote" role="status" aria-live="polite"></div><ul id="dupList" style="list-style:none;margin:0;padding:0"></ul>
       <div class="tvrow"><button class="btn" id="dkShow">הצג הקלטות גולמיות</button><button class="btn" id="dkCleanUsed">מחק את כל מה שכבר נשמר ממנו</button></div>
       <div class="tvlist" id="dkList"></div>
     </div>
@@ -4352,7 +4371,9 @@ if (NATIVE_APP) (() => {
   };
   const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const notify = (t, b) => { try { R.bg.notify(t, b); } catch (_) {} try { if (cfg.ntfy && cfg.ntfyTopic && R.remote) R.remote.push(cfg.ntfyTopic, t.replace(/^Recut - /, ''), b); } catch (_) {} };
+  // o: { stop: itemId } / { retry: itemId } - the phone's notification gets a button for it (Elior 6.12; works on the home network /
+  // Tailscale, through a key that can only stop / retry - not the remote's token)
+  const notify = (t, b, o) => { try { R.bg.notify(t, b); } catch (_) {} try { if (cfg.ntfy && cfg.ntfyTopic && R.remote) R.remote.push(cfg.ntfyTopic, t.replace(/^Recut - /, ''), b, cfg.remote && o ? o : null); } catch (_) {} };
   window.__recutNotify = notify;
 
   $('tvBtn').style.display = '';
@@ -4626,7 +4647,7 @@ if (NATIVE_APP) (() => {
     try { ctl = await freeCard(lbl || undefined); }
     catch (e) {
       try { ctl = await freeCard(); } // the planned card is busy - any other free card
-      catch (e2) { it.status = 'failed'; it.note = e.message || String(e); retryCatchup(it); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note); return; }
+      catch (e2) { it.status = 'failed'; it.note = e.message || String(e); retryCatchup(it); save(); notify('Recut - ההקלטה לא התחילה', it.title + ': ' + it.note, { retry: it.id }); return; }
     }
     it.cardLabel = ctl.deviceLabel || it.cardLabel;
     if (!(await waitSignal(ctl, 10000))) {
@@ -4637,7 +4658,7 @@ if (NATIVE_APP) (() => {
     const stopAfter = Math.max(60, (endAt - started) / 1000);
     const padBReal = Math.max(0, (it.start - started) / 1000);
     it.status = 'recording'; it.note = ''; save();
-    notify('Recut - מתחיל להקליט', it.title + ' (עד ' + hhmm(endAt) + ')');
+    notify('Recut - מתחיל להקליט', it.title + ' (עד ' + hhmm(endAt) + ')', { stop: it.id });
     const finish = async (card, recSec) => {
       it.status = recSec > 30 ? 'done' : 'failed'; it.recSec = Math.round(recSec);
       if (it.status === 'failed') { it.note = 'ההקלטה נעצרה מוקדם מדי'; retryCatchup(it); }
@@ -4835,6 +4856,20 @@ if (NATIVE_APP) (() => {
     return null;
   }
   /* ---------- morning summary: what was recorded overnight, what failed ---------- */
+  /* room for what is scheduled (Elior 6.12): the next 3 days' recordings at ~0.6MB a second, the raw and the saved file (×1.6 - raws
+     of saved episodes go by themselves), against the free disk; said once a day, before anything starts */
+  let diskAheadAt = 0;
+  async function diskAhead(now) {
+    if (now - diskAheadAt < 30 * 60e3) return; diskAheadAt = now;
+    const p = window.__recutDiskPath; if (!p || !R.bg.diskFree) return;
+    const soon = store.items.filter(i => i.status === 'pending' && i.start < now + 3 * 864e5);
+    const sec = soon.reduce((a, i) => a + Math.max(0, ((i.end || i.start) - i.start) / 1000) + (i.type ? 0 : ((cfg.padB || 0) + (cfg.padA || 0)) * 60), 0);
+    const need = sec * 0.6e6 * 1.6 + 2e9, free = await R.bg.diskFree(p).catch(() => null);
+    window.__recutDiskAhead = free == null ? null : { need, free, n: soon.length };
+    if (free == null || !soon.length || free >= need) return;
+    const day = new Date(now).toDateString(); if (LS.get('recutDiskWarn', '') === day) return; LS.set('recutDiskWarn', day);
+    notify('Recut - לא יהיה מספיק מקום בדיסק', soon.length + ' הקלטות מתוזמנות ב-3 הימים הקרובים צריכות בערך ' + (need / 1e9).toFixed(0) + 'GB, ופנויים ' + (free / 1e9).toFixed(0) + 'GB. כדאי לפנות מקום (📺 ← הגדרות ← מקום בדיסק) או להעביר את השמירה ל-Drive.');
+  }
   /* the week in one notification (Elior 6.12; it reaches the phone through ntfy too): Friday from 10:00, once a week - what was
      recorded, what failed and why, free disk, failed uploads, crashes */
   let weeklyBusy = false;
@@ -4991,6 +5026,7 @@ if (NATIVE_APP) (() => {
     try { seriesAroundBroadcasts(now); } catch (e) { console.warn('series/broadcast', e); }
     try { if (cfg.morning !== false) morningSummary(now); } catch (_) {}
     try { if (cfg.weekly !== false) weeklySummary(now); } catch (_) {}
+    try { diskAhead(now); } catch (_) {}
     for (const it of store.items) if (it.status === 'pending' && !it.hc && cfg.health !== false && it.start - now < 11 * 60e3 && it.start - now > 5 * 60e3) { it.hc = true; healthCheck(it); }
     // followed series: once a night (03:00-05:00), when nothing is due for 3 hours
     { const h = new Date(now).getHours();
@@ -5463,7 +5499,7 @@ if (NATIVE_APP) (() => {
   async function startWebFilm(it) {
     const n = webFree(); if (n < 0) return;
     webRuns[n] = it; it.abort = false; it.status = 'starting'; it.svc = 'web'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את FREE TV…'; save();
-    const fail = (msg, keep) => { webRuns[n] = null; it.status = 'failed'; it.note = msg; save(); notify('Recut - הסרט לא הוקלט', it.title + ': ' + msg); if (!keep) webDone(n); };
+    const fail = (msg, keep) => { webRuns[n] = null; it.status = 'failed'; it.note = msg; save(); notify('Recut - הסרט לא הוקלט', it.title + ': ' + msg, { retry: it.id }); if (!keep) webDone(n); };
     try {
       const C = await webCdp(n);
       // not signed in: the window stays open so the user signs in there (once - Recut keeps it)
@@ -5478,13 +5514,13 @@ if (NATIVE_APP) (() => {
       if (window.__recutSiteInfo) window.__recutSiteInfo(it.title, film.img, film.lead); // the site's poster + description go into the file (its own productions aren't in the database)
       it.note = 'פותח את הסרט…'; save();
       const nm = it.title + (it.year ? ' (' + it.year + ')' : '') + (pv.both && isDubT(film.title) && !isDubT(it.title) ? ' - מדובב' : '');
-      notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)');
+      notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)', { stop: it.id });
       if (it.bumpedBy) return webBumped(it, n);
       const r = await webRecordPage(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
         note: m => { it.status = 'recording'; it.note = m; save(); } });
       if (r.bumped || it.bumpedBy) return webBumped(it, n);
       webDone(n);
-      if (!r.ok) { it.status = 'failed'; it.note = r.err; save(); notify('Recut - הסרט לא הוקלט', it.title + ': ' + r.err); return; }
+      if (!r.ok) { it.status = 'failed'; it.note = r.err; save(); notify('Recut - הסרט לא הוקלט', it.title + ': ' + r.err, { retry: it.id }); return; }
       it.recSec = Math.round(r.sec);
       it.status = 'done'; it.note = (r.whole ? 'נשמר' : 'נעצר באמצע - נשמר החלק שהוקלט') + ' · ' + Math.round(r.sec / 60) + ' דק\' · FREE TV בתוך Recut'; save();
       notify('Recut - הסרט הוקלט', it.title + (r.whole ? '' : ' (חלקי)'));
@@ -5568,7 +5604,7 @@ if (NATIVE_APP) (() => {
       if (!ctl) return fallback('לא הצלחתי להקליט את החלון');
       await wsl(1000);
       it.status = 'recording'; it.note = 'מקליט מהאתר של FREE TV · ' + (W.cap || ''); save();
-      notify('Recut - מתחיל להקליט', it.title + ' מהאתר של FREE TV (עד ' + hhmm(endAt) + ')');
+      notify('Recut - מתחיל להקליט', it.title + ' מהאתר של FREE TV (עד ' + hhmm(endAt) + ')', { stop: it.id });
       ctl.itemId = it.id;
       const started = Date.now(), padBReal = Math.max(0, (it.start - started) / 1000);
       await ctl.start({ name: it.title, stopAfter: Math.max(60, (endAt - started) / 1000), onDone: async (card, recSec) => {
@@ -5640,7 +5676,7 @@ if (NATIVE_APP) (() => {
     const fail = msg => {
       catchRun = null;
       if (/תפוס|busy/.test(msg) && it.tries < 3) { it.status = 'pending'; it.start = Date.now() + 10 * 60e3; it.note = msg + ' - ינסה שוב ב-' + hhmm(it.start); save(); return; }
-      it.status = 'failed'; it.note = msg; save(); notify('Recut - הקלטה מקאצ\'אפ נכשלה', it.title + ' (' + when + '): ' + msg);
+      it.status = 'failed'; it.note = msg; save(); notify('Recut - הקלטה מקאצ\'אפ נכשלה', it.title + ' (' + when + '): ' + msg, { retry: it.id });
     };
     const st = await R.tv.status();
     if (!(st && st.paired)) return fail('צריך סטרימר מחובר (לשונית "סטרימר")');
@@ -5746,7 +5782,7 @@ if (NATIVE_APP) (() => {
     // FREE TV: into the player, back to 00:00 (it waits there with its bar) - the recording starts, then OK plays it without the bar
     if (it.svc === 'ftv' && nav && nav.ok) { it.note = 'FREE TV: מכין את הנגן מההתחלה…'; save(); await ftvAnim(host, true); if (!(await ftvReadyAtStart(host, false))) { it.note = 'FREE TV: הנגן לא נעצר ב-00:00'; save(); } }
     it.status = 'recording'; it.note = 'קאצ\'אפ של השידור מ-' + when; save();
-    notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')');
+    notify('Recut - מקליט מקאצ\'אפ', it.title + ' (שודר ' + when + ')', { stop: it.id });
     ctl.itemId = it.id;
     const recT0 = Date.now(); it.startSec = null;
     await ctl.start({
@@ -7306,7 +7342,7 @@ if (NATIVE_APP) (() => {
     if (catchRun) { if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין לסיום ההקלטה מקאצ\'אפ'; save(); } else vStat('⚠️ כרגע רצה הקלטה מקאצ\'אפ - נסה כשהיא תסתיים'); return; }
     if (P.svc === 'web') return startWebSeries(P, item); // FREE TV inside Recut: no streamer, each episode from its own page
     $('vNext').hidden = true;
-    const fail = msg => { vodNav = null; if (!vod) $('vStop').disabled = true; vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg); } };
+    const fail = msg => { vodNav = null; if (!vod) $('vStop').disabled = true; vStat('⚠️ ' + msg); if (item) { item.status = 'failed'; item.note = msg; save(); notify('Recut - הקלטת הסדרה לא התחילה', item.title + ': ' + msg, { retry: item.id }); } };
     if (!P.eps && P.E0) P.eps = Array.from({ length: P.N || 1 }, (_, i) => P.E0 + i); // older scheduled items
     if (!P.name) { vStat('⚠️ למלא שם סדרה'); $('vName').focus(); return; }
     if (!P.eps || !P.eps.length) { vStat('⚠️ למלא אילו פרקים, למשל 1-5 או 1, 4-7'); $('vEps').focus(); return; }
@@ -8595,7 +8631,43 @@ if (NATIVE_APP) (() => {
     if (!it.ruleId) return null;
     return store.items.filter(x => x !== it && x.ruleId === it.ruleId && x.title === it.title && x.start < it.start && x.status !== 'missed' && x.status !== 'failed').sort((a, b) => a.start - b.start)[0] || null;
   }
+  // the week (design ב, Elior 6.12): today + 6 days, a row per day, each recording as a block on a 24-hour bar (right = 00:00);
+  // blocks that overlap stack in lanes; every block is a button that says what it is (screen readers get the same in words)
+  function renderWeek() {
+    const rows = $('wkRows'); if (!rows) return; rows.textContent = '';
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const live = store.items.filter(i => ['pending', 'starting', 'recording'].includes(i.status) || (i.status === 'done' && i.end > d0.getTime()));
+    const kind = i => (i.type === 'vod' && !(i.vod && i.vod.svc === 'web')) ? 'vod' : (webFixed(i) || i.svc === 'web' || (i.movie && i.svcPref === 'web')) ? 'web' : 'tv';
+    const kindTxt = { tv: 'שידור / צפייה חוזרת', web: 'FREE TV בתוך Recut', vod: 'סדרה מ-VOD' };
+    const clashes = (() => { try { return webClashes(); } catch (_) { return new Map(); } })();
+    let any = 0;
+    for (let k = 0; k < 7; k++) {
+      const a = new Date(d0); a.setDate(d0.getDate() + k); const A = a.getTime(), B = A + 864e5;
+      const its = live.filter(i => i.start < B && (i.end || i.start) > A).sort((x, y) => x.start - y.start);
+      const row = el('div', 'wkrow' + (k === 0 ? ' today' : '')); row.setAttribute('role', 'listitem');
+      const lab = el('div', 'wkd'); const dl = dayLabel(A); lab.textContent = /\d/.test(dl) ? dl : dl + ' · ' + a.getDate() + '/' + (a.getMonth() + 1); row.appendChild(lab);
+      const bar = el('div', 'wkbar'); bar.setAttribute('aria-label', dayLabel(A) + ': ' + (its.length ? its.length + ' הקלטות' : 'אין הקלטות'));
+      const lanes = []; // the end of the last block in each lane
+      for (const i of its) {
+        const s0 = Math.max(A, i.start), e0 = Math.min(B, Math.max(i.end || i.start, i.start + 15 * 60e3));
+        let ln = lanes.findIndex(t => t <= s0); if (ln < 0) { ln = lanes.length; lanes.push(0); } lanes[ln] = Math.max(e0, s0 + 110 * 60e3); // room for the name's first letters
+        const kd = kind(i), cl = clashes.has(i.id) && i.status === 'pending';
+        const b = el('button', 'wkev ' + kd + (cl ? ' clash' : '') + (i.status === 'recording' ? ' rec' : ''));
+        b.style.right = ((s0 - A) / 864e5 * 100) + '%'; b.style.width = Math.max(0.6, (e0 - s0) / 864e5 * 100) + '%'; b.style.top = (4 + ln * 30) + 'px';
+        b.textContent = i.title;
+        const say = i.title + ', ' + kindTxt[kd] + ', ' + hhmm(i.start) + '-' + hhmm(i.end || i.start) + (i.status === 'recording' ? ', מקליט עכשיו' : i.status === 'done' ? ', הוקלט' : '') + (cl ? ', חופף ליותר מ-2 הקלטות מ-FREE TV' : '');
+        b.setAttribute('aria-label', say); b.title = say;
+        b.onclick = () => { $('wkInfo').textContent = say + (i.note ? ' · ' + i.note : ''); };
+        bar.appendChild(b); any++;
+      }
+      bar.style.height = Math.max(34, 8 + Math.max(1, lanes.length) * 30) + 'px';
+      if (k === 0) { const nw = el('div', 'wknow'); nw.style.right = ((Date.now() - A) / 864e5 * 100) + '%'; nw.setAttribute('aria-hidden', 'true'); bar.appendChild(nw); }
+      row.appendChild(bar); rows.appendChild(row);
+    }
+    $('wkInfo').textContent = any ? 'לחץ על הקלטה כדי לראות את הפרטים שלה.' : 'אין הקלטות בשבוע הקרוב.';
+  }
   function renderSched() {
+    try { renderWeek(); } catch (e) { console.warn(e); }
     const box = $('schedList'); box.innerHTML = '';
     // Elior 2.12: what's still to come (or running) first - queued films sat under days of finished rows and looked missing
     const live = i => ['pending', 'starting', 'recording'].includes(i.status) ? 0 : 1;
@@ -9021,6 +9093,7 @@ if (NATIVE_APP) (() => {
       if (w && !w.ok && Date.now() - w.t < 3 * 864e5) probs.push('FREE TV בתוך Recut לא עובד');
       const upBad = ds ? ds.items.filter(x => x.status === 'failed' && !/לא קיים/.test(x.err || '')).length : 0;
       if (upBad) probs.push(upBad + ' העלאות ל-Drive נכשלו');
+      const da = window.__recutDiskAhead; if (da && da.n && da.free < da.need) probs.push('חסר מקום בדיסק להקלטות הקרובות');
       const cr = i ? (i.crashes7 || 0) + (i.hangs7 || 0) : 0;
       if (cr) probs.push(cr + ' קריסות השבוע');
       healthNow = { ok: !probs.length, text: probs.length ? probs.join(' · ') : 'תקין' + (i && i.version ? ' · גרסה ' + i.version : ''), probs };
@@ -9130,6 +9203,48 @@ if (NATIVE_APP) (() => {
     return { dir, base, sub: parts.join('/') };
   }
   window.__recutDelRaw = name => delFromFolder(name);
+  /* files saved twice (Elior 6.12): "<name> (2).mp4" beside "<name>.mp4", and the same episode under two names - in the save folder
+     and its series folders (2 levels). Each pair is listed with sizes; one button deletes the copy he picks. */
+  async function findDups() {
+    const files = [];
+    const walk = async (dir, rel, depth) => { for await (const [n, h] of dir.entries()) {
+      if (h.kind === 'directory') { if (depth < 2) await walk(h, rel + n + '/', depth + 1); continue; }
+      if (!/\.(mp4|mkv|mov|webm|m4v)$/i.test(n) || /\(מקור\)/.test(n)) continue;
+      try { const f = await h.getFile(); files.push({ rel: rel + n, name: n, size: f.size, t: f.lastModified, folder: rel }); } catch (_) {}
+    } };
+    await walk(outDir, '', 0);
+    const key = f => { const ep = parseEpName(f.name.replace(/ \(\d+\)(?=\.\w+$)/, '')); const m = ep ? null : /^(.*?) \(\d+\)(\.\w+)$/.exec(f.name);
+      if (ep) return 'ep|' + U.loose(ep.show) + '|' + (+ep.S || 1) + '|' + ep.E;
+      const fm = /^(.*)\/עונה (\d+)\/$/.exec(f.folder), em = fm && /^פרק (\d+)/.exec(f.name);
+      if (em) return 'ep|' + U.loose(fm[1].split('/').pop()) + '|' + fm[2] + '|' + em[1];
+      return 'f|' + f.folder + (m ? m[1] + m[2] : f.name); };
+    const groups = new Map(); for (const f of files) { const k = key(f); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
+    return [...groups.values()].filter(g => g.length > 1).map(g => g.sort((a, b) => a.t - b.t));
+  }
+  window.__recutFindDups = findDups;
+  if ($('dupFind')) $('dupFind').onclick = async () => {
+    const st = $('dupStat'), ul = $('dupList'); ul.textContent = '';
+    if (!outDir || !(await dirReady().catch(() => false))) { st.textContent = 'לא נבחרה תיקיית שמירה'; return; }
+    st.textContent = 'מחפש…';
+    let gs = []; try { gs = await findDups(); } catch (e) { st.textContent = 'החיפוש נכשל: ' + (e.message || e); return; }
+    st.textContent = gs.length ? gs.length + ' פרקים / קבצים שמורים יותר מפעם אחת. בכל זוג - מחק את העותק שלא צריך:' : '✓ אין קבצים כפולים';
+    const mb = b => (b / 1048576).toFixed(0) + 'MB', d = t => { const x = new Date(t); return x.getDate() + '.' + (x.getMonth() + 1) + ' ' + hhmm(t); };
+    for (const g of gs) {
+      const li = document.createElement('li'); li.style.cssText = 'border-top:1px solid var(--line);padding:8px 0';
+      for (const f of g) {
+        const row = document.createElement('div'); row.className = 'tvrow'; row.style.alignItems = 'center';
+        const tx = document.createElement('span'); tx.textContent = f.rel + ' · ' + mb(f.size) + ' · ' + d(f.t); tx.style.flex = '1';
+        const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'מחק'; b.setAttribute('aria-label', 'מחק את ' + f.rel);
+        b.onclick = async () => {
+          if (!confirm('למחוק את "' + f.rel + '"? (' + mb(f.size) + ')')) return;
+          try { const { dir, base } = await relFile(f.rel); await dir.removeEntry(base); row.remove(); if (li.querySelectorAll('.tvrow').length < 2) li.remove(); st.textContent = '🗑 נמחק: ' + f.rel; }
+          catch (e) { st.textContent = 'המחיקה נכשלה: ' + (e.message || e); }
+        };
+        row.append(tx, b); li.appendChild(row);
+      }
+      ul.appendChild(li);
+    }
+  };
   async function delFromFolder(name) {
     if (!outDir) throw new Error('לא נבחרה תיקיית שמירה');
     // a file that's already gone (deleted by hand / by another clean-up) only leaves the list - not an error (Elior 2.12)
@@ -9856,6 +9971,16 @@ if (NATIVE_APP) (() => {
   }
   window.__recutMirror = { list: mirrorList, run: mirrorDo };
   const EXTRA_CMD = window.__recutExtraCmd = {
+    // the phone notification's "נסה שוב" (Elior 6.12): a failed item runs again; a broadcast that already ended → its catch-up
+    async retryItem(a) {
+      const it = store.items.find(i => i.id === a.id);
+      if (!it) return { ok: false, err: 'ההקלטה כבר לא ברשימה' };
+      if (['pending', 'starting', 'recording'].includes(it.status)) return { ok: true, msg: 'כבר ' + (it.status === 'pending' ? 'בתור' : 'רצה') + ': ' + it.title };
+      if (!it.type && it.end < Date.now()) { retryCatchup(it, true); save(); return { ok: true, msg: 'השידור נגמר - נוסף לצפייה חוזרת: ' + it.title }; }
+      const len = Math.max(60e3, (it.end || 0) - (it.start || 0)), t = Date.now() + 60e3;
+      it.status = 'pending'; it.start = t; it.end = t + len; it.note = 'נשלח שוב מהטלפון'; delete it.webTried; delete it.abort; it.navTries = 0; if (it.vod) it.vod.navTries = 0;
+      save(); return { ok: true, msg: 'ינסה שוב בעוד דקה: ' + it.title };
+    },
     mirror(a) { return mirrorDo(a || {}); },
     // a series from VOD, started from the phone: Recut opens it (ADB, else AI) and records the episodes
     async vodStart(a) {
@@ -10033,6 +10158,27 @@ if (NATIVE_APP) (() => {
   new MutationObserver(ms => {
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) clean(n); else if (n.nodeType === 3 && n.parentElement) clean(n.parentElement);
   }).observe(document.body || document.documentElement, { childList: true, subtree: true });
+})();
+</script>
+<script>
+/* "מה חדש" after an update (Elior 6.12): what changed since the last time he saw it, once, until "הבנתי". Newest first;
+   a new item goes on top with the next id. The first time this exists only the newest is shown. */
+(() => {
+  const NEW = [
+    { id: 3, when: '6.12 ערב', items: ['הודעות בטלפון עם כפתור: "עצור" כשהקלטה מתחילה, "נסה שוב" כשהיא נכשלת (ברשת הבית או דרך Tailscale)', 'התראה מראש כשההקלטות המתוזמנות לימים הקרובים לא ייכנסו לדיסק', 'פרקים שנשמרו פעמיים ("פרק 5" ו"פרק 5 (2)") - רשימה בהגדרות עם מחיקה של העותק המיותר', 'בלשונית "מתוזמנות": השבוע בשורות - כל יום פס של 24 שעות, חפיפות במסגרת אדומה', 'החלון הזה - מה חדש אחרי כל עדכון'] },
+    { id: 2, when: '6.12', items: ['FREE TV מרשה 2 הקלטות בבת אחת - שלישית באותה שעה מסומנת ⚠️', 'שידור חי מ-FREE TV קודם: סרט שתפס את החלון יוקלט מההתחלה אחריו', 'בלוח: "ב-FREE TV" ליד תוכניות שאפשר להקליט מהאתר עד 14 יום אחורה', 'בטלפון: שורת "מצב התוכנה" במסך הבית', 'סיכום שבועי ביום שישי בבוקר', 'קבצי אבחון ישנים מ-30 יום נמחקים לבד'] },
+    { id: 1, when: '6.12', items: ['העלאה ל-Drive שנקטעה בגלל עדכון לא נחשבת ככישלון, ונכשלות מנסות שוב לבד', 'בדיקה יומית ל-FREE TV בתוך Recut + בדיקת התחברות לפני הקלטה מהאתר', 'ב"מצב התוכנה": העלאות שנכשלו וכפתור "נסה שוב להעלות את כולן"'] }
+  ];
+  let seen = 0; try { seen = +JSON.parse(localStorage.getItem('recutNewSeen') || '0'); } catch (_) {}
+  const show = seen ? NEW.filter(n => n.id > seen) : NEW.slice(0, 1);
+  if (!show.length) return;
+  const box = document.getElementById('newBox'), list = document.getElementById('newList');
+  for (const n of show) {
+    const h = document.createElement('h3'); h.textContent = n.when; list.appendChild(h);
+    const ul = document.createElement('ul'); for (const t of n.items) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); } list.appendChild(ul);
+  }
+  box.hidden = false;
+  document.getElementById('newOk').onclick = () => { try { localStorage.setItem('recutNewSeen', JSON.stringify(NEW[0].id)); } catch (_) {} box.hidden = true; };
 })();
 </script>
 </body>
