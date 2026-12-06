@@ -5048,10 +5048,12 @@ if (NATIVE_APP) (() => {
     return ok.find(i => !year || !i.year || Math.abs(i.year - +year) <= 1) || null;
   };
   window.__recutWebPick = webPick;
+  // frames: the window's capture sends a frame when the picture changes, up to the cap - a 30 cap put 25fps films on a 30fps grid
+  // (8.12 live: frames 33 / 67ms apart, ~0.5% lost); with 60 every frame of the film arrives on its own, at its own time
   window.__recutWebCapture = async n => {
     n = +n || 0; const W = webCaps[n];
     try {
-      const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: { channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } }, audio: { channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       { const vt = st.getVideoTracks()[0], at = st.getAudioTracks()[0], vs = vt ? vt.getSettings() : {}, as = at ? at.getSettings() : {}; W.cap = (vs.width || '?') + '×' + (vs.height || '?') + ' · ' + (at ? (as.channelCount || '?') + ' ערוצי קול' : 'בלי קול'); }
       addSourceCard(st, '🌐 FREE TV' + (n ? ' (2)' : ''), currentQ(), { kind: 'screen' }); W.ctl = sources[sources.length - 1]; W.stream = st;
       return { ok: true };
