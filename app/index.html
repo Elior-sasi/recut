@@ -523,8 +523,10 @@ html[data-theme=light] .card{background:#ffffff}
         <label style="flex:1">חיפוש <input type="search" id="vpQ" placeholder="ברוטו" aria-label="שם של סדרה או סרט" style="width:100%"></label>
         <button class="btn" id="vpGo" type="submit">🔎 חפש</button>
         <button class="btn" id="vpWebGo" type="button">🌐 חפש ב-FREE TV</button>
+        <button class="btn" id="vpAll" type="button" title="בודק בבת אחת: האתר של FREE TV, לוח השידורים (שבוע אחורה וקדימה) ומה שכבר שמור אצלך">🔍 איפה יש את זה?</button>
       </form>
       <div id="vpStat" class="tvnote" role="status" aria-live="polite"></div>
+      <section id="allBox" hidden aria-labelledby="allH" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0"><h5 id="allH" style="margin:0 0 6px;font-size:14px">איפה יש את זה</h5><div id="allBody"></div></section>
       <ul id="vpRes" class="vpres" aria-label="תוצאות חיפוש"></ul>
       <div id="vpDet" hidden>
         <div class="vpdet">
@@ -7290,6 +7292,58 @@ if (NATIVE_APP) (() => {
     } catch (e) { vpStat('⚠️ ' + (e.message || e)); }
     finally { $('vpWebGo').disabled = false; }
   };
+  /* one search for every source (Elior 6.12): FREE TV's site (its API with the signed-in session - no window), the guide a week back
+     and ahead (the channels Recut knows: favourites / numbered, else the first 25), what is already saved here; STING+ is checked
+     only from the database's result ("בדוק ב-STING+" moves the TV) - said, not done. Each found place has its own button. */
+  $('vpAll').onclick = async () => {
+    const q = $('vpQ').value.trim(); if (q.length < 2) { vpStat('כתוב שם של סרט או סדרה'); return; }
+    const box = $('allBox'), body = $('allBody'); box.hidden = false; body.textContent = ''; $('vpAll').disabled = true;
+    const sec = (title, n) => { const h = el('h6'); h.style.cssText = 'margin:8px 0 4px;font-size:13px;color:var(--dim)'; h.textContent = title + (n != null ? ' (' + n + ')' : ''); body.appendChild(h); const ul = el('ul'); ul.style.cssText = 'list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px'; body.appendChild(ul); return ul; };
+    const row = (ul, txt, btnTxt, fn, lbl) => { const li = el('li'); li.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap'; const sp = el('span'); sp.textContent = txt; sp.style.flex = '1'; li.appendChild(sp); if (btnTxt) { const b = el('button', 'btn', btnTxt); b.type = 'button'; if (lbl) b.setAttribute('aria-label', lbl); b.onclick = () => fn(b); li.appendChild(b); } ul.appendChild(li); };
+    vpStat('מחפש בכל המקורות…');
+    const nq = norm(q);
+    // 1. FREE TV's site
+    const site = (async () => {
+      if (!R.web || !R.web.api) return null;
+      const A = async t => { try { const j = await R.web.api('/api/products/vods/search/' + t + '?keyword=' + encodeURIComponent(q) + '&platform=BROWSER'); return (j && j.items) || []; } catch (_) { return []; } };
+      const [v, sr] = await Promise.all([A('VOD'), A('SERIAL')]);
+      return { films: v.filter(i => /\/movie,/.test(i.webUrl || '')), series: sr };
+    })();
+    // 2. the guide, 7 days back and 7 ahead
+    const guide = (async () => {
+      const chans = await watchChannels(), hits = [];
+      const jobs = []; for (const c of chans) for (let k = -7; k <= 7; k++) jobs.push([c, k]);
+      for (let i = 0; i < jobs.length; i += 10) await Promise.all(jobs.slice(i, i + 10).map(async ([c, k]) => {
+        const d = new Date(); d.setDate(d.getDate() + k);
+        let list = []; try { list = await R.epg.day(c.id, ymd(d)); } catch (_) { return; }
+        for (const p of list) if (norm(p.title).includes(nq)) hits.push({ c, p });
+      }));
+      const seen = new Set(); return hits.filter(h => { const k = h.c.id + '|' + h.p.start; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.p.start - b.p.start);
+    })();
+    // 3. already saved here
+    const mine = Object.keys(LS.get('recutHave', {})).filter(k => k.split('|')[0].includes(nq)).map(k => { const [sh, S, E] = k.split('|'); return { sh, S, E }; });
+    try {
+      const [st, gd] = await Promise.all([site, guide]);
+      let total = 0;
+      if (st) {
+        const ul = sec('באתר של FREE TV - מוקלט בתוך Recut, בלי הסטרימר', st.films.length + st.series.length); total += st.films.length + st.series.length;
+        if (!st.films.length && !st.series.length) row(ul, 'לא נמצא באתר (או ש-Recut לא מחובר לאתר)');
+        for (const f of st.series.slice(0, 6)) row(ul, '📺 ' + f.title + ' · סדרה', 'פתח', () => $('vpWebGo').click(), 'פתח את העונות של ' + f.title + ' באתר של FREE TV');
+        for (const f of st.films.slice(0, 6)) row(ul, '🎬 ' + f.title + (f.year ? ' · ' + f.year : '') + (f.duration ? ' · ' + Math.round(f.duration / 60) + ' דק\'' : ''), 'הקלט', () => vpOpen({ media: 'movie', title: f.title, year: f.year || '', key: '', poster: '', web: true, min: f.duration ? Math.round(f.duration / 60) : 0 }), 'פתח את ' + f.title + ' מהאתר של FREE TV');
+      }
+      const now = Date.now(), fut = gd.filter(h => h.p.end > now), past = gd.filter(h => h.p.end <= now);
+      const ug = sec('בלוח השידורים - שבוע אחורה ושבוע קדימה', gd.length); total += gd.length;
+      if (!gd.length) row(ug, 'לא משודר בערוצים ש-Recut מכיר בשבועיים האלה');
+      for (const { c, p } of fut.slice(0, 8)) row(ug, p.title + ' · ' + c.name + ' · ' + dayLabel(p.start) + ' ' + hhmm(p.start), isSched(c.id, p) ? null : 'הקלט', b => { addItem(c, p); b.disabled = true; b.textContent = '✓ תוזמן'; }, 'הקלט את ' + p.title + ' ב-' + c.name + ' ' + dayLabel(p.start) + ' ' + hhmm(p.start));
+      for (const { c, p } of past.slice(-6).reverse()) row(ug, p.title + ' · ' + c.name + ' · שודר ' + dayLabel(p.start) + ' ' + hhmm(p.start), 'צפייה חוזרת', b => { queueCatch([{ c, p }]); b.disabled = true; b.textContent = '✓ בתור'; }, 'הקלט מצפייה חוזרת את ' + p.title + ' ששודר ' + dayLabel(p.start) + ' ' + hhmm(p.start));
+      const um = sec('כבר שמור אצלך', mine.length);
+      if (!mine.length) row(um, 'אין פרקים שמורים בשם הזה');
+      else { const by = {}; for (const m of mine) (by[m.sh + ' · עונה ' + m.S] = by[m.sh + ' · עונה ' + m.S] || []).push(+m.E); for (const [k, es] of Object.entries(by)) row(um, k + ': פרקים ' + epsLabel(es.sort((a, b) => a - b))); }
+      const us = sec('ב-STING+');
+      row(us, 'כדי לא להזיז את הטלוויזיה בלי שביקשת: חפש במאגר ("🔎 חפש"), בחר את התוצאה ולחץ "בדוק ב-STING+".', 'חפש במאגר', () => $('vpGo').click());
+      vpStat('✓ ' + total + ' תוצאות ב-FREE TV ובלוח' + (mine.length ? ', ' + mine.length + ' פרקים שמורים' : ''));
+    } catch (e) { vpStat('⚠️ ' + (e.message || e)); } finally { $('vpAll').disabled = false; }
+  };
   // when to record (Elior 2.12, design ג): quick buttons + a Hebrew day / time pair instead of the browser's date field
   const HEB_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
   function fillWhen() {
@@ -9182,7 +9236,7 @@ if (NATIVE_APP) (() => {
       ok: true, rec,
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
-      rules: store.rules.map(r => ({ chId: r.chId, title: r.title })), health: healthNow,
+      rules: store.rules.map(r => ({ chId: r.chId, title: r.title })), health: healthNow, news: (window.__recutNews || []).slice(0, 4),
       adb: !!window.__recutAdbOn, watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', vodPauseEnd: !!(vod && vod.pauseAtEnd), vodPaused: (() => { const z = vodPaused(); return z ? z.P.name + ' - נשארו פרקים ' + epsLabel(z.P.eps) : ''; })(), hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || '', next: countdown()
     };
   }
@@ -10229,11 +10283,13 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 5, when: '6.12 לילה (2)', items: ['"🔍 איפה יש את זה?" בלשונית VOD - חיפוש אחד באתר של FREE TV, בלוח השידורים (שבוע אחורה וקדימה) ובמה שכבר שמור אצלך, עם כפתור הקלטה ליד כל תוצאה', 'בטלפון: כפתור FREE TV במסך הבית', 'בטלפון: "מה חדש" אחרי עדכון'] },
     { id: 4, when: '6.12 לילה', items: ['כפתור FREE TV בשורה העליונה - ישר לחיפוש ול-CATCH UP של FREE TV', 'תצוגת השבוע גם בטלפון, במסך הבית', 'אותה עוצמת קול בכל הפרקים והסרטים שנשמרים (רק הקול מקודד מחדש; הגדרות ← אפשר לכבות)', 'גיבוי ההגדרות: "גבה עכשיו" / "שחזר מקובץ גיבוי" בהגדרות, וגיבוי אוטומטי פעם בשבוע לתיקיית השמירה ול-Drive'] },
     { id: 3, when: '6.12 ערב', items: ['הודעות בטלפון עם כפתור: "עצור" כשהקלטה מתחילה, "נסה שוב" כשהיא נכשלת (ברשת הבית או דרך Tailscale)', 'התראה מראש כשההקלטות המתוזמנות לימים הקרובים לא ייכנסו לדיסק', 'פרקים שנשמרו פעמיים ("פרק 5" ו"פרק 5 (2)") - רשימה בהגדרות עם מחיקה של העותק המיותר', 'בלשונית "מתוזמנות": השבוע בשורות - כל יום פס של 24 שעות, חפיפות במסגרת אדומה', 'החלון הזה - מה חדש אחרי כל עדכון'] },
     { id: 2, when: '6.12', items: ['FREE TV מרשה 2 הקלטות בבת אחת - שלישית באותה שעה מסומנת ⚠️', 'שידור חי מ-FREE TV קודם: סרט שתפס את החלון יוקלט מההתחלה אחריו', 'בלוח: "ב-FREE TV" ליד תוכניות שאפשר להקליט מהאתר עד 14 יום אחורה', 'בטלפון: שורת "מצב התוכנה" במסך הבית', 'סיכום שבועי ביום שישי בבוקר', 'קבצי אבחון ישנים מ-30 יום נמחקים לבד'] },
     { id: 1, when: '6.12', items: ['העלאה ל-Drive שנקטעה בגלל עדכון לא נחשבת ככישלון, ונכשלות מנסות שוב לבד', 'בדיקה יומית ל-FREE TV בתוך Recut + בדיקת התחברות לפני הקלטה מהאתר', 'ב"מצב התוכנה": העלאות שנכשלו וכפתור "נסה שוב להעלות את כולן"'] }
   ];
+  window.__recutNews = NEW;
   let seen = 0; try { seen = +JSON.parse(localStorage.getItem('recutNewSeen') || '0'); } catch (_) {}
   const show = seen ? NEW.filter(n => n.id > seen) : NEW.slice(0, 1);
   if (!show.length) return;
