@@ -393,6 +393,14 @@ app.whenReady().then(() => setTimeout(async () => {
           for (const n of ['סדרה - עונה 1 פרק 5.mp4', 'סדרה - עונה 1 פרק 5 (2).mp4', 'a.mp4', 'b.mp4', 'b (2).mp4', 'c (מקור).mp4', 'c (מקור) (2).mp4']) await mk(root, n);
           const sd = await (await root.getDirectoryHandle('סדרה', { create: true })).getDirectoryHandle('עונה 1', { create: true }); await mk(sd, 'פרק 5.mp4'); await mk(sd, 'פרק 6.mp4');
           const g = await window.__recutFindDups(); out.dups = g.map(x => x.length).sort().join(',');
+          // the settings backup: written into the save folder, restored back
+          const fsv0 = localStorage.getItem('recutFilmSvc'); localStorage.setItem('recutFilmSvc', JSON.stringify({ 'בדיקה': 'web' }));
+          const bk = await window.__recutBackup(false);
+          const txt = await (await (await root.getFileHandle('Recut - גיבוי הגדרות.json')).getFile()).text();
+          localStorage.setItem('recutFilmSvc', '{}');
+          await window.__recutRestore(txt);
+          out.backup = (bk.ok ? 'ok' : bk.err) + '|' + (JSON.parse(localStorage.getItem('recutFilmSvc'))['בדיקה'] || '') + '|' + (JSON.parse(txt).ls.recutClips ? 'clips' : 'noclips');
+          localStorage.setItem('recutFilmSvc', fsv0 || '{}');
           T.setOutDir(prev); }
         out.filmSvc = [window.__recutFilmSvc.of('סרט השירות'), it1 && it1.svcPref, window.__recutCatchOrder(it1 || {}).join('+'), window.__recutCatchOrder(it2 || { movie: true }).join('+')].join('|');
         window.__recutCancelQueued(q1.id); window.__recutCancelQueued(q2.id); window.__recutFilmSvc.set('סרט השירות', ''); // saved: a pending web film left behind opened FREE TV's window in the next test
@@ -575,9 +583,9 @@ app.whenReady().then(() => setTimeout(async () => {
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bsJump === 'ok|חבורת המערב|search' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
-  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv' && res.ui.clash === 'c1,c2,c3' && res.ui.dups === '2,3';
+  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv' && res.ui.clash === 'c1,c2,c3' && res.ui.dups === '2,3' && res.ui.backup === 'ok|web|noclips';
   console.log('UIERR', res.ui.err); if (process.env.DBGRES) console.log('RES', JSON.stringify(res));
-  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc, 'CLASH', res.ui.clash, 'DUPS', res.ui.dups);
+  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc, 'CLASH', res.ui.clash, 'DUPS', res.ui.dups, 'BACKUP', res.ui.backup);
   console.log(ok && ok2 ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok && ok2 ? 0 : 1);
 }, 300));

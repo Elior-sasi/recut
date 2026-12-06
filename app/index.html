@@ -757,6 +757,13 @@ html[data-theme=light] .card{background:#ffffff}
       <div class="tvrow"><button class="btn" id="wdTest">הרץ הקלטת בדיקה עכשיו</button><button class="btn" id="wdWebTest">בדוק את FREE TV בתוך Recut</button><button class="btn" id="wdOpen">פתח את תיקיית היומנים</button></div>
       <label class="tvchk"><input type="checkbox" id="sCanary"> הקלטת בדיקה קצרה פעם ביום כשהמחשב פנוי (20 שניות מכרטיס הלכידה, נמחקת מיד; ובנוסף בדיקה שערוץ מנגן ב-FREE TV בתוך Recut, בלי קול ובלי הקלטה) - התראה רק אם משהו לא עובד</label>
     </div>
+    <div class="tvbox" id="bkBox">
+      <h4>💾 גיבוי ההגדרות</h4>
+      <p class="tvnote">קובץ אחד עם כל מה ש-Recut זוכר: ההקלטות המתוזמנות, סדרות במעקב, הפרקים שכבר נשמרו, האיות של שמות ב-STING+, הבחירות לכל סדרה וסרט וההגדרות. בלי סיסמאות ובלי חיבורים (Drive, Google, הסטרימר) - אותם מחברים מחדש.</p>
+      <div class="tvrow"><button class="btn" id="bkNow">גבה עכשיו</button><button class="btn" id="bkLoad">שחזר מקובץ גיבוי…</button><input type="file" id="bkFile" accept=".json,application/json" hidden></div>
+      <label class="tvchk"><input type="checkbox" id="sBackup"> גיבוי אוטומטי פעם בשבוע לתיקיית השמירה ("Recut - גיבוי הגדרות.json", ומשם ל-Drive אם הוא מחובר)</label>
+      <div class="tvnote" id="bkStat" role="status" aria-live="polite"></div>
+    </div>
     <div class="tvbox">
       <h4>🧹 מקום בדיסק</h4>
       <div class="tvnote" id="dkFree" role="status"></div>
@@ -819,6 +826,7 @@ html[data-theme=light] .card{background:#ffffff}
       <label class="tvchk"><input type="checkbox" id="sAds"> אחרי הקלטה מתוזמנת: לחפש פרסומות ולסמן את קטעי התוכן לשמירה</label>
       <label class="tvchk"><input type="checkbox" id="sHealth"> 10 דקות לפני הקלטה: לבדוק שהכל מוכן (סטרימר, כרטיס לכידה, מקום) ולהתריע אם לא</label>
       <label class="tvchk"><input type="checkbox" id="sMorning"> סיכום בוקר: מה הוקלט בלילה ומה נכשל (התראה אחת ב-8:00)</label>
+      <label class="tvchk"><input type="checkbox" id="sLoudNorm"> אותה עוצמת קול בכל הפרקים והסרטים שנשמרים (רק הקול מקודד מחדש, כשהוא חזק או חלש מדי; התמונה לא משתנה)</label>
       <label class="tvchk"><input type="checkbox" id="sWeekly"> סיכום שבועי ביום שישי בבוקר: מה הוקלט, מה נכשל ולמה, מקום בדיסק, העלאות ל-Drive וקריסות</label>
       <label class="tvchk"><input type="checkbox" id="sLibDirs"> לסדר פרקים בתיקיות: "סדרה/עונה 1/" (גם ב-Drive)</label>
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
@@ -4356,7 +4364,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, weekly: true, libDirs: true, tagFiles: true, epCheck: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20, webCatch: true, webLive: false, webSrt: true, webHidden: false };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, weekly: true, loudNorm: true, backup: true, libDirs: true, tagFiles: true, epCheck: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20, webCatch: true, webLive: false, webSrt: true, webHidden: false };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -4856,6 +4864,49 @@ if (NATIVE_APP) (() => {
     return null;
   }
   /* ---------- morning summary: what was recorded overnight, what failed ---------- */
+  /* settings backup (Elior 6.12): everything Recut keeps in localStorage that isn't tied to this machine or a running job, plus the
+     series profiles from main; weekly into the save folder (same name - overwritten, and Drive's copy with it) or by hand */
+  const bootT = Date.now();
+  const BK_SKIP = /^recut(Clips|Queue|VodRun|Raws|RawDel|LastHdmi|HdmiList|NewSeen|WebRun|DiskWarn|BackupAt|Morning|Weekly|CanaryDay|WebCanaryDay|WebClashSeen|Direct)$/;
+  const BK_NAME = 'Recut - גיבוי הגדרות.json';
+  let bkBusy = false;
+  async function backupNow(auto) {
+    if (bkBusy) return { ok: false, err: 'כבר מגבה' }; bkBusy = true;
+    try {
+      if (!outDir || !(await dirReady().catch(() => false))) return { ok: false, err: 'לא נבחרה תיקיית שמירה' };
+      const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^recut/.test(k) && !BK_SKIP.test(k)) ls[k] = localStorage.getItem(k); }
+      let prof = null; try { prof = R.prof && R.prof.dump ? await R.prof.dump() : null; } catch (_) {}
+      const data = JSON.stringify({ recut: 'backup', v: 1, at: Date.now(), app: (window.__recutVersion || ''), ls, prof }, null, 1);
+      const fh = await outDir.getFileHandle(BK_NAME, { create: true }), w = await fh.createWritable(); await w.write(new Blob([data], { type: 'application/json' })); await w.close();
+      LS.set('recutBackupAt', Date.now());
+      try { if (window.__recutAfterSave && cfg.drive) window.__recutAfterSave(fh, BK_NAME); } catch (_) {}
+      return { ok: true, n: Object.keys(ls).length, kb: Math.round(data.length / 1024) };
+    } catch (e) { return { ok: false, err: e.message || String(e) }; } finally { bkBusy = false; }
+  }
+  window.__recutBackup = backupNow;
+  async function restoreFrom(text) {
+    const j = JSON.parse(text);
+    if (!j || j.recut !== 'backup' || !j.ls) throw new Error('זה לא קובץ גיבוי של Recut');
+    for (const [k, v] of Object.entries(j.ls)) if (/^recut/.test(k) && !BK_SKIP.test(k)) localStorage.setItem(k, v);
+    if (j.prof && R.prof && R.prof.load) await R.prof.load(j.prof);
+    return j;
+  }
+  window.__recutRestore = restoreFrom;
+  const bkShow = () => { const t = LS.get('recutBackupAt', 0); if ($('bkStat')) $('bkStat').textContent = t ? 'גיבוי אחרון: ' + dayLabel(t) + ' ' + hhmm(t) : 'עוד לא היה גיבוי.'; };
+  if ($('bkNow')) {
+    bkShow();
+    $('bkNow').onclick = async () => { $('bkStat').textContent = 'מגבה…'; const r = await backupNow(false); if (r.ok) { bkShow(); $('bkStat').textContent += ' · ✓ נשמר "' + BK_NAME + '" בתיקיית השמירה (' + r.n + ' פריטים, ' + r.kb + 'KB)'; } else $('bkStat').textContent = '⚠️ ' + r.err; };
+    $('bkLoad').onclick = () => $('bkFile').click();
+    $('bkFile').onchange = async () => {
+      const f = $('bkFile').files[0]; $('bkFile').value = ''; if (!f) return;
+      try {
+        const txt = await f.text(), j = JSON.parse(txt);
+        if (!j || j.recut !== 'backup') throw new Error('זה לא קובץ גיבוי של Recut');
+        if (!confirm('לשחזר את הגיבוי מ-' + dayLabel(j.at) + ' ' + hhmm(j.at) + '? מה שיש עכשיו בהגדרות, בתזמונים ובסדרות במעקב יוחלף במה שבגיבוי, ו-Recut ייטען מחדש.')) return;
+        await restoreFrom(txt); $('bkStat').textContent = '✓ שוחזר - טוען מחדש…'; setTimeout(() => location.reload(), 800);
+      } catch (e) { $('bkStat').textContent = '⚠️ ' + (e.message || e); }
+    };
+  }
   /* room for what is scheduled (Elior 6.12): the next 3 days' recordings at ~0.6MB a second, the raw and the saved file (×1.6 - raws
      of saved episodes go by themselves), against the free disk; said once a day, before anything starts */
   let diskAheadAt = 0;
@@ -5027,6 +5078,7 @@ if (NATIVE_APP) (() => {
     try { if (cfg.morning !== false) morningSummary(now); } catch (_) {}
     try { if (cfg.weekly !== false) weeklySummary(now); } catch (_) {}
     try { diskAhead(now); } catch (_) {}
+    try { if (cfg.backup !== false && now - LS.get('recutBackupAt', 0) > 7 * 864e5 && now - bootT > 10 * 60e3) backupNow(true); } catch (_) {}
     for (const it of store.items) if (it.status === 'pending' && !it.hc && cfg.health !== false && it.start - now < 11 * 60e3 && it.start - now > 5 * 60e3) { it.hc = true; healthCheck(it); }
     // followed series: once a night (03:00-05:00), when nothing is due for 3 hours
     { const h = new Date(now).getHours();
@@ -8633,11 +8685,12 @@ if (NATIVE_APP) (() => {
   }
   // the week (design ב, Elior 6.12): today + 6 days, a row per day, each recording as a block on a 24-hour bar (right = 00:00);
   // blocks that overlap stack in lanes; every block is a button that says what it is (screen readers get the same in words)
+  const wkKind = i => (i.type === 'vod' && !(i.vod && i.vod.svc === 'web')) ? 'vod' : (webFixed(i) || i.svc === 'web' || (i.movie && i.svcPref === 'web')) ? 'web' : 'tv';
   function renderWeek() {
     const rows = $('wkRows'); if (!rows) return; rows.textContent = '';
     const d0 = new Date(); d0.setHours(0, 0, 0, 0);
     const live = store.items.filter(i => ['pending', 'starting', 'recording'].includes(i.status) || (i.status === 'done' && i.end > d0.getTime()));
-    const kind = i => (i.type === 'vod' && !(i.vod && i.vod.svc === 'web')) ? 'vod' : (webFixed(i) || i.svc === 'web' || (i.movie && i.svcPref === 'web')) ? 'web' : 'tv';
+    const kind = wkKind;
     const kindTxt = { tv: 'שידור / צפייה חוזרת', web: 'FREE TV בתוך Recut', vod: 'סדרה מ-VOD' };
     const clashes = (() => { try { return webClashes(); } catch (_) { return new Map(); } })();
     let any = 0;
@@ -8995,7 +9048,7 @@ if (NATIVE_APP) (() => {
   };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sWebHidden: 'webHidden', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sWeekly: 'weekly', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sWebHidden: 'webHidden', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sWeekly: 'weekly', sLoudNorm: 'loudNorm', sBackup: 'backup', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -9117,7 +9170,7 @@ if (NATIVE_APP) (() => {
         until: it && it.type !== 'catchup' && it.type !== 'vod' ? it.end + cfg.padA * 60e3 : inf.stopAfter ? since + inf.stopAfter * 1000 : null };
     });
     const live = ['pending', 'starting', 'recording'];
-    const slim = i => ({ id: i.id, title: i.title, type: i.type || 'tv', byName: !!i.byName, which: i.which || '', ch: i.ch, chId: i.chId, start: i.start, end: i.end, air: i.air, airEnd: i.airEnd, status: i.status, note: i.note || '', rule: !!i.ruleId });
+    const slim = i => ({ id: i.id, title: i.title, type: i.type || 'tv', byName: !!i.byName, which: i.which || '', ch: i.ch, chId: i.chId, start: i.start, end: i.end, air: i.air, airEnd: i.airEnd, status: i.status, note: i.note || '', rule: !!i.ruleId, wk: (() => { try { return wkKind(i); } catch (_) { return 'tv'; } })(), clash: !!(i.webClash && i.status === 'pending') });
     return {
       ok: true, rec,
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
@@ -9689,7 +9742,11 @@ if (NATIVE_APP) (() => {
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
     if (ep) await headFix(p, name); // before the end check (Elior 3.12: an episode that began with the previous one's end + STING+'s pages)
-    if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await tailFix(p, name); // before the check, the Drive upload and the raw's deletion (a film "<title> (<year>)" too: STING+'s page after its end)
+    if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await tailFix(p, name);
+    // the same loudness in every episode / film (Elior 6.12, setting loudNorm): STING+, FREE TV and the site come out at different levels
+    if ((ep || /^.+ \(\d{4}\)( - מדובב)?\.\w+$/.test(name)) && cfg.loudNorm !== false && R.loud) {
+      try { const r = await R.loud(p, -20); if (r && r.ok && !r.skip) { const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: true, why: 'עוצמת הקול יושרה (' + r.i.toFixed(1) + ' → ' + r.to + ' LUFS)' }); LS.set('recutChecks', lg.slice(-80)); } } catch (_) {}
+    } // before the check, the Drive upload and the raw's deletion (a film "<title> (<year>)" too: STING+'s page after its end)
     const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
     if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
       const deep = bk.deep && cfg.epDeep !== false && (R.analyze || window.__recutAnSim) ? {} : null;
@@ -10165,6 +10222,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 4, when: '6.12 לילה', items: ['תצוגת השבוע גם בטלפון, במסך הבית', 'אותה עוצמת קול בכל הפרקים והסרטים שנשמרים (רק הקול מקודד מחדש; הגדרות ← אפשר לכבות)', 'גיבוי ההגדרות: "גבה עכשיו" / "שחזר מקובץ גיבוי" בהגדרות, וגיבוי אוטומטי פעם בשבוע לתיקיית השמירה ול-Drive'] },
     { id: 3, when: '6.12 ערב', items: ['הודעות בטלפון עם כפתור: "עצור" כשהקלטה מתחילה, "נסה שוב" כשהיא נכשלת (ברשת הבית או דרך Tailscale)', 'התראה מראש כשההקלטות המתוזמנות לימים הקרובים לא ייכנסו לדיסק', 'פרקים שנשמרו פעמיים ("פרק 5" ו"פרק 5 (2)") - רשימה בהגדרות עם מחיקה של העותק המיותר', 'בלשונית "מתוזמנות": השבוע בשורות - כל יום פס של 24 שעות, חפיפות במסגרת אדומה', 'החלון הזה - מה חדש אחרי כל עדכון'] },
     { id: 2, when: '6.12', items: ['FREE TV מרשה 2 הקלטות בבת אחת - שלישית באותה שעה מסומנת ⚠️', 'שידור חי מ-FREE TV קודם: סרט שתפס את החלון יוקלט מההתחלה אחריו', 'בלוח: "ב-FREE TV" ליד תוכניות שאפשר להקליט מהאתר עד 14 יום אחורה', 'בטלפון: שורת "מצב התוכנה" במסך הבית', 'סיכום שבועי ביום שישי בבוקר', 'קבצי אבחון ישנים מ-30 יום נמחקים לבד'] },
     { id: 1, when: '6.12', items: ['העלאה ל-Drive שנקטעה בגלל עדכון לא נחשבת ככישלון, ונכשלות מנסות שוב לבד', 'בדיקה יומית ל-FREE TV בתוך Recut + בדיקת התחברות לפני הקלטה מהאתר', 'ב"מצב התוכנה": העלאות שנכשלו וכפתור "נסה שוב להעלות את כולן"'] }
