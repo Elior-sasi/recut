@@ -1,0 +1,47 @@
+name: EVS
+# castLabs EVS (free Widevine VMP signing for Electron for Content Security). The account's name / password / email / code are
+# repository secrets typed by Elior; evs/do.txt says what to run: signup | confirm | sign
+on:
+  push:
+    branches: [ecs-trial]
+    paths: ['evs/do.txt']
+permissions:
+  contents: write
+jobs:
+  evs:
+    runs-on: windows-latest
+    env:
+      EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+      EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+      EVS_EMAIL: ${{ secrets.EVS_EMAIL }}
+      EVS_CODE: ${{ secrets.EVS_CODE }}
+      GH_TOKEN: ${{ github.token }}
+      ECS: v44.9.3+wvcus
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install --upgrade castlabs-evs
+      - name: run
+        shell: bash
+        run: |
+          DO=$(head -1 evs/do.txt | tr -d '\r\n ')
+          echo "action: $DO"
+          for v in EVS_ACCOUNT_NAME EVS_PASSWD EVS_EMAIL; do [ -n "${!v}" ] || { echo "missing secret $v"; exit 1; }; done
+          case "$DO" in
+            signup)
+              python -m castlabs_evs.account -n signup -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD" -E "$EVS_EMAIL" -F Elior -L Sasi -O Recut -N ;;
+            confirm)
+              [ -n "$EVS_CODE" ] || { echo "missing secret EVS_CODE"; exit 1; }
+              python -m castlabs_evs.account -n confirm-signup -A "$EVS_ACCOUNT_NAME" -C "$EVS_CODE" ;;
+            sign)
+              python -m castlabs_evs.account -n reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
+              gh release download "$ECS" --repo castlabs/electron-releases --pattern '*win32-x64.zip' --dir dl
+              mkdir pkg && cd pkg && unzip -q ../dl/*win32-x64.zip && cd ..
+              python -m castlabs_evs.vmp -n sign-pkg pkg
+              python -m castlabs_evs.vmp -n verify-pkg pkg
+              cp pkg/electron.exe.sig evs/electron.exe.sig
+              git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
+              git add evs/electron.exe.sig && git commit -m "EVS: signature for electron $ECS" && git push ;;
+            *) echo "nothing to do" ;;
+          esac
