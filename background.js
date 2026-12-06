@@ -272,6 +272,7 @@ function setup(getWin, iconDir) {
   });
   ipcMain.handle('ai:uninstallLocal', () => { local().uninstall(); const a = readJson('ai.json', null); if (a && a.provider === 'local') writeJson('ai.json', {}); return true; });
   ipcMain.handle('ai:step', (_e, img, goal, history) => aiStep(img, goal, history));
+  ipcMain.handle('ai:test', () => aiTest());
   ipcMain.handle('tv:discover', () => tvDiscover());
 
   /* ---------- the phone remote (web app on the home network) ---------- */
@@ -801,6 +802,34 @@ The UI may be in Hebrew (right-to-left: "right" usually moves to the previous it
 If you see the streamer's home screen, first open the TV provider's app (yes / STING+ / NEXT TV / HOT) with the arrows and ok.
 Always press at least one key unless done or stop is true, or you give "text".`;
 let aiLast = 0, aiGap = 0, geminiThink = true, aiRl = 0; // a paid key goes step after step; after the first "too many requests" (free tier) space the steps out
+// "בדוק מפתח" (Elior 6.12): one tiny text request with the saved key - says at once whether it works and what's wrong
+async function aiTest() {
+  const a = aiCfg();
+  if (!a) return { ok: false, error: 'אין מפתח שמור' };
+  const t0 = Date.now();
+  const why = (st, msg) => /credit|balance|billing|quota|exceeded/i.test(msg) ? 'אין קרדיט / חיוב בחשבון: ' + msg
+    : st === 401 || st === 403 || /api.?key|auth|permission/i.test(msg) ? 'המפתח לא תקין או בוטל: ' + msg
+    : st === 404 || /model/i.test(msg) ? 'המודל לא נמצא: ' + msg : msg || ('HTTP ' + st);
+  try {
+    if (a.provider === 'local') return local().installed() ? { ok: true, provider: 'local', ms: 0 } : { ok: false, provider: 'local', error: 'המנוע המובנה לא מותקן' };
+    if (a.provider === 'claude') {
+      const model = a.model || 'claude-haiku-5-5';
+      const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': a.key, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model, max_tokens: 5, messages: [{ role: 'user', content: 'Reply with the word OK only.' }] }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, provider: 'claude', error: why(r.status, (j.error && j.error.message) || '') };
+      return { ok: true, provider: 'claude', model: j.model || model, ms: Date.now() - t0 };
+    }
+    const model = a.model || 'gemini-flash-latest';
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': a.key },
+      body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with the word OK only.' }] }], generationConfig: { maxOutputTokens: 5 } }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, provider: 'gemini', error: why(r.status, (j.error && j.error.message) || '') };
+    return { ok: true, provider: 'gemini', model, ms: Date.now() - t0 };
+  } catch (e) { return { ok: false, error: 'אין חיבור: ' + (e.message || e) }; }
+}
 async function aiStep(img, goal, history, retry = 0) {
   const a = aiCfg();
   if (!a) return { error: 'אין מפתח API - הוסף אותו בהגדרות' };
