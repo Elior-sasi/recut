@@ -9837,7 +9837,7 @@ if (NATIVE_APP) (() => {
     if (!(await R.drive.enqueue(p, (cfg.driveFolder || 'Recut') + (sub ? '/' + sub : '')))) throw new Error('הקובץ לא נמצא במחשב: ' + p);
   };
   if (R.onNotifyReq) R.onNotifyReq((t, b) => notify(t, b));
-  const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל', stopped: '⏸ נעצר' };
+  const DST = { queued: '⏳ ממתין', uploading: '⬆ עולה', done: '✓ ב-Drive', failed: '✕ נכשל', stopped: '⏸ נעצר', gone: '— הקובץ נמחק' };
   function renderDrive(st) {
     if (!st) return;
     $('drConnect').hidden = st.connected; $('drDisconnect').hidden = !st.connected; $('drOpts').hidden = !st.connected;
@@ -9905,7 +9905,7 @@ if (NATIVE_APP) (() => {
       if (!$('paneSet').hidden) renderDrive(st);
       for (const it of st.items || []) {
         const f = it.path && window.__recutDriveWatch.get(it.path); if (!f) continue;
-        f(it.status === 'uploading' ? '⬆ עולה ל-Drive ' + (it.pct || 0) + '%' : it.status === 'done' ? '✓ ב-Drive' : it.status === 'failed' ? '✕ ההעלאה ל-Drive נכשלה' + (it.err ? ' (' + it.err + ')' : '') : it.status === 'stopped' ? '⏸ ההעלאה ל-Drive נעצרה' : '⏳ ממתין להעלאה ל-Drive', it);
+        f(it.status === 'uploading' ? '⬆ עולה ל-Drive ' + (it.pct || 0) + '%' : it.status === 'done' ? '✓ ב-Drive' : it.status === 'failed' ? '✕ ההעלאה ל-Drive נכשלה' + (it.err ? ' (' + it.err + ')' : '') : it.status === 'stopped' ? '⏸ ההעלאה ל-Drive נעצרה' : it.status === 'gone' ? '— הקובץ נמחק לפני ההעלאה' : '⏳ ממתין להעלאה ל-Drive', it);
         if (it.status === 'done') window.__recutDriveWatch.delete(it.path);
       }
     });

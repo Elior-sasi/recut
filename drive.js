@@ -21,6 +21,8 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const saveQ = () => { q.items = q.items.slice(-300); writeJson('drive-queue.json', q); };
   // an upload cut off by a restart (1.12: an update in the middle of episode 27's upload) goes back to the queue
   for (const it of q.items) if (it.status === 'uploading') { it.status = 'queued'; it.pct = 0; }
+  // older 'failed' entries whose file was deleted are not failures either (6.12: three of them kept the warning on)
+  for (const it of q.items) if (it.status === 'failed' && /לא קיים/.test(it.err || '')) it.status = 'gone';
   // 6.12: "פרק 6.mp4" failed "קוד null" 6 times - each try was rclone killed by Recut quitting for an update / restart, not a
   // real failure. Those kills no longer count; a failed upload whose file is still here gets a fresh start (once per 6h)
   const revive = () => {
@@ -116,7 +118,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     if (quitting || (r.killed && (it.kills = (it.kills || 0) + 1) <= 5)) { it.status = 'queued'; it.pct = 0; saveQ(); running = false; if (!quitting) setTimeout(pump, 30e3); return; } // cut off, not failed
     if (it.stop) { delete it.stop; it.status = 'stopped'; it.err = ''; } // the user's "בטל העלאה": stays out of the queue until "העלה"
     else if (r.ok) { it.status = 'done'; it.err = ''; it.kills = 0; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
-    else if (r.gone) { it.status = 'failed'; it.err = 'הקובץ כבר לא קיים במחשב'; }
+    else if (r.gone) { it.status = 'gone'; it.err = 'הקובץ כבר לא קיים במחשב'; } // not a failure: nothing left to upload (Elior 6.12)
     else if (++it.tries < 6) {
       it.status = 'queued'; it.err = r.err; it.after = Date.now() + Math.min(60, 2 ** it.tries) * 60e3;
       if (it.tries === 1) notify('Recut - ההעלאה ל-Drive נתקעה, אנסה שוב', path.basename(it.path) + ': ' + r.err);

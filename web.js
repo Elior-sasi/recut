@@ -9,6 +9,8 @@ let components = null; try { components = require('electron').components || null
 // up to two windows at once (Elior 6.12: FREE TV allows two streams per account) - slot 0 / 1, each recorded alone
 const MAX = 2;
 const sites = [null, null];
+let gcTimer = null;
+function gcFn() { try { require('v8').setFlagsFromString('--expose-gc'); return require('vm').runInNewContext('gc'); } catch (_) { return null; } }
 const slotOf = n => { n = +n || 0; return n >= 0 && n < MAX ? n : 0; };
 const alive = n => { const w = sites[slotOf(n)]; return !!w && !w.isDestroyed(); };
 const win = n => { if (!alive(n)) throw new Error('החלון של FREE TV נסגר'); return sites[slotOf(n)]; };
@@ -30,6 +32,9 @@ async function open(url, n, hidden) {
     s.__hidden = true; sites[n] = s;
     try { s.webContents.setFrameRate(60); } catch (_) {}
     s.webContents.on('paint', () => {}); // keeps the offscreen page drawing
+    // Elior 6.12 (health.log during "Sing"): every painted frame reaches the main process as a 1920x1080 picture and is thrown away -
+    // main's memory went up to ~2GB before V8 got round to it. A collection every 10s while a hidden window lives keeps it low
+    if (!gcTimer) { const gc = gcFn(); if (gc) gcTimer = setInterval(() => { if (!sites.some(w => w && !w.isDestroyed() && w.__hidden)) { clearInterval(gcTimer); gcTimer = null; return; } try { gc(); } catch (_) {} }, 10e3); }
     s.on('closed', () => { if (sites[n] === s) sites[n] = null; });
     s.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     try { await s.loadURL(url || 'https://web.freetv.tv/'); } catch (_) {}
