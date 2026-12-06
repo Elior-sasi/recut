@@ -382,6 +382,11 @@ app.whenReady().then(() => setTimeout(async () => {
         window.__recutFilmSvc.set('סרט אחר', '');
         const q2 = await window.__recutExtraCmd.catchName({ title: 'סרט אחר', movie: true, len: 90, when: Date.now() + 3600e3 });
         const it2 = st.items.find(i => i.id === q2.id);
+        // FREE TV allows 2 streams: a third item at the same time is flagged (its own channel live + 2 films from the site)
+        { const t = Date.now() + 5 * 3600e3, mk = (id, o) => Object.assign({ id, title: id, status: 'pending', start: t, end: t + 3600e3 }, o);
+          const add = [mk('c1', { chId: 'ftv:9000001', ch: 'x' }), mk('c2', { type: 'catchup', movie: true, svcPref: 'web' }), mk('c3', { type: 'catchup', movie: true, svcPref: 'web', start: t + 600e3 }), mk('c4', { type: 'catchup', movie: true, svcPref: 'web', start: t + 2 * 3600e3, end: t + 3 * 3600e3 })];
+          st.items.push(...add); out.clash = window.__recutWebClashes().filter(x => /^c[0-9]$/.test(x)).sort().join(',');
+          st.items = st.items.filter(i => !add.includes(i)); window.__recutCancelQueued('nonexistent'); }
         out.filmSvc = [window.__recutFilmSvc.of('סרט השירות'), it1 && it1.svcPref, window.__recutCatchOrder(it1 || {}).join('+'), window.__recutCatchOrder(it2 || { movie: true }).join('+')].join('|');
         window.__recutCancelQueued(q1.id); window.__recutCancelQueued(q2.id); window.__recutFilmSvc.set('סרט השירות', ''); // saved: a pending web film left behind opened FREE TV's window in the next test
       }
@@ -563,9 +568,9 @@ app.whenReady().then(() => setTimeout(async () => {
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bsJump === 'ok|חבורת המערב|search' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
-  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv';
+  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv' && res.ui.clash === 'c1,c2,c3';
   console.log('UIERR', res.ui.err); if (process.env.DBGRES) console.log('RES', JSON.stringify(res));
-  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc);
+  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc, 'CLASH', res.ui.clash);
   console.log(ok && ok2 ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok && ok2 ? 0 : 1);
 }, 300));

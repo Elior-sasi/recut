@@ -800,6 +800,7 @@ html[data-theme=light] .card{background:#ffffff}
       <label class="tvchk"><input type="checkbox" id="sAds"> אחרי הקלטה מתוזמנת: לחפש פרסומות ולסמן את קטעי התוכן לשמירה</label>
       <label class="tvchk"><input type="checkbox" id="sHealth"> 10 דקות לפני הקלטה: לבדוק שהכל מוכן (סטרימר, כרטיס לכידה, מקום) ולהתריע אם לא</label>
       <label class="tvchk"><input type="checkbox" id="sMorning"> סיכום בוקר: מה הוקלט בלילה ומה נכשל (התראה אחת ב-8:00)</label>
+      <label class="tvchk"><input type="checkbox" id="sWeekly"> סיכום שבועי ביום שישי בבוקר: מה הוקלט, מה נכשל ולמה, מקום בדיסק, העלאות ל-Drive וקריסות</label>
       <label class="tvchk"><input type="checkbox" id="sLibDirs"> לסדר פרקים בתיקיות: "סדרה/עונה 1/" (גם ב-Drive)</label>
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
       <label class="tvchk"><input type="checkbox" id="sEpCheck"> לבדוק כל פרק אחרי השמירה (אורך, קול, תמונה)</label>
@@ -4336,7 +4337,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, libDirs: true, tagFiles: true, epCheck: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20, webCatch: true, webLive: false, webSrt: true, webHidden: false };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, weekly: true, libDirs: true, tagFiles: true, epCheck: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20, webCatch: true, webLive: false, webSrt: true, webHidden: false };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -4366,8 +4367,41 @@ if (NATIVE_APP) (() => {
     const n = up[0];
     R.bg.next(n ? 'הבא: ' + n.title + ' · ' + dayLabel(n.start) + ' ' + hhmm(n.start) : '');
     R.bg.wakeTimes(store.items.filter(i => i.status === 'pending').map(i => i.start - cfg.padB * 60e3 - 3 * 60e3));
+    try { webClashCheck(); } catch (_) {}
     if ($('tvDlg').open) { renderSched(); renderGuideMarks(); }
     gcalSoon();
+  }
+  /* FREE TV allows two streams at once (Elior 6.12): items that need the site's window at a set time - its own channels, live free
+     channels (webLive), series / films from the site at a chosen time. A third at the same time is said when it is scheduled. */
+  function webFixed(it) {
+    if (!it || !['pending', 'starting', 'recording'].includes(it.status)) return '';
+    if (/^ftv:/.test(it.chId || '')) return 'live';
+    if (it.type === 'vod' && it.vod && it.vod.svc === 'web') return 'series';
+    if (it.type === 'catchup' && it.movie && it.svcPref === 'web') return 'film';
+    if (!it.type && cfg.webLive && webLiveId(it)) return 'live';
+    return '';
+  }
+  function webClashes() {
+    const L = store.items.filter(webFixed), out = new Map();
+    for (const a of L) {
+      const at = L.filter(b => b.start - cfg.padB * 60e3 <= a.start && b.end + cfg.padA * 60e3 > a.start); // what holds a window when `a` starts
+      if (at.length > WEB_MAX) for (const b of at) out.set(b.id, at);
+    }
+    return out;
+  }
+  window.__recutWebClashes = () => [...webClashes().keys()];
+  function webClashCheck() {
+    const C = webClashes(), seen = LS.get('recutWebClashSeen', []);
+    for (const it of store.items) {
+      const at = C.get(it.id);
+      const was = !!it.webClash; it.webClash = at ? at.filter(b => b !== it).map(b => b.title).slice(0, 3) : null;
+      if (!at) { if (was) delete it.webClash; continue; }
+      if (seen.includes(it.id) || !['pending'].includes(it.status)) continue;
+      seen.push(it.id);
+      const live = at.some(b => webFixed(b) === 'live');
+      notify('Recut - יותר מ-2 הקלטות מ-FREE TV באותה שעה', it.title + ' (' + dayLabel(it.start) + ' ' + hhmm(it.start) + ') חופף ל: ' + it.webClash.join(', ') + '. FREE TV מרשה רק 2 בבת אחת' + (live ? ' - שידור חי קודם; סרט יידחה ויוקלט אחריו.' : ' - אחד מהם יחכה.'));
+    }
+    LS.set('recutWebClashSeen', seen.slice(-200));
   }
   // Google Calendar (feature 5): the schedule as events, 10s after the last change
   var gcalT = 0;
@@ -4801,6 +4835,25 @@ if (NATIVE_APP) (() => {
     return null;
   }
   /* ---------- morning summary: what was recorded overnight, what failed ---------- */
+  /* the week in one notification (Elior 6.12; it reaches the phone through ntfy too): Friday from 10:00, once a week - what was
+     recorded, what failed and why, free disk, failed uploads, crashes */
+  let weeklyBusy = false;
+  async function weeklySummary(now) {
+    const d = new Date(now); if (d.getDay() !== 5 || d.getHours() < 10 || weeklyBusy) return;
+    if (now - LS.get('recutWeekly', 0) < 5 * 864e5) return;
+    weeklyBusy = true; LS.set('recutWeekly', now);
+    try {
+      const since = now - 7 * 864e5;
+      const ran = store.items.filter(i => (i.end || i.start) > since && (i.end || i.start) <= now && ['done', 'failed', 'missed'].includes(i.status));
+      const ok = ran.filter(i => i.status === 'done'), bad = ran.filter(i => i.status !== 'done');
+      const lines = ['✅ הוקלטו ' + ok.length + (ok.length ? ' (' + ok.map(i => i.title).slice(0, 5).join(', ') + (ok.length > 5 ? '…' : '') + ')' : '')];
+      if (bad.length) lines.push('⚠️ לא הצליחו ' + bad.length + ': ' + bad.slice(0, 4).map(i => i.title + (i.note ? ' (' + i.note.replace(/^⚠️\s*/, '').slice(0, 50) + ')' : '')).join('; '));
+      try { const p = window.__recutDiskPath, free = p ? await R.bg.diskFree(p) : null; if (free != null) lines.push('💾 פנויים בדיסק ' + (free / 1e9).toFixed(0) + 'GB'); } catch (_) {}
+      try { const ds = R.drive && await R.drive.status(); const up = ds ? ds.items.filter(x => x.status === 'done' && x.t > since).length : 0, fl = ds ? ds.items.filter(x => x.status === 'failed' && !/לא קיים/.test(x.err || '')).length : 0; if (up || fl) lines.push('☁️ עלו ל-Drive ' + up + (fl ? ', נכשלו ' + fl : '')); } catch (_) {}
+      try { const i = R.wd && await R.wd.info(); if (i && (i.crashes7 || i.hangs7)) lines.push('🛡️ קריסות / תקיעות השבוע: ' + ((i.crashes7 || 0) + (i.hangs7 || 0))); } catch (_) {}
+      notify('Recut - סיכום השבוע', lines.join('\n'));
+    } finally { weeklyBusy = false; }
+  }
   function morningSummary(now) {
     const d = new Date(now); if (d.getHours() < 8) return;
     const day = d.toDateString(); if (LS.get('recutMorning', '') === day) return;
@@ -4937,6 +4990,7 @@ if (NATIVE_APP) (() => {
     if (now - ready.at > 60e3) checkReady();
     try { seriesAroundBroadcasts(now); } catch (e) { console.warn('series/broadcast', e); }
     try { if (cfg.morning !== false) morningSummary(now); } catch (_) {}
+    try { if (cfg.weekly !== false) weeklySummary(now); } catch (_) {}
     for (const it of store.items) if (it.status === 'pending' && !it.hc && cfg.health !== false && it.start - now < 11 * 60e3 && it.start - now > 5 * 60e3) { it.hc = true; healthCheck(it); }
     // followed series: once a night (03:00-05:00), when nothing is due for 3 hours
     { const h = new Date(now).getHours();
@@ -4968,6 +5022,12 @@ if (NATIVE_APP) (() => {
       if (it.type === 'vod') { if (now >= it.start) { it.status = 'starting'; save(); startVod(it.vod, it); } continue; }
       // a free channel live from FREE TV's site (setting webLive, Elior 6.12): no tuning, the capture card stays free
       const ftvOnly = /^ftv:/.test(it.chId || ''); // FREE TV's own channels have no number to tune - the site only (waits for a free window)
+      // a live broadcast comes first (Elior 6.12): both windows held by films / catch-ups → one of them gives its window back and
+      // is recorded again from its start after the broadcast (nothing of a live broadcast can be fetched later; a film can)
+      if (ftvOnly && !it.webTried && now >= recAt - 90e3 && webFree() < 0 && !webRuns.some(r => r && r.bumpedBy === it.id)) {
+        const v = webRuns.find(r => r && r.type === 'catchup' && !r.bumpedBy && r.status !== 'done');
+        if (v) { v.bumpedBy = it.id; v.bumpUntil = it.end + cfg.padA * 60e3 + 2 * 60e3; v.abort = true; v.note = 'מפנה את החלון לשידור החי "' + it.title + '"…'; changed = true; }
+      }
       if ((cfg.webLive || ftvOnly) && !it.webTried && webLiveId(it) && (webFree() >= 0 || ftvOnly)) { if (now >= recAt && webFree() >= 0) { startWebLive(it); changed = false; } continue; }
       if (ftvOnly) { if (it.status === 'pending' && it.webTried) { it.status = 'failed'; it.note = String(it.note || 'לא הוקלט מהאתר של FREE TV').replace(' - מקליט מכרטיס הלכידה', '') + ' (לערוץ הזה אין מספר בסטרימר)'; retryCatchup(it); changed = true; } continue; }
       // switch the channel a minute early, so the programme-name banner is gone before recording starts
@@ -5259,7 +5319,7 @@ if (NATIVE_APP) (() => {
         }
         if (!dur) return resolve({ ok: false, err: 'לא התחיל להתנגן באתר' });
         if (o.slot && (!isFinite(dur) || dur > o.dur * 2.5)) dur = o.dur; // catch-up (Elior 6.12): the guide's slot when the player's length isn't the programme's
-        if (o.aborted()) return resolve({ ok: false, err: 'בוטל', aborted: true });
+        if (o.aborted()) return resolve({ ok: false, err: 'בוטל', aborted: true, bumped: !!(o.bumped && o.bumped()) });
         // held at 00:00 (8.12 live: the site played on by itself - the recording began with the film already running), the picture alone on the whole window
         await C.ev('window.__recutSrt=' + (o.srt ? 'true' : 'false'));
         await C.ev("(()=>{const v=" + WEB_V + ";window.__recutHold=true;window.__recutEnded=false;window.__recutEndedAt=0;{const k=document.getElementById('recut-black');if(k)k.remove()}window.__recutQ={stall:0,stallMs:0,w:0,minH:0};if(!v.__recutH){v.__recutH=1;v.addEventListener('waiting',()=>{const q=window.__recutQ;if(q&&!window.__recutHold&&!q.w){q.w=Date.now();q.stall++}});v.addEventListener('playing',()=>{const q=window.__recutQ;if(q&&q.w){q.stallMs+=Date.now()-q.w;q.w=0}});v.addEventListener('play',()=>{if(window.__recutHold)v.pause()});v.addEventListener('ended',()=>{window.__recutEnded=true;window.__recutEndedAt=Date.now();try{let k=document.getElementById('recut-black');if(!k){k=document.createElement('div');k.id='recut-black';k.style.cssText='position:fixed;inset:0;background:#000;z-index:2147483647';document.documentElement.appendChild(k)}}catch(_){}})}v.autoplay=false;v.pause();v.currentTime=0;v.muted=false;v.volume=1;window.__recutCues={};const tt=v.textTracks;if(tt){const M=window.__recutSrt?'hidden':'disabled';const off=()=>{for(const t of tt)if(t.mode!==M)t.mode=M};off();if(!v.__recutTT){v.__recutTT=1;tt.addEventListener('addtrack',off);tt.addEventListener('change',off)}}let s=document.getElementById('recut-clean');if(!s){s=document.createElement('style');s.id='recut-clean';document.head.appendChild(s)}s.textContent=" + JSON.stringify(WEB_CSS) + ";return true})()");
@@ -5279,6 +5339,10 @@ if (NATIVE_APP) (() => {
         await ctl.start({
           name: o.raw, stopAfter: Math.round(dur + 240),
           onDone: async (card, recSec) => {
+            if (o.bumped && o.bumped()) { // gave its window to a live broadcast: nothing saved, it is recorded again later from its start
+              try { const raw = RAW_BY_BLOB.get(card && card.srcBlob) || (card && card.clipRaw); if (card && card.dropQuiet) card.dropQuiet(); if (raw && window.__recutDelRaw) window.__recutDelRaw(raw); } catch (_) {}
+              return resolve({ ok: false, bumped: true, aborted: true, err: 'פינה את החלון לשידור חי' });
+            }
             if (recSec < 15 || startSec == null || !card || !card.srcBlob) return resolve({ ok: false, sec: recSec, err: startSec == null ? 'לא התחיל להתנגן בזמן ההקלטה' : 'ההקלטה נעצרה מוקדם מדי' });
             // the film itself: from where the player's clock was 0 to exactly its length (the picture reaches the recording a moment late)
             // 8.12 live: the film began 0.25s after the clock said (the first moving frame vs the held one), and the site's own end
@@ -5388,6 +5452,14 @@ if (NATIVE_APP) (() => {
     webCaps[n] = {}; webRuns[n] = null;
     R.web.close(n).catch(() => {});
   }
+  // a film / catch-up that gave its window to a live broadcast: waits for it and is recorded again from its start
+  function webBumped(it, n) {
+    webDone(n); const live = store.items.find(x => x.id === it.bumpedBy);
+    it.status = 'pending'; it.abort = false; it.start = Math.max(Date.now() + 60e3, it.bumpUntil || 0); it.end = Math.max(it.end || 0, it.start + 60e3);
+    it.note = 'נדחה - החלון של FREE TV פונה לשידור החי' + (live ? ' "' + live.title + '"' : '') + '; יוקלט מההתחלה ב-' + hhmm(it.start);
+    delete it.bumpedBy; delete it.bumpUntil; save();
+    notify('Recut - הקלטה נדחתה בגלל שידור חי', it.title + ': ' + it.note);
+  }
   async function startWebFilm(it) {
     const n = webFree(); if (n < 0) return;
     webRuns[n] = it; it.abort = false; it.status = 'starting'; it.svc = 'web'; it.tries = (it.tries || 0) + 1; it.note = 'פותח את FREE TV…'; save();
@@ -5396,6 +5468,7 @@ if (NATIVE_APP) (() => {
       const C = await webCdp(n);
       // not signed in: the window stays open so the user signs in there (once - Recut keeps it)
       if (!(await webReady(C))) return fail(WEB_LOGIN, true);
+      if (it.bumpedBy) return webBumped(it, n);
       if (it.abort) return fail('בוטל');
       it.note = 'מחפש את הסרט באתר של FREE TV…'; save();
       const pv = webPickV(await webSearch(C, it.title), it.title, it.year, it.dub || (window.__recutDub ? window.__recutDub.of(it.title) : ''));
@@ -5406,8 +5479,10 @@ if (NATIVE_APP) (() => {
       it.note = 'פותח את הסרט…'; save();
       const nm = it.title + (it.year ? ' (' + it.year + ')' : '') + (pv.both && isDubT(film.title) && !isDubT(it.title) ? ' - מדובב' : '');
       notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)');
-      const r = await webRecordPage(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort,
+      if (it.bumpedBy) return webBumped(it, n);
+      const r = await webRecordPage(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
         note: m => { it.status = 'recording'; it.note = m; save(); } });
+      if (r.bumped || it.bumpedBy) return webBumped(it, n);
       webDone(n);
       if (!r.ok) { it.status = 'failed'; it.note = r.err; save(); notify('Recut - הסרט לא הוקלט', it.title + ': ' + r.err); return; }
       it.recSec = Math.round(r.sec);
@@ -5458,8 +5533,10 @@ if (NATIVE_APP) (() => {
       if (!p) return back('השידור לא נמצא בלוח של האתר');
       if (!p.ok || (p.cu && p.cu < Date.now())) return back('הצפייה החוזרת של השידור כבר לא זמינה באתר');
       const nm = it.title + ' (' + catchDate(it.air) + ')';
-      const r = await webRecordPage(C, { url: p.url, dur: Math.max(60, (p.till - p.since) / 1000), slot: true, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort,
+      if (it.bumpedBy) return webBumped(it, n);
+      const r = await webRecordPage(C, { url: p.url, dur: Math.max(60, (p.till - p.since) / 1000), slot: true, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
         note: m => { it.status = 'recording'; it.note = 'קאצ\'אפ מהאתר (' + when + ') · ' + m; save(); } });
+      if (r.bumped || it.bumpedBy) return webBumped(it, n);
       webDone(n);
       if (!r.ok) { if (r.aborted) { it.status = 'failed'; it.note = 'בוטל'; save(); return; } return back('האתר: ' + r.err); }
       it.recSec = Math.round(r.sec); it.status = 'done'; it.note = 'נשמר מהאתר של FREE TV · ' + Math.round(r.sec / 60) + ' דק\'' + (r.warn ? ' · ' + r.warn : ''); save();
@@ -8297,6 +8374,10 @@ if (NATIVE_APP) (() => {
             b.onclick = () => { store.items = store.items.filter(x => x !== ci); save(); renderGuide(); }; act.appendChild(b);
           }
         } else {
+          // FREE TV keeps its channels 14 days back on its site (Elior 6.12): recorded from there, no streamer needed
+          if (cfg.webCatch !== false && now - p.start < 14 * 864e5 && webLiveId({ chId: c.id, ch: c.name, num: chNums[c.id] != null ? chNums[c.id] : c.num })) {
+            const tg = el('span', 'tag ok ftvtag'); tg.textContent = 'ב-FREE TV'; tg.title = 'אפשר להקליט מהצפייה החוזרת באתר של FREE TV, בלי הסטרימר'; n.appendChild(tg);
+          }
           const key = c.id + '|' + p.start;
           const lab = el('label', 'catchk'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = catchSel.has(key);
           cb.setAttribute('aria-label', 'סמן להקלטה מקאצ\'אפ: ' + p.title + ' ' + hhmm(p.start));
@@ -8535,7 +8616,7 @@ if (NATIVE_APP) (() => {
       if (it.type === 'catchup') { const t2 = el('span', 'tag dim'); t2.textContent = it.byName ? 'צפייה חוזרת לפי שם' + (it.which ? ' · ' + it.which : '') : it.auto ? 'קאצ\'אפ (ניסיון חוזר)' : 'קאצ\'אפ'; n.appendChild(t2); }
       mid.appendChild(n);
       const rr = it.status === 'pending' && rerunOf(it);
-      const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', rr ? 'יוקלט רק אם ההקלטה של ' + dayLabel(rr.start) + ' ' + hhmm(rr.start) + ' לא תצליח' : '', it.note || ''].filter(Boolean).join(' · '); mid.appendChild(ds);
+      const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', rr ? 'יוקלט רק אם ההקלטה של ' + dayLabel(rr.start) + ' ' + hhmm(rr.start) + ' לא תצליח' : '', it.note || '', it.webClash && it.status === 'pending' ? '⚠️ חופף ל-2 הקלטות אחרות מ-FREE TV (' + it.webClash.join(', ') + ') - מותר רק 2 בבת אחת' : ''].filter(Boolean).join(' · '); mid.appendChild(ds);
       if (rr) row.style.opacity = '.75';
       const act = el('div', 'pa');
       if (it.status === 'pending' || it.status === 'missed' || it.status === 'failed' || it.status === 'done') {
@@ -8842,7 +8923,7 @@ if (NATIVE_APP) (() => {
   };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sWebHidden: 'webHidden', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sWebHidden: 'webHidden', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sWeekly: 'weekly', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -8930,6 +9011,22 @@ if (NATIVE_APP) (() => {
     el.hidden = false;
     el.textContent = '⏱ ' + c.what + (c.at ? ' בעוד ' + cdFmt(c.at - Date.now()) : '…') + (c.then ? ' · ' + c.then : '');
   }, 1000);
+  /* the software's state in one line for the phone's home (Elior 6.12): the daily checks, failed uploads, crashes this week */
+  let healthNow = null;
+  async function healthRefresh() {
+    try {
+      const i = R.wd ? await R.wd.info().catch(() => null) : null, ds = R.drive ? await R.drive.status().catch(() => null) : null;
+      const w = LS.get('recutWebCanary', null), c = i && i.canary, probs = [];
+      if (c && !c.ok) probs.push('הקלטת הבדיקה נכשלה');
+      if (w && !w.ok && Date.now() - w.t < 3 * 864e5) probs.push('FREE TV בתוך Recut לא עובד');
+      const upBad = ds ? ds.items.filter(x => x.status === 'failed' && !/לא קיים/.test(x.err || '')).length : 0;
+      if (upBad) probs.push(upBad + ' העלאות ל-Drive נכשלו');
+      const cr = i ? (i.crashes7 || 0) + (i.hangs7 || 0) : 0;
+      if (cr) probs.push(cr + ' קריסות השבוע');
+      healthNow = { ok: !probs.length, text: probs.length ? probs.join(' · ') : 'תקין' + (i && i.version ? ' · גרסה ' + i.version : ''), probs };
+    } catch (_) {}
+  }
+  setTimeout(healthRefresh, 8000); setInterval(healthRefresh, 60e3);
   function remoteState() {
     const now = Date.now();
     const recs = sources.filter(x => x.recording());
@@ -8952,7 +9049,7 @@ if (NATIVE_APP) (() => {
       ok: true, rec,
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
-      rules: store.rules.map(r => ({ chId: r.chId, title: r.title })),
+      rules: store.rules.map(r => ({ chId: r.chId, title: r.title })), health: healthNow,
       adb: !!window.__recutAdbOn, watch: watchState(), appLink: LS.get('recutTvApp', ''), padA: cfg.padA, padB: cfg.padB, ai: ready.ai, vod: vod ? vod.name : '', vodPauseEnd: !!(vod && vod.pauseAtEnd), vodPaused: (() => { const z = vodPaused(); return z ? z.P.name + ' - נשארו פרקים ' + epsLabel(z.P.eps) : ''; })(), hasPreview: !!previewSrc(), diskPath: window.__recutDiskPath || '', next: countdown()
     };
   }
