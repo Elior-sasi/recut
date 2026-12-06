@@ -490,6 +490,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
             <div id="vpDub" class="vpchips" role="radiogroup" aria-label="גרסת הסרט" hidden>
               <button type="button" role="radio" data-dub="">לא משנה</button><button type="button" role="radio" data-dub="dub">מדובב</button><button type="button" role="radio" data-dub="sub">מתורגם</button>
             </div>
+            <label id="vpSvcW" class="tvnote" hidden>להקליט מ- <select id="vpSvc" aria-label="מאיזה שירות להקליט את הסרט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option></select></label>
             <div id="vpCheck" class="tvnote" role="status" aria-live="polite"></div>
             <ul id="vpEps" class="vpeps" aria-label="פרקים"></ul>
             <div class="tvrow">
@@ -4940,7 +4941,7 @@ if (NATIVE_APP) (() => {
     const t = Math.max(now, ...store.items.filter(i => i.type === 'catchup' && i.status === 'pending').map(i => i.start + 1000));
     const nid = uid();
     store.items.push({ id: nid, type: 'catchup', byName: true, title, which: String(o.which || '').trim().slice(0, 80), ch: String(o.ch || '').trim().slice(0, 60), chId: 'byname', num: null,
-      air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending', movie: !!o.movie, year: o.year || '', dub: /^(dub|sub)$/.test(o.dub || '') ? o.dub : '' });
+      air: now, airEnd: now + len * 60e3, start: t, end: t + len * 60e3, status: 'pending', movie: !!o.movie, year: o.year || '', dub: /^(dub|sub)$/.test(o.dub || '') ? o.dub : '', svcPref: o.movie && /^(sting|ftv)$/.test(o.svc || '') ? o.svc : '' });
     save();
     const qi = store.items.find(i => i.id === nid);
     return { ok: true, id: nid, when: queuedWhen(qi), msg: 'בתור: "' + title + '" ' + (o.movie ? 'מ-VOD' : 'מהצפייה החוזרת') + ' · ' + queuedWhen(qi) + (ready.tv && (ready.ai || window.__recutAdbOn) ? '' : ' (ממתין לסטרימר)') };
@@ -5064,7 +5065,7 @@ if (NATIVE_APP) (() => {
       // FREE TV first for the free channels (כאן 11 / 12 / 13 / 14 / i24 - 14 days back) and for titles found there before
       // (Elior 2.12); STING+ first for the rest, FREE TV after it for a title by name
       // films: STING+ first, FREE TV only when STING+ hasn't got it (Elior 2.12) - a remembered FREE TV doesn't change that
-      const order = it.movie ? ['sting', 'ftv'] : it.byName ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
+      const order = it.movie ? (it.svcPref ? [it.svcPref] : ['sting', 'ftv']) : it.byName ? svcOrder(it.title, null, false) : isFreeCh(it) ? ['ftv', 'sting'] : ['sting'];
       for (const sv of order) {
         if (it.abort) break;
         if (sv === 'ftv') {
@@ -6323,6 +6324,12 @@ if (NATIVE_APP) (() => {
   function dubOf(title) { return dubMap()[U.loose(title)] || ''; }
   function dubSet(title, v) { const m = dubMap(); if (v) m[U.loose(title)] = v; else delete m[U.loose(title)]; try { localStorage.setItem('recutDubOf', JSON.stringify(m)); } catch (_) {} }
   window.__recutDub = { of: dubOf, set: dubSet };
+  // which service a film is recorded from (Elior 6.12: a choice, like the series form's), remembered per film (localStorage recutFilmSvc); '' = STING+ then FREE TV
+  const fsvcMap = () => { try { return JSON.parse(localStorage.getItem('recutFilmSvc') || '{}'); } catch (_) { return {}; } };
+  function fsvcOf(title) { const v = fsvcMap()[U.loose(title)] || ''; return /^(sting|ftv)$/.test(v) ? v : ''; }
+  function fsvcSet(title, v) { const m = fsvcMap(); if (/^(sting|ftv)$/.test(v)) m[U.loose(title)] = v; else delete m[U.loose(title)]; try { localStorage.setItem('recutFilmSvc', JSON.stringify(m)); } catch (_) {} }
+  window.__recutFilmSvc = { of: fsvcOf, set: fsvcSet };
+  $('vpSvc').onchange = () => { if (VP.hit && VP.hit.media === 'movie') fsvcSet(VP.hit.title, $('vpSvc').value); };
   const bothVersions = vs => !!vs && vs.some(v => /מדובב/.test(v)) && vs.some(v => /מתורגם/.test(v));
   window.__recutBothVersions = bothVersions;
   function dubShow(title) {
@@ -6333,6 +6340,7 @@ if (NATIVE_APP) (() => {
   }
   async function vpOpen(h) {
     VP.hit = h; VP.have = null; VP.eps = []; VP.svc = ''; $('vpDub').hidden = true;
+    $('vpSvcW').hidden = h.media !== 'movie'; $('vpSvc').value = h.media === 'movie' ? fsvcOf(h.title) : '';
     $('vpDet').hidden = false; $('vpRes').innerHTML = ''; vpStat('');
     $('vpTitle').textContent = h.title; $('vpPoster').src = h.poster || ''; $('vpPoster').alt = 'פוסטר של ' + h.title;
     $('vpMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
@@ -6441,7 +6449,7 @@ if (NATIVE_APP) (() => {
     if (VP.hit.media === 'movie') {
       const b = $('vpRec');
       if (b.dataset.qid) { $('vpCheck').textContent = 'כבר בתור - לביטול לחץ "' + $('vpRecX').textContent + '" שליד הכפתור'; return; } // Elior's mockup: cancel is its own link, a second press does nothing
-      const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year, dub: dubOf(VP.hit.title) });
+      const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year, dub: dubOf(VP.hit.title), svc: $('vpSvc').value });
       $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err;
       if (r.ok) vpRecQueued(r); return;
     }
@@ -9189,7 +9197,7 @@ if (NATIVE_APP) (() => {
       catch (e) { return { ok: false, err: e.message || String(e) }; }
     },
     async watchAdd(a) { return addWatch(a.q, a.act); },
-    async catchName(a) { if (a.movie && a.dub == null) a.dub = window.__recutDub.of(String(a.title || '')); return queueCatchByName(a); },
+    async catchName(a) { if (a.movie && a.dub == null) a.dub = window.__recutDub.of(String(a.title || '')); if (a.movie && a.svc == null) a.svc = window.__recutFilmSvc.of(String(a.title || '')); return queueCatchByName(a); },
     async dubOf(a) { return { ok: true, v: window.__recutDub.of(String(a.title || '')) }; },
     async dubSet(a) { window.__recutDub.set(String(a.title || ''), /^(dub|sub)$/.test(a.v || '') ? a.v : ''); return { ok: true }; },
     async watchDel(a) { return delWatch(String(a.id || '')); }
