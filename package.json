@@ -27,6 +27,7 @@
       "gcal.js",
       "adb.js",
       "watchdog.js",
+      "web.js",
       "app/**",
       "build/icons/**"
     ],

@@ -482,7 +482,9 @@ app.whenReady().then(() => {
   ses.setDevicePermissionHandler(() => true);
 
   // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
-  let pickSeq = 0, lastPick = null, autoPick = 0;
+  let pickSeq = 0, lastPick = null, autoPick = 0, namePick = null;
+  // FREE TV in the browser (web.js): the next request takes the window whose title holds this name, with the computer's sound
+  require('./web').setup(name => { namePick = name ? { name, until: Date.now() + 20e3 } : null; });
   try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
   // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
   ipcMain.handle('wd:armPick', () => { if (!lastPick) return false; autoPick = Date.now() + 20e3; return true; });
@@ -498,6 +500,13 @@ app.whenReady().then(() => {
         .filter(s => !own.includes(s.id)) // never offer Recut's own window
         .map(s => ({ id: s.id, name: s.name, screen: s.id.startsWith('screen:'), thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() }));
 
+      if (namePick && namePick.until > Date.now()) {
+        const want = namePick.name; namePick = null;
+        const s = sources.find(x => !x.id.startsWith('screen:') && !own.includes(x.id) && x.name.includes(want));
+        if (!s) { cb({}); return; }
+        const g = { video: s }; if (process.platform === 'win32') g.audio = 'loopback';
+        cb(g); return;
+      }
       if (autoPick > Date.now() && lastPick) {
         autoPick = 0;
         const s = sources.find(x => x.id === lastPick.id) || sources.find(x => x.name === lastPick.name && !own.includes(x.id));
