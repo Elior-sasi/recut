@@ -504,7 +504,7 @@ html[data-theme=light] .card{background:#ffffff}
       <form class="tvrow" id="vpForm" role="search">
         <label style="flex:1">חיפוש <input type="search" id="vpQ" placeholder="ברוטו" aria-label="שם של סדרה או סרט" style="width:100%"></label>
         <button class="btn" id="vpGo" type="submit">🔎 חפש</button>
-        <button class="btn" id="vpWebGo" type="button">🌐 חפש סרט ב-FREE TV</button>
+        <button class="btn" id="vpWebGo" type="button">🌐 חפש ב-FREE TV</button>
       </form>
       <div id="vpStat" class="tvnote" role="status" aria-live="polite"></div>
       <ul id="vpRes" class="vpres" aria-label="תוצאות חיפוש"></ul>
@@ -5208,10 +5208,13 @@ if (NATIVE_APP) (() => {
     } catch (e) { return { ok: false, err: e.message || e.name }; }
   };
   // the window signed in and on the site; null + a message when it isn't (the window then stays open for the sign-in)
+  // signed in? (live 6.12: the page drawn with no window showed a narrow header - no profile button - though it was signed in):
+  // the profile button, or the site's own subscriptions answer (403 when not signed in)
+  const WEB_LOGGED = n => "new Promise(r=>{let k=0;const f=async()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(k%4===0){try{const a=await fetch('/api/subscribers/subscriptions?platform=BROWSER',{credentials:'include'});if(a.ok)return r(true)}catch(e){}}if(++k>" + n + ")return r(false);setTimeout(f,500)};f()})";
   async function webReady(C) {
     if (C.fresh) await wsl(4000);
     if (!/web\.freetv\.tv/.test(await C.ev('location.origin'))) { await C.nav('https://web.freetv.tv/'); await wsl(3000); }
-    const ok = await C.ev("new Promise(r=>{let n=0;const f=()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(++n>30)return r(false);setTimeout(f,500)};f()})");
+    const ok = await C.ev(WEB_LOGGED(30));
     // not signed in and no window to sign in with (FREE TV inside Recut with no window): a real window opens for signing in
     if (!ok && C.hidden) { try { await R.web.close(C.n); await R.web.open('https://web.freetv.tv/', C.n, false); } catch (_) {} }
     return ok;
@@ -7000,17 +7003,51 @@ if (NATIVE_APP) (() => {
   };
   // a film that the database doesn't know (FREE TV's own productions): the site's search, inside Recut's FREE TV window
   $('vpWebGo').onclick = async () => {
-    const q = $('vpQ').value.trim(); if (q.length < 2) { vpStat('כתוב שם של סרט'); return; }
+    const q = $('vpQ').value.trim(); if (q.length < 2) { vpStat('כתוב שם של סרט או סדרה'); return; }
     $('vpWebGo').disabled = true; vpStat('מחפש באתר של FREE TV…'); $('vpDet').hidden = true; $('vpRes').innerHTML = '';
     try {
       const qn = Math.max(0, webFree()); // a window that isn't recording (both busy = the site's search runs in the first, nothing is moved)
       const C = await webCdp(qn); if (C.fresh) await wsl(3500);
-      const logged = await C.ev("new Promise(r=>{let n=0;const f=()=>{if(document.querySelector('[aria-label*=\"USER_PROFILE\"]'))return r(true);if(++n>20)return r(false);setTimeout(f,500)};f()})");
+      const logged = await webReady(C); // the hidden page can't be signed into - a real window opens for that
       if (!logged) { vpStat('צריך להתחבר ל-FREE TV בחלון ש-Recut פתח (פעם אחת), ואז לחפש שוב'); return; }
       const l = await webSearch(C, q);
+      // series too (Elior 6.12): the site's own series, with their seasons and episodes - for shows the database doesn't know
+      const J = u => "fetch(" + JSON.stringify(u) + ",{credentials:'include'}).then(r=>r.ok?r.json():null).then(j=>Array.isArray(j)?j:((j&&j.items)||[]))";
+      const sers = (await C.ev(J('/api/products/vods/search/SERIAL?keyword=' + encodeURIComponent(q) + '&platform=BROWSER') + ".then(l=>l.map(i=>({id:i.id,title:i.title})))").catch(() => [])) || [];
+      for (const sr of sers.slice(0, 8)) {
+        const li = el('li'), b = el('button', 'btn', '📺 ' + sr.title + ' · סדרה'); b.type = 'button';
+        b.onclick = async () => {
+          b.disabled = true; vpStat('טוען את העונות של "' + sr.title + '"…');
+          try {
+            const C2 = await webCdp(Math.max(0, webFree()));
+            const seasons = (await C2.ev(J('/api/products/vods/serials/' + sr.id + '/seasons?platform=BROWSER') + ".then(l=>l.map(s=>({id:s.id,n:+s.number||0})))")) || [];
+            if (!webRuns[Math.max(0, webFree())]) R.web.close(Math.max(0, webFree())).catch(() => {});
+            if (!seasons.length) { vpStat('אין עונות באתר ל"' + sr.title + '"'); return; }
+            const box = el('li'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'עונות של ' + sr.title);
+            for (const se of seasons) {
+              const sb = el('button', 'btn', 'עונה ' + se.n); sb.type = 'button';
+              sb.onclick = async () => {
+                vpStat('טוען את הפרקים של עונה ' + se.n + '…');
+                const C3 = await webCdp(Math.max(0, webFree()));
+                const eps = (await C3.ev(J('/api/products/vods/serials/' + sr.id + '/seasons/' + se.id + '/episodes?platform=BROWSER') + ".then(l=>l.map(e=>({n:+e.number||0,dur:+e.duration||0})))")) || [];
+                const nums = eps.map(e => e.n).filter(Boolean).sort((a, b) => a - b);
+                if (!nums.length) { vpStat('אין פרקים בעונה ' + se.n); return; }
+                $('vName').value = sr.title; $('vName').dataset.alt = ''; $('vName').dataset.for = sr.title; $('vSeason').value = se.n; $('vEps').value = epsLabel(nums);
+                const d = (eps.find(e => e.dur) || {}).dur; if (d) $('vLen').value = Math.max(3, Math.round(d / 60));
+                $('vSvc').value = 'web'; try { $('vSvc').dispatchEvent(new Event('change')); } catch (_) {}
+                vpStat('✓ "' + sr.title + '" עונה ' + se.n + ': ' + nums.length + ' פרקים מולאו בטופס למטה (מ-FREE TV בתוך Recut) - אפשר לשנות את הפרקים ואז "הקלט" או "תזמן"');
+                $('vName').scrollIntoView({ block: 'center' }); $('vEps').focus();
+              };
+              box.appendChild(sb);
+            }
+            b.closest('li').after(box); vpStat('בחר עונה של "' + sr.title + '"');
+          } catch (e) { vpStat('⚠️ ' + (e.message || e)); } finally { b.disabled = false; }
+        };
+        li.appendChild(b); $('vpRes').appendChild(li);
+      }
       if (!webRuns[qn]) R.web.close(qn).catch(() => {});
-      if (!l.length) { vpStat('לא נמצא סרט כזה באתר של FREE TV'); return; }
-      vpStat(l.length + ' תוצאות מ-FREE TV');
+      if (!l.length && !sers.length) { vpStat('לא נמצא באתר של FREE TV'); return; }
+      vpStat((l.length + sers.length) + ' תוצאות מ-FREE TV');
       for (const f of l.slice(0, 12)) {
         const li = el('li'), b = el('button', 'btn', f.title + (f.year ? ' · ' + f.year : '') + (f.dur ? ' · ' + Math.round(f.dur / 60) + ' דק\'' : '')); b.type = 'button';
         b.onclick = () => vpOpen({ media: 'movie', title: f.title, year: f.year || '', key: '', poster: '', web: true, min: f.dur ? Math.round(f.dur / 60) : 0 });
