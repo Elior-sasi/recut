@@ -6,40 +6,53 @@
 const { app, ipcMain, BrowserWindow, screen } = require('electron');
 let components = null; try { components = require('electron').components || null; } catch (_) {}
 
-let site = null;
-const alive = () => !!site && !site.isDestroyed();
+// up to two windows at once (Elior 6.12: FREE TV allows two streams per account) - slot 0 / 1, each recorded alone
+const MAX = 2;
+const sites = [null, null];
+const slotOf = n => { n = +n || 0; return n >= 0 && n < MAX ? n : 0; };
+const alive = n => { const w = sites[slotOf(n)]; return !!w && !w.isDestroyed(); };
+const win = n => { if (!alive(n)) throw new Error('החלון של FREE TV נסגר'); return sites[slotOf(n)]; };
 
-async function open(url) {
+async function open(url, n) {
+  n = slotOf(n);
   if (!components) return { ok: false, err: 'הגרסה הזאת של Recut לא מנגנת תוכן מוגן' };
   try { await components.whenReady(); } catch (e) { return { ok: false, err: 'Widevine לא נטען: ' + ((e && e.message) || e) }; }
-  if (alive()) return { ok: true, fresh: false };
+  if (alive(n)) return { ok: true, fresh: false };
   // the page's area = 1920x1080 real pixels (the recording's size), smaller only when the screen can't hold it (16:9 kept)
   const d = screen.getPrimaryDisplay(), sf = d.scaleFactor || 1, wa = d.workAreaSize;
   let w = Math.round(1920 / sf), h = Math.round(1080 / sf);
   if (w > wa.width || h > wa.height - 48) { const k = Math.min(wa.width / w, (wa.height - 48) / h); w = Math.floor(w * k / 16) * 16; h = Math.round(w * 9 / 16); }
-  site = new BrowserWindow({ useContentSize: true, width: w, height: h, title: 'FREE TV - Recut', autoHideMenuBar: true, backgroundColor: '#000000',
-    webPreferences: { partition: 'persist:ftv', backgroundThrottling: false } });
-  site.setMenuBarVisibility(false);
-  site.on('closed', () => { site = null; });
-  site.on('page-title-updated', e => e.preventDefault());
-  site.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  try { await site.loadURL(url || 'https://web.freetv.tv/'); } catch (_) {}
+  const o = { useContentSize: true, width: w, height: h, title: 'FREE TV - Recut' + (n ? ' (' + (n + 1) + ')' : ''), autoHideMenuBar: true, backgroundColor: '#000000',
+    webPreferences: { partition: 'persist:ftv', backgroundThrottling: false } };
+  if (n) { o.x = (d.workArea.x || 0) + 40 * n; o.y = (d.workArea.y || 0) + 40 * n; } // the second one a little aside, so both are seen
+  const s = new BrowserWindow(o);
+  sites[n] = s;
+  s.setMenuBarVisibility(false);
+  s.on('closed', () => { if (sites[n] === s) sites[n] = null; });
+  s.on('page-title-updated', e => e.preventDefault());
+  s.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try { await s.loadURL(url || 'https://web.freetv.tv/'); } catch (_) {}
   return { ok: true, fresh: true };
 }
-function close() { try { if (alive()) site.destroy(); } catch (_) {} site = null; return true; }
-const frame = () => (alive() ? site.webContents.mainFrame : null);
-
-// `arm()` = the next screen-recording request of the page takes this window (picture + its own sound), no picker
-function setup(arm) {
-  ipcMain.handle('web:open', (_e, url) => open(String(url || '')));
-  ipcMain.handle('web:eval', (_e, code) => { if (!alive()) throw new Error('החלון של FREE TV נסגר'); return site.webContents.executeJavaScript(String(code), true); });
-  ipcMain.handle('web:nav', async (_e, url) => { if (!alive()) throw new Error('החלון של FREE TV נסגר'); if (!/^https:\/\/web\.freetv\.tv\//.test(String(url))) throw new Error('כתובת לא צפויה'); try { await site.loadURL(String(url)); } catch (_) {} return true; });
-  ipcMain.handle('web:close', () => close());
-  ipcMain.handle('web:capture', async (e, echo) => {
-    if (!alive()) return { ok: false, err: 'החלון של FREE TV נסגר' };
-    arm(!!echo);
-    return e.sender.executeJavaScript('window.__recutWebCapture ? window.__recutWebCapture() : false', true).catch(err => ({ ok: false, err: err && err.message }));
-  });
-  app.on('before-quit', close);
+function close(n) {
+  const all = n === undefined || n === null || n === 'all';
+  for (let i = 0; i < MAX; i++) if (all || i === slotOf(n)) { try { if (alive(i)) sites[i].destroy(); } catch (_) {} sites[i] = null; }
+  return true;
 }
-module.exports = { setup, frame, close, has: () => !!components };
+const frame = n => (alive(n) ? sites[slotOf(n)].webContents.mainFrame : null);
+
+// `arm(slot, echo)` = the next screen-recording request of the page takes that window (picture + its own sound), no picker
+function setup(arm) {
+  ipcMain.handle('web:open', (_e, url, n) => open(String(url || ''), n));
+  ipcMain.handle('web:eval', (_e, code, n) => win(n).webContents.executeJavaScript(String(code), true));
+  ipcMain.handle('web:nav', async (_e, url, n) => { const w = win(n); if (!/^https:\/\/web\.freetv\.tv\//.test(String(url))) throw new Error('כתובת לא צפויה'); try { await w.loadURL(String(url)); } catch (_) {} return true; });
+  ipcMain.handle('web:close', (_e, n) => close(n));
+  ipcMain.handle('web:capture', async (e, echo, n) => {
+    n = slotOf(n);
+    if (!alive(n)) return { ok: false, err: 'החלון של FREE TV נסגר' };
+    arm(n, !!echo);
+    return e.sender.executeJavaScript('window.__recutWebCapture ? window.__recutWebCapture(' + n + ') : false', true).catch(err => ({ ok: false, err: err && err.message }));
+  });
+  app.on('before-quit', () => close());
+}
+module.exports = { setup, frame, close, MAX, has: () => !!components };

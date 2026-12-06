@@ -484,14 +484,14 @@ app.whenReady().then(() => {
   // screen recording: let the user pick a screen or a window (with thumbnails) inside Recut
   let pickSeq = 0, lastPick = null, autoPick = 0, framePick = 0;
   // FREE TV inside Recut (web.js): the next request takes Recut's own FREE TV window - its picture and its own sound
-  const web = require('./web'); let frameEcho = false; web.setup(echo => { framePick = Date.now() + 20e3; frameEcho = !!echo; });
+  const web = require('./web'); let frameEcho = false, frameSlot = 0; web.setup((n, echo) => { framePick = Date.now() + 20e3; frameSlot = n; frameEcho = !!echo; });
   try { lastPick = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'last-pick.json'), 'utf8')); } catch (_) {}
   // after a crash the page records the same screen / window again without the picker (asked with a user gesture by the guard)
   ipcMain.handle('wd:armPick', () => { if (!lastPick) return false; autoPick = Date.now() + 20e3; return true; });
   ses.setDisplayMediaRequestHandler(async (req, cb) => {
     try {
       if (framePick > Date.now()) {
-        framePick = 0; const f = web.frame();
+        framePick = 0; const f = web.frame(frameSlot);
         if (!f) { cb({}); return; }
         cb({ video: f, audio: f, enableLocalEcho: frameEcho }); return; // enableLocalEcho: the film is also heard on the speakers
       }
