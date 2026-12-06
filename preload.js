@@ -129,7 +129,7 @@ contextBridge.exposeInMainWorld('recut', {
     state: s => ipcRenderer.invoke('remote:state', s),
     frame: jpg => ipcRenderer.invoke('remote:frame', jpg),
     reply: (id, res) => ipcRenderer.invoke('remote:reply', id, res),
-    push: (topic, title, body) => ipcRenderer.invoke('remote:push', topic, title, body),
+    push: (topic, title, body, o) => ipcRenderer.invoke('remote:push', topic, title, body, o),
     onCmd: cb => ipcRenderer.on('remote:cmd', (_e, id, cmd, args) => cb(id, cmd, args)),
     onWantFrame: cb => ipcRenderer.on('remote:wantFrame', (_e, on) => cb(on)),
     onTuned: cb => ipcRenderer.on('remote:tuned', (_e, n) => cb(n))
