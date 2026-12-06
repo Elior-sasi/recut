@@ -47,6 +47,15 @@ function setup(arm) {
   ipcMain.handle('web:eval', (_e, code, n) => win(n).webContents.executeJavaScript(String(code), true));
   ipcMain.handle('web:nav', async (_e, url, n) => { const w = win(n); if (!/^https:\/\/web\.freetv\.tv\//.test(String(url))) throw new Error('כתובת לא צפויה'); try { await w.loadURL(String(url)); } catch (_) {} return true; });
   ipcMain.handle('web:close', (_e, n) => close(n));
+  // the site's public answers (search, seasons) without opening a window - with the signed-in session's cookies
+  ipcMain.handle('web:api', async (_e, p) => {
+    p = String(p || '');
+    if (!/^\/api\/products\//.test(p)) throw new Error('כתובת לא צפויה');
+    const { session } = require('electron');
+    const r = await session.fromPartition('persist:ftv').fetch('https://web.freetv.tv' + p, { headers: { accept: 'application/json' } });
+    if (!r.ok) return null;
+    return r.json();
+  });
   ipcMain.handle('web:capture', async (e, echo, n) => {
     n = slotOf(n);
     if (!alive(n)) return { ok: false, err: 'החלון של FREE TV נסגר' };

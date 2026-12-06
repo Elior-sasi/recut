@@ -5084,6 +5084,22 @@ if (NATIVE_APP) (() => {
     return ok.find(i => !year || !i.year || Math.abs(i.year - +year) <= 1) || null;
   };
   window.__recutWebPick = webPick;
+  // dubbed / not (Elior 6.12): on the site a dubbed film is a title of its own ("<name> - מדובב"); the chosen version first,
+  // else the other one with a note
+  const isDubT = t => /מדובב/.test(t || '');
+  function webPickV(list, title, year, dub) {
+    const ok = list.filter(i => webName(i.title, title) && (!year || !i.year || Math.abs(i.year - +year) <= 1));
+    if (!ok.length) return { film: null };
+    const plain = ok.find(i => !isDubT(i.title) && U.loose(i.title) === U.loose(title)) || ok.find(i => !isDubT(i.title)), dubbed = ok.find(i => isDubT(i.title));
+    if (dub === 'dub') return dubbed ? { film: dubbed } : { film: plain || ok[0], note: 'לא היה מדובב באתר - הוקלט הסרט המקורי' };
+    if (dub === 'sub') return plain ? { film: plain } : { film: dubbed || ok[0], note: 'לא היה מתורגם באתר - הוקלט מדובב' };
+    return { film: plain || ok[0] };
+  }
+  window.__recutWebVersions = async title => { // both versions on the site? (no window - the site's public search)
+    try { const j = R.web && R.web.api ? await R.web.api('/api/products/vods/search/VOD?keyword=' + encodeURIComponent(title) + '&platform=BROWSER') : null;
+      const l = ((j && j.items) || []).filter(i => /\/movie,/.test(i.webUrl || '') && webName(i.title, title));
+      return l.some(i => isDubT(i.title)) && l.some(i => !isDubT(i.title)); } catch (_) { return false; }
+  };
   // the site's subtitle cues → SRT (Elior 6.12: kept as a file beside the film, not drawn on it); Hebrew first, else the first language
   function toSrt(cues, len) {
     if (!cues.length) return '';
@@ -5226,10 +5242,12 @@ if (NATIVE_APP) (() => {
       if (!(await webReady(C))) return fail(WEB_LOGIN, true);
       if (it.abort) return fail('בוטל');
       it.note = 'מחפש את הסרט באתר של FREE TV…'; save();
-      const film = webPick(await webSearch(C, it.title), it.title, it.year);
+      const pv = webPickV(await webSearch(C, it.title), it.title, it.year, it.dub || (window.__recutDub ? window.__recutDub.of(it.title) : ''));
+      const film = pv.film;
       if (!film) return fail('לא נמצא באתר של FREE TV');
+      if (pv.note) notify('Recut - ' + it.title, pv.note);
       it.note = 'פותח את הסרט…'; save();
-      const nm = it.title + (it.year ? ' (' + it.year + ')' : '');
+      const nm = it.title + (it.year ? ' (' + it.year + ')' : '') + (isDubT(film.title) && !isDubT(it.title) ? ' - מדובב' : '');
       notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)');
       const r = await webRecordPage(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort,
         note: m => { it.status = 'recording'; it.note = m; save(); } });
@@ -6690,7 +6708,8 @@ if (NATIVE_APP) (() => {
   window.__recutFilmSvc = { of: fsvcOf, set: fsvcSet };
   const echoShow = () => { $('vpEchoW').hidden = $('vpSvcW').hidden || $('vpSvc').value !== 'web'; };
   $('vpEcho').checked = LS.get('recutWebEcho', false) === true; $('vpEcho').onchange = () => LS.set('recutWebEcho', $('vpEcho').checked);
-  $('vpSvc').onchange = () => { if (VP.hit && VP.hit.media === 'movie') fsvcSet(VP.hit.title, $('vpSvc').value); echoShow(); };
+  const webDubCheck = async () => { const h = VP.hit; if (!h || h.media !== 'movie' || $('vpSvc').value !== 'web') return; if (await window.__recutWebVersions(h.title) && VP.hit === h) dubShow(h.title); };
+  $('vpSvc').onchange = () => { if (VP.hit && VP.hit.media === 'movie') fsvcSet(VP.hit.title, $('vpSvc').value); echoShow(); webDubCheck(); };
   const bothVersions = vs => !!vs && vs.some(v => /מדובב/.test(v)) && vs.some(v => /מתורגם/.test(v));
   window.__recutBothVersions = bothVersions;
   function dubShow(title) {
@@ -6710,7 +6729,7 @@ if (NATIVE_APP) (() => {
     const d = h.key ? await R.meta.titleKey(h.key) : null;
     VP.detail = d && d.ok ? d.t : (h.min ? { runtime: h.min } : null); // a title found on FREE TV's own site has no database entry
     if (h.web) $('vpSvc').value = 'web';
-    echoShow();
+    echoShow(); webDubCheck();
     if (h.key && window.__recutYesLearn) window.__recutYesLearn(h, VP.detail); // yes's own spelling, in the background
     if (h.media === 'movie') {
       const rt = VP.detail && VP.detail.runtime;
