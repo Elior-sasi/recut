@@ -195,6 +195,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 
 <main>
 <section id="pHome" aria-labelledby="hHome">
+  <section class="card" id="newCard" hidden aria-labelledby="newH"><h2 id="newH" style="margin:0 0 6px;font-size:1.0625rem">מה חדש ב-Recut</h2><div id="newBody"></div><button id="newOk" class="primary" type="button" style="margin-top:8px">הבנתי</button></section>
   <form class="card" id="pairForm" hidden>
     <label for="pairPin" class="t" style="display:block;margin-bottom:6px">חיבור לאפליקציה</label>
     <p class="m" style="margin:0 0 8px">ב-Recut במחשב: לוח שידורים והקלטות ← הגדרות ← שלט מהנייד ← "קוד חיבור". הקלד כאן את 6 הספרות.</p>
@@ -203,6 +204,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
   </form>
   <h2 id="hHome" class="sr">בית</h2>
   <div id="recBox"></div>
+  <button id="hFtv" class="wide" type="button" style="margin-top:12px" aria-label="FREE TV - חיפוש סרט באתר של FREE TV"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg><bdi>FREE TV</bdi></button>
   <div class="status" id="tiles"></div>
   <section class="block" aria-labelledby="hUp"><h2 id="hUp">הבא בתור</h2><ul class="list" id="upList"></ul></section>
   <section class="block" aria-labelledby="hWk"><h2 id="hWk">השבוע</h2>
@@ -586,6 +588,20 @@ function show(name) {
   if (name !== 'Lib') { const v = $('vid'); if (!v.paused) v.pause(); }
   window.scrollTo(0, 0);
 }
+// FREE TV from the home (Elior 6.12): the guide tab's VOD card, open, the cursor in its search
+$('hFtv').onclick = () => { show('Guide'); setTimeout(() => { const c = $('vdCard'); c.open = true; c.scrollIntoView({ block: 'start' }); $('vdQ').focus(); }, 200); };
+// "מה חדש" after an update (Elior 6.12): the computer's own list (state.news), shown once per newest id, "הבנתי" hides it
+function renderNews(S) {
+  const n = S.news; if (!n || !n.length) return;
+  let seen = 0; try { seen = +localStorage.getItem('recutRemoteNewSeen') || 0; } catch (_) {}
+  const show2 = seen ? n.filter(x => x.id > seen) : n.slice(0, 1);
+  const card = $('newCard'); if (!show2.length) { card.hidden = true; return; }
+  if (!card.hidden && card.dataset.top === String(n[0].id)) return;
+  const body = $('newBody'); body.innerHTML = '';
+  for (const x of show2) { body.appendChild(el('div', 's', x.when)); const ul = el('ul'); ul.style.cssText = 'margin:4px 0 8px;padding-inline-start:20px;line-height:1.5'; for (const t of x.items) ul.appendChild(el('li', '', t)); body.appendChild(ul); }
+  card.dataset.top = String(n[0].id); card.hidden = false;
+  $('newOk').onclick = () => { try { localStorage.setItem('recutRemoteNewSeen', String(n[0].id)); } catch (_) {} card.hidden = true; };
+}
 Object.keys(PAGES).forEach(n => { $('n' + n).onclick = () => show(n === page && n === 'Set' ? 'Home' : n); });
 
 /* ---------- home ---------- */
@@ -696,7 +712,7 @@ function renderHome() {
   tile('ניווט חכם', S.ai ? 'מוכן' : 'לא מוגדר', !!S.ai);
   tile('ADB לסטרימר', S.adb ? 'מחובר' : 'לא מחובר', !!S.adb);
   if (S.health) tile('מצב התוכנה', S.health.text, S.health.ok); // the daily checks, failed uploads, crashes (Elior 6.12)
-  renderWeek(S);
+  renderWeek(S); renderNews(S);
   const up = $('upList'); up.innerHTML = '';
   const items = (S.items || []).filter(i => i.status !== 'recording');
   if (!items.length) up.appendChild(el('li', 'empty-note', 'אין הקלטות מתוזמנות. מתזמנים מהלוח.'));
