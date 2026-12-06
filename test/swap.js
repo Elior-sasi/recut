@@ -28,10 +28,12 @@ if (!fs.existsSync(P('ok'))) {
   vid('C.mp4', '640x360', 25, 'c.wav', ['-c:a', 'aac', '-b:a', '96k']);
   vid('Dr.mp4', '640x360', 25, 'd.wav', ['-c:a', 'aac', '-b:a', '96k']);
   vid('F.mkv', '640x360', 25, 'b.wav', ['-c:a', 'flac']);
+  // like an OBS recording (Elior 6.12): mkv, a keyframe every 250 frames (8.3s), B-frames - "-ss <keyframe>" on a copy starts one keyframe early there
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=80', '-i', P('a.wav'), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '250', '-keyint_min', '250', '-sc_threshold', '0', '-bf', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-shortest', P('Aobs.mkv')]);
   fs.writeFileSync(P('ok'), '1');
 }
 const sha = f => crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex');
-const SRC = ['A.mp4', 'B.mp4', 'B2.mp4', 'C.mp4', 'Dr.mp4', 'F.mkv'];
+const SRC = ['Aobs.mkv', 'A.mp4', 'B.mp4', 'B2.mp4', 'C.mp4', 'Dr.mp4', 'F.mkv'];
 const before = Object.fromEntries(SRC.map(f => [f, sha(P(f))]));
 const info = f => spawnSync(FFX, ['-hide_banner', '-i', f]).stderr.toString();
 require('../main.js');
@@ -75,9 +77,20 @@ app.whenReady().then(() => setTimeout(async () => {
     const at = t => { const p = S.fine(o, a, 2000, t, ${s}, 8, 0.25); return p && !p.silent ? { err: Math.round((p.off - ${s}) * 1000), score: +p.score.toFixed(2) } : null; };
     return { start: at(Math.max(0.5, 4.5 - ${s})), end: at(${len} - 13), secs: +(o.length / 2000).toFixed(2) };
   })()`);
+  // which source frame each saved frame is (decoded frames' md5: testsrc2 frames are all different): saved time + shift = source time
+  const md5s = f => { const o = spawnSync(FFX, ['-v', 'error', '-i', f, '-an', '-f', 'framemd5', '-'], { maxBuffer: 1 << 28 }).stdout.toString(); const tb = /#tb 0: (\d+)\/(\d+)/.exec(o); const k = tb ? +tb[1] / +tb[2] : 1; return o.split('\n').filter(l => /^0,/.test(l)).map(l => { const p = l.split(',').map(x => x.trim()); return [+p[2] * k, p[5]]; }); };
+  const picMap = (out, src) => { const h = new Map(md5s(src).map(([t, m]) => [m, t])); const d = md5s(out).filter(([, m]) => h.has(m)).map(([t, m]) => h.get(m) - t); return d.length ? { n: d.length, min: +Math.min(...d).toFixed(3), max: +Math.max(...d).toFixed(3) } : { n: 0 }; };
   const res = {}, bad = [];
   const near = (x, y, tol) => typeof x === 'number' && Math.abs(x - y) <= tol;
   try {
+    // 0. an OBS-like picture file: the copied picture must sit where the cut says (it ran one keyframe = 8.3s early)
+    await setFile('#swapVideoIn', P('Aobs.mkv'));
+    if (!(await waitFor(`!!${card} && !!${card}.swapState && ${card}.swapState().dur > 60`))) throw new Error('the OBS-like file did not open in the editor');
+    res.obs = await pick('B.mp4');
+    res.obsSave = await save('out_obs.mp4');
+    res.obsPic = res.obsSave && res.obsSave.hasOut ? picMap(P('out_obs.mp4'), P('Aobs.mkv')) : null;
+    await js(`${card}.querySelector('.delbtn') && (window.confirm = () => true, ${card}.querySelector('.delbtn').click()); 1`);
+    await new Promise(r => setTimeout(r, 800));
     // 1. top-bar button's input: the 30fps picture file opens in the editor and asks for the sound's file
     await setFile('#swapVideoIn', P('A.mp4'));
     if (!(await waitFor(`!!${card} && !!${card}.swapState && ${card}.swapState().dur > 60`))) throw new Error('the picture file did not open in the editor');
@@ -114,6 +127,8 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('CONSOLE_ERRORS', JSON.stringify(errs));
   const one = s => (s.match(/Stream #/g) || []).length === 2 && /Video: h264/.test(s) && /Audio: aac/.test(s) && /1280x720/.test(s);
   const L = res.lead || {}, G = res.lag || {}, F = res.flac || {};
+  { const o = res.obs || {}, pm = res.obsPic || {};
+    if (!(o.ok && near(o.off, -1.823, 0.012) && pm.n > 1200 && pm.max - pm.min < 0.002 && Math.abs(pm.min - o.inPt) < 0.04)) bad.push('OBS-like file: the copied picture is not where the cut says ' + JSON.stringify(pm) + ' inPt ' + o.inPt); }
   if (!/^true\|A - שמע חדש$/.test(res.asked || '')) bad.push('open');
   if (!(L.ok && near(L.off, -1.8, 0.012) && near(L.inPt, 1.8, 0.02) && near(L.outPt, 63.5, 0.06) && L.v === 'smart' && L.a === 'copy' && L.fmt === 'mp4' && L.muted)) bad.push('lead sync');
   if (!near(res.leadFix, 0.1, 0.001)) bad.push('manual shift');
