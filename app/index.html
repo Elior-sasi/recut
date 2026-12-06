@@ -4675,7 +4675,7 @@ if (NATIVE_APP) (() => {
     if (window.__recutFinalizing() || store.items.some(i => ['recording', 'starting'].includes(i.status))) return;
     const soon = store.items.some(i => i.status === 'pending' && i.type !== 'catchup' && i.start - cfg.padB * 60e3 - now < 30 * 60e3);
     if (soon) return;
-    if (ready.tv && (ready.ai || window.__recutAdbOn)) { // ADB alone is enough to open the next episode
+    if (z.P.svc === 'web' || (ready.tv && (ready.ai || window.__recutAdbOn))) { // ADB alone is enough to open the next episode; FREE TV's site needs nothing
       z.P.ai = true; z.P.remote = true; localStorage.setItem('recutVodPaused', JSON.stringify(z));
       notify('Recut - חוזר לסדרה', z.P.name + ': ממשיך מפרק ' + z.P.eps[0]);
       vodResume();
@@ -5358,9 +5358,10 @@ if (NATIVE_APP) (() => {
     const eps = (P.eps || []).slice(), run = { title: P.name, abort: false, series: true };
     const say = m => { vStat(m); if (item) { item.note = m.replace(/^[^א-ת0-9]+/, ''); save(); } };
     const n = webFree();
-    const end = (msg, ok) => { webDone(n); $('vStop').disabled = true; say((ok ? '✅ ' : '⚠️ ') + msg); if (item) { item.status = ok ? 'done' : 'failed'; save(); } notify(ok ? 'Recut - הסדרה הוקלטה' : 'Recut - הקלטת הסדרה נעצרה', P.name + ': ' + msg); };
+    const end = (msg, ok) => { try { localStorage.removeItem('recutWebRun'); } catch (_) {} webDone(n); $('vStop').disabled = true; say((ok ? '✅ ' : '⚠️ ') + msg); if (item) { item.status = ok ? 'done' : 'failed'; save(); } notify(ok ? 'Recut - הסדרה הוקלטה' : 'Recut - הקלטת הסדרה נעצרה', P.name + ': ' + msg); };
     if (n < 0 || webRuns.some(r => r && r.series)) { const m = n < 0 ? 'שני החלונות של FREE TV תפוסים' : 'כבר רצה סדרה מ-FREE TV בתוך Recut'; if (item) { item.status = 'pending'; item.start = Date.now() + 3 * 60e3; item.note = 'ממתין - ' + m; save(); } else vStat('⚠️ ' + m); return; }
     webRuns[n] = run; if (item) { item.status = 'recording'; save(); }
+    LS.set('recutWebRun', { P, at: Date.now() }); // a crash / restart in the middle: "המשך סדרה" picks it up (Elior 6.12)
     $('vStop').disabled = false; window.__recutWebStop = () => { run.abort = true; const c = webCaps[n].ctl; if (c && c.recording()) c.stop(); };
     try {
       say('🌐 פותח את FREE TV…');
@@ -5369,7 +5370,7 @@ if (NATIVE_APP) (() => {
       const L = await webSeries(C, P.name, P.S);
       if (!L.ok) return end(L.err, false);
       if (window.__recutSiteInfo) window.__recutSiteInfo(P.name, L.img, L.lead);
-      let saved = 0; const miss = [], bad = [], had = [];
+      let saved = 0; const miss = [], bad = [], had = [], done = [];
       for (const E of eps) {
         if (run.abort) break;
         const ep = L.eps.find(e => e.n === +E);
@@ -5380,7 +5381,7 @@ if (NATIVE_APP) (() => {
         const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E + (epName && !/^(פרק|episode)\s*\d+$/i.test(epName) && epName !== P.name ? ' - ' + epName : '');
         say('🌐 פרק ' + E + ' (' + Math.round(ep.dur / 60) + ' דק\') - פותח…');
         const r = await webRecordPage(C, { url: ep.url, dur: ep.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
-        if (r.ok && r.whole) saved++; else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
+        if (r.ok && r.whole) { saved++; done.push(E); } else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
         await wsl(2500); // the clip card and the save list settle before the next page loads
       }
       const parts = [saved === 1 ? 'פרק אחד הוקלט ונשמר' : saved + ' פרקים הוקלטו ונשמרו'];
@@ -5388,6 +5389,9 @@ if (NATIVE_APP) (() => {
       if (miss.length) parts.push('לא נמצאו באתר: ' + miss.join(', '));
       if (bad.length) parts.push('לא הושלמו: ' + bad.join(', '));
       if (run.abort) parts.push('נעצר לבקשתך');
+      // stopped in the middle, not by the user: the rest waits under "המשך סדרה" (saved ones are skipped then)
+      const rest = eps.filter(E => !done.includes(E) && !miss.includes(E) && !had.includes(E));
+      if (rest.length && !run.abort && !vodPaused()) { localStorage.setItem('recutVodPaused', JSON.stringify({ P: Object.assign({}, P, { eps: rest }), at: Date.now(), auto: false })); showPaused(); parts.push('נשארו ' + epsLabel(rest) + ' - "המשך סדרה"'); }
       end(parts.join(' · '), (saved > 0 || had.length > 0) && !bad.length && !miss.length);
     } catch (e) { end(e.message || String(e), false); }
   }
@@ -7236,6 +7240,14 @@ if (NATIVE_APP) (() => {
   // pause a series: finished episodes are split and saved, the rest is remembered for "המשך סדרה"
   const vodPaused = () => { try { return JSON.parse(localStorage.getItem('recutVodPaused') || 'null'); } catch (_) { return null; } };
   window.__recutVodPaused = vodPaused;
+  setTimeout(() => { try {
+    const wr = JSON.parse(localStorage.getItem('recutWebRun') || 'null'); if (!wr || !wr.P) return;
+    localStorage.removeItem('recutWebRun');
+    if (vodPaused()) return;
+    const fresh = Date.now() - (wr.at || 0) < 6 * 3600e3;
+    localStorage.setItem('recutVodPaused', JSON.stringify({ P: wr.P, at: Date.now(), auto: fresh, sawRec: fresh }));
+    showPaused(); notify('Recut - הסדרה מ-FREE TV נקטעה', wr.P.name + (fresh ? ': ממשיך בעוד רגע מהפרק שלא נשמר' : ': לחץ "המשך סדרה" כדי להמשיך'));
+  } catch (_) {} }, 45000);
   window.__recutSeriesBusy = () => !!(vod || vodPaused());
   function showPaused() {
     const z = vodPaused();
