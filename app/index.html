@@ -665,6 +665,7 @@ input,select,textarea{background:var(--raised);border:1px solid var(--line);colo
         <label>מפתח API <input type="password" id="aiKey" autocomplete="off" dir="ltr" style="width:260px" aria-label="מפתח API"></label>
         <label>מודל <input type="text" id="aiModel" dir="ltr" placeholder="ברירת מחדל" style="width:170px" aria-label="שם מודל (לא חובה)"></label>
         <button class="btn" id="aiSave">שמור</button>
+        <button class="btn" id="aiTest">🔎 בדוק מפתח</button>
         <button class="btn" id="aiClear">מחק מפתח</button>
       </div>
       </details>
@@ -8689,6 +8690,14 @@ if (NATIVE_APP) (() => {
     $('aiKey').value = ''; renderAiStat();
   };
   $('aiClear').onclick = async () => { await R.ai.setKey('', ''); renderAiStat(); };
+  $('aiTest').onclick = async () => {
+    const b = $('aiTest'); b.disabled = true; $('aiStat').textContent = '⏳ בודק את המפתח…';
+    let r; try { r = await R.ai.test(); } catch (e) { r = { ok: false, error: String(e.message || e) }; }
+    b.disabled = false;
+    const who = { claude: 'Claude', gemini: 'Gemini', local: 'ה-AI המובנה' }[r.provider] || '';
+    $('aiStat').textContent = r.ok ? '✅ המפתח עובד · ' + who + (r.model ? ' (' + r.model + ')' : '') + (r.ms ? ' · ענה תוך ' + (r.ms / 1000).toFixed(1) + ' שנ\'' : '')
+      : '⚠️ ' + (who ? who + ': ' : '') + (r.error || 'לא עבד');
+  };
 
   /* settings */
   const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };

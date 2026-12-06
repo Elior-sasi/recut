@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('recut', {
   ai: {
     setKey: (provider, key, model) => ipcRenderer.invoke('ai:setKey', provider, key, model),
     status: () => ipcRenderer.invoke('ai:status'),
+    test: () => ipcRenderer.invoke('ai:test'),
     step: (img, goal, history) => ipcRenderer.invoke('ai:step', img, goal, history),
     localStatus: () => ipcRenderer.invoke('ai:localStatus'),
     installLocal: () => ipcRenderer.invoke('ai:installLocal'),
