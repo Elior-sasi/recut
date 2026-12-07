@@ -256,7 +256,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <form id="vdForm" role="search" style="display:flex;gap:8px;margin:4px 0 8px">
       <input id="vdQ" class="field" type="search" placeholder="ברוטו" aria-label="שם של סדרה או סרט">
       <button class="primary" type="submit">חפש</button>
-      <button id="vdWeb" type="button" aria-label="חפש סרט באתר של FREE TV" style="white-space:nowrap">🌐 <bdi>FREE TV</bdi></button>
+      <button id="vdWeb" type="button" aria-label="חפש סרט או סדרה באתר של FREE TV" style="white-space:nowrap">🌐 <bdi>FREE TV</bdi></button>
     </form>
     <p id="vdStat" class="m" role="status" aria-live="polite" style="margin:0 0 6px"></p>
     <ul id="vdRes" class="vdres" aria-label="תוצאות חיפוש"></ul>
@@ -952,22 +952,52 @@ $('vdForm').onsubmit = async e => {
     b.onclick = () => vdOpen(h); li.appendChild(b); $('vdRes').appendChild(li);
   }
 };
-// a film from FREE TV's own site (its own productions aren't in the database) - Elior 6.12
-$('vdWeb').onclick = async () => {
-  const q = $('vdQ').value.trim(); if (q.length < 2) { toast('כתוב לפחות 2 אותיות'); return; }
-  $('vdStat').textContent = 'מחפש באתר של FREE TV…'; $('vdRes').innerHTML = ''; $('vdDet').hidden = true;
+// FREE TV's own site (films + series, Elior 6.12 / 7.12): after one press the results follow the typing
+let vdWebLive = false, vdWebSeq = 0, vdWebT = 0;
+async function vdWebFind(live) {
+  const q = $('vdQ').value.trim(), seq = ++vdWebSeq;
+  if (q.length < 2) { if (!live) toast('כתוב לפחות 2 אותיות'); else { $('vdRes').innerHTML = ''; $('vdStat').textContent = ''; } return; }
+  $('vdStat').textContent = 'מחפש ב-FREE TV: "' + q + '"…'; $('vdDet').hidden = true;
   const r = await vdCall('webFind', { q });
+  if (seq !== vdWebSeq) return;
+  $('vdRes').innerHTML = '';
   if (!r.ok) { $('vdStat').textContent = r.err || 'החיפוש לא הצליח'; return; }
-  $('vdStat').textContent = r.list.length ? r.list.length + ' תוצאות מ-FREE TV' : 'לא נמצא סרט כזה באתר של FREE TV';
+  const ser = r.series || [], n = r.list.length + ser.length;
+  $('vdStat').textContent = n ? n + ' תוצאות מ-FREE TV' + (vdWebLive ? ' · מתעדכן תוך כדי הקלדה' : '') : 'לא נמצא באתר של FREE TV';
+  for (const s of ser) {
+    const li = el('li'), b = el('button'); b.type = 'button';
+    b.setAttribute('aria-label', s.title + ', סדרה, באתר של FREE TV');
+    const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (s.img) im.src = s.img; b.appendChild(im);
+    b.appendChild(el('span', 'n', s.title)); b.appendChild(el('span', 'y', 'סדרה · FREE TV'));
+    b.onclick = () => vdOpenWeb(s); li.appendChild(b); $('vdRes').appendChild(li);
+  }
   for (const f of r.list) {
     const li = el('li'), b = el('button'); b.type = 'button';
     b.setAttribute('aria-label', f.title + (f.year ? ', ' + f.year : '') + (f.min ? ', ' + f.min + ' דקות' : '') + ', באתר של FREE TV');
     const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (f.img) im.src = f.img; b.appendChild(im);
     b.appendChild(el('span', 'n', f.title)); b.appendChild(el('span', 'y', 'סרט' + (f.year ? ' · ' + f.year : '') + (f.min ? ' · ' + f.min + ' דק\'' : '')));
-    b.onclick = async () => { await vdOpen({ media: 'movie', title: f.title, year: f.year, key: '', poster: f.img, web: true }); VD.runtime = VD.movieMin = f.min || null; if (f.min) $('vdMeta').textContent += ' · ' + f.min + ' דקות'; $('vdSvc').value = 'web'; };
+    b.onclick = async () => { vdWebLive = false; ++vdWebSeq; $('vdStat').textContent = ''; await vdOpen({ media: 'movie', title: f.title, year: f.year, key: '', poster: f.img, web: true }); VD.runtime = VD.movieMin = f.min || null; if (f.min) $('vdMeta').textContent += ' · ' + f.min + ' דקות'; $('vdSvc').value = 'web'; };
     li.appendChild(b); $('vdRes').appendChild(li);
   }
-};
+}
+async function vdOpenWeb(s) {
+  vdWebLive = false; ++vdWebSeq; $('vdStat').textContent = '';
+  await vdOpen({ media: 'tv', title: s.title, year: '', key: '', poster: s.img, web: true, sid: s.id });
+  $('vdSvc').value = 'web'; $('vdMeta').textContent = 'סדרה · מ-FREE TV';
+  const r = await vdCall('webSeasons', { id: s.id });
+  if (!r.ok || !r.seasons.length) { $('vdChk').textContent = r.err || 'אין עונות באתר לסדרה הזאת'; return; }
+  for (const sn of r.seasons) { const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false'); b.onclick = () => vdSeasonWeb(s, sn); $('vdSeasons').appendChild(b); }
+  vdSeasonWeb(s, r.seasons[0]);
+}
+async function vdSeasonWeb(s, sn) {
+  VD.S = sn.n; VD.have = null; $('vdChk').textContent = 'טוען את הפרקים…';
+  for (const b of $('vdSeasons').children) b.setAttribute('aria-pressed', String(b.textContent === 'עונה ' + sn.n));
+  const r = await vdCall('webEps', { id: s.id, sid: sn.id });
+  VD.eps = r.ok ? r.eps : []; $('vdChk').textContent = VD.eps.length ? VD.eps.length + ' פרקים בעונה ' + sn.n + ' ב-FREE TV' : 'אין פרקים בעונה הזאת'; vdEps();
+}
+$('vdWeb').onclick = () => { vdWebLive = true; vdWebFind(false); };
+$('vdQ').addEventListener('input', () => { if (!vdWebLive) return; clearTimeout(vdWebT); vdWebT = setTimeout(() => vdWebFind(true), 400); });
+$('vdForm').addEventListener('submit', () => { vdWebLive = false; ++vdWebSeq; });
 $('vdSvc').onchange = () => { if (VD.hit && VD.hit.media === 'movie') vdCall('svcSet', { title: VD.hit.title, v: $('vdSvc').value }); };
 $('vdDub').onchange = () => { if (VD.hit) vdCall('dubSet', { title: VD.hit.title, v: $('vdDub').value }); };
 async function vdOpen(h) {
