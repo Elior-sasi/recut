@@ -2249,7 +2249,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
         real = fCount * 1000 / (now - fWin);
       }
       fCount = 0; fWin = now;
-      fpsEl.textContent = 'בפועל: ' + real.toFixed(0) + 'fps';
+      fpsEl.textContent = 'בפועל: ' + real.toFixed(0) + 'fps'; card.__fps = Math.round(real * 10) / 10; // perf.log (the guard's beat)
       let black = false;
       try { const cv = fpsEl._cv || (fpsEl._cv = Object.assign(document.createElement('canvas'), { width: 16, height: 9 })); const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(video, 0, 0, 16, 9); const px = cx.getImageData(0, 0, 16, 9).data; let l = 0; for (let i = 0; i < px.length; i += 4) l += px[i] + px[i + 1] + px[i + 2]; black = l / (px.length * 0.75) < 10; } catch (_) {}
       if (black) { fpsEl.textContent = 'אין תמונה'; fpsEl.style.color = 'var(--dim)'; lowStreak = 0; return; }
@@ -4491,9 +4491,13 @@ if (NATIVE_APP) (() => {
      a recording started by hand (capture card or screen) is started again here ---------- */
   if (R.wd) {
     const beat = () => { try {
-      const rec = sources.filter(x => x.recording && x.recording()).map(x => ({ kind: x.kind, deviceLabel: x.deviceLabel || '', name: (x.info().name || x.sinkBase() || x.label || ''), itemId: x.itemId || '', base: x.sinkBase(), t0: x.recT0(), stopAfter: x.info().stopAfter || 0 }));
-      R.wd.beat({ rec, ntfy: cfg.ntfy ? cfg.ntfyTopic || '' : '', heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null });
+      const rec = sources.filter(x => x.recording && x.recording()).map(x => ({ kind: x.kind, deviceLabel: x.deviceLabel || '', name: (x.info().name || x.sinkBase() || x.label || ''), itemId: x.itemId || '', base: x.sinkBase(), t0: x.recT0(), stopAfter: x.info().stopAfter || 0, fps: x.card ? x.card.__fps : null }));
+      R.wd.beat({ rec, ntfy: cfg.ntfy ? cfg.ntfyTopic || '' : '', heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null, lagMs: Math.round(lagMax), web: typeof webAny === 'function' ? !!webAny() : false });
+      lagMax = 0;
     } catch (_) {} };
+    // the page's main thread: how late a 200ms timer fires (the worst in each beat) - a full page drops recorded frames
+    let lagMax = 0, lagLast = performance.now();
+    setInterval(() => { const n = performance.now(), d = n - lagLast - 200; if (d > lagMax) lagMax = d; lagLast = n; }, 200);
     setInterval(beat, window.__recutBeatMs || 5000); setTimeout(beat, 1500);
     let errN = 0;
     const perr = (what, m) => { if (errN++ < 25) try { R.wd.log(what, { note: String(m || '').slice(0, 1200) }); } catch (_) {} };
