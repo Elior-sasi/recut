@@ -539,7 +539,7 @@ html[data-theme=light] .card{background:#ffffff}
               <button type="button" role="radio" data-dub="">לא משנה</button><button type="button" role="radio" data-dub="dub">מדובב</button><button type="button" role="radio" data-dub="sub">מתורגם</button>
             </div>
             <label id="vpSvcW" class="tvnote" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" hidden>להקליט מ- <select id="vpSvc" style="width:auto;max-width:100%" aria-label="מאיזה שירות להקליט את הסרט"><option value="">אוטומטי (STING+, ואם אין - FREE TV)</option><option value="sting">STING+ בלבד</option><option value="ftv">FREE TV בלבד</option><option value="web">FREE TV בתוך Recut (בלי הסטרימר)</option></select></label>
-            <label id="vpEchoW" class="tvnote" style="display:flex;align-items:center;gap:8px" hidden><input type="checkbox" id="vpEcho" style="width:auto"> 🔊 להשמיע את הסרט ברמקולים בזמן ההקלטה</label>
+            <label id="vpEchoW" class="tvnote" style="display:flex;align-items:center;gap:8px" hidden><input type="checkbox" id="vpEcho" style="width:auto"> 🔊 להשמיע ברמקולים בזמן ההקלטה</label>
             <div id="vpWhen" class="tvrow" hidden><label>יום <select id="vpWhenDay" aria-label="באיזה יום להקליט את הסרט"></select></label><label>שעה <select id="vpWhenTime" aria-label="באיזו שעה להקליט את הסרט"></select></label><button class="btn primary" id="vpWhenGo" type="button">⏰ תזמן את הסרט</button></div>
             <div id="vpCheck" class="tvnote" role="status" aria-live="polite"></div>
             <ul id="vpEps" class="vpeps" aria-label="פרקים"></ul>
@@ -7097,10 +7097,19 @@ if (NATIVE_APP) (() => {
   function fsvcOf(title) { const v = fsvcMap()[U.loose(title)] || ''; return /^(sting|ftv|web)$/.test(v) ? v : ''; }
   function fsvcSet(title, v) { const m = fsvcMap(); if (/^(sting|ftv|web)$/.test(v)) m[U.loose(title)] = v; else delete m[U.loose(title)]; try { localStorage.setItem('recutFilmSvc', JSON.stringify(m)); } catch (_) {} }
   window.__recutFilmSvc = { of: fsvcOf, set: fsvcSet };
+  // series too (Elior 7.12): auto / STING+ only / FREE TV inside Recut - remembered per series (localStorage recutSerSvc); the TV's FREE TV app isn't offered here (he: not needed when there's the no-streamer one)
+  const ssvcMap = () => { try { return JSON.parse(localStorage.getItem('recutSerSvc') || '{}'); } catch (_) { return {}; } };
+  function ssvcOf(title) { const v = ssvcMap()[U.loose(title)] || ''; return /^(sting|web)$/.test(v) ? v : ''; }
+  function ssvcSet(title, v) { const m = ssvcMap(); if (/^(sting|web)$/.test(v)) m[U.loose(title)] = v; else delete m[U.loose(title)]; try { localStorage.setItem('recutSerSvc', JSON.stringify(m)); } catch (_) {} }
+  window.__recutSerSvc = { of: ssvcOf, set: ssvcSet };
+  function svcFor(movie) { // the same select, worded for a film or a series
+    const sel = $('vpSvc'); sel.querySelector('option[value="ftv"]').hidden = sel.querySelector('option[value="ftv"]').disabled = !movie;
+    sel.setAttribute('aria-label', 'מאיזה שירות להקליט את ' + (movie ? 'הסרט' : 'הסדרה'));
+  }
   const echoShow = () => { $('vpEchoW').hidden = $('vpSvcW').hidden || $('vpSvc').value !== 'web'; };
   $('vpEcho').checked = LS.get('recutWebEcho', false) === true; $('vpEcho').onchange = () => LS.set('recutWebEcho', $('vpEcho').checked);
   const webDubCheck = async () => { const h = VP.hit; if (!h || h.media !== 'movie' || $('vpSvc').value !== 'web') return; if (await window.__recutWebVersions(h.title) && VP.hit === h) dubShow(h.title); };
-  $('vpSvc').onchange = () => { if (VP.hit && VP.hit.media === 'movie') fsvcSet(VP.hit.title, $('vpSvc').value); echoShow(); webDubCheck(); };
+  $('vpSvc').onchange = () => { if (VP.hit) (VP.hit.media === 'movie' ? fsvcSet : ssvcSet)(VP.hit.title, $('vpSvc').value); echoShow(); webDubCheck(); };
   const bothVersions = vs => !!vs && vs.some(v => /מדובב/.test(v)) && vs.some(v => /מתורגם/.test(v));
   window.__recutBothVersions = bothVersions;
   function dubShow(title) {
@@ -7113,7 +7122,7 @@ if (NATIVE_APP) (() => {
     VP.hit = h; VP.have = null; VP.saved = null; VP.eps = []; VP.svc = ''; $('vpDub').hidden = true;
     $('vpSting').hidden = false; $('vpFtv').hidden = false;
     if ($('wcList').children.length) { $('wcList').innerHTML = ''; $('wcStat').textContent = ''; } // the catch-up list folds away (Elior 7.12: the picker jumped through it)
-    $('vpSvcW').hidden = h.media !== 'movie'; $('vpSvc').value = h.media === 'movie' ? fsvcOf(h.title) : '';
+    svcFor(h.media === 'movie'); $('vpSvcW').hidden = false; $('vpSvc').value = h.media === 'movie' ? fsvcOf(h.title) : ssvcOf(h.title);
     $('vpDet').hidden = false; $('vpRes').innerHTML = ''; vpStat('');
     $('vpTitle').textContent = h.title; $('vpPoster').hidden = !h.poster; if (h.poster) { $('vpPoster').src = h.poster; $('vpPoster').alt = 'פוסטר של ' + h.title; } else $('vpPoster').removeAttribute('src');
     $('vpMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
@@ -7238,7 +7247,7 @@ if (NATIVE_APP) (() => {
     const rt = mins.min || (VP.eps.find(x => x.e === eps[0]) || {}).runtime || (VP.detail && VP.detail.runtime);
     if (rt) $('vLen').value = rt;
     $('vAi').checked = true; $('vRemote').checked = true;
-    $('vSvc').value = VP.svc || ($('vSvc').value === 'web' ? 'web' : ''); // "FREE TV בתוך Recut" chosen in the form stays chosen
+    $('vSvc').value = $('vpSvc').value || VP.svc || ''; // the picker's "להקליט מ-" first (Elior 7.12), else what a check found
     $('vCrop').checked = !!cropMem()[U.loose(VP.hit.title)]; // remembered for this series
     $('vMapDb').checked = !!mapMem()[U.loose(VP.hit.title)];
     return true;
@@ -10369,6 +10378,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 11, when: '7.12 (5)', items: ['גם בסדרות יש עכשיו "להקליט מ-" בחלון הבחירה: אוטומטי / STING+ בלבד / FREE TV בתוך Recut. הבחירה נשמרת לכל סדרה, ו"הקלט" / "תזמן…" משתמשים בה ישר'] },
     { id: 10, when: '7.12 (4)', items: ['סדרה מהאתר של FREE TV נפתחת כמו בבחירה מ-STING+: פוסטר, עונות, תיבת סימון לכל פרק (מה שכבר שמור מסומן "✓ שמור"), "הקלט" / "תזמן…"', 'רשימת הצפייה החוזרת מתקפלת כשבוחרים סדרה או סרט'] },
     { id: 9, when: '7.12 (3)', items: ['FREE TV: החלון השני מקבל התחברות משלו (הגדרות ← "🔑 התחבר ל-FREE TV בחלון השני"). עד שהוא מחובר, Recut מקליט מ-FREE TV דבר אחד בכל פעם', 'אם האתר עוצר את הנגן באמצע הקלטה, Recut מזהה את זה תוך חצי דקה, מודיע, ומקליט שוב מההתחלה'] },
     { id: 8, when: '7.12 (2)', items: ['העלאה ל-Drive שנתקעת (לא מתקדמת 5 דקות) נעצרת ומתחילה מחדש לבד', 'כל העלאה נרשמת ביומן rclone.log בתיקיית היומנים'] },
