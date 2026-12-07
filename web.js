@@ -11,6 +11,10 @@ const MAX = 2;
 const sites = [null, null];
 let gcTimer = null;
 function gcFn() { try { require('v8').setFlagsFromString('--expose-gc'); return require('vm').runInNewContext('gc'); } catch (_) { return null; } }
+// Elior 7.12 (live: the second window's film started and the first window's episode went black + silent for 12 min - both
+// windows shared one sign-in, so the site counted one device and stopped the first stream): window 2 has a session of its own,
+// signed in once by itself; until it is, Recut records one thing at a time from the site
+const part = n => (slotOf(n) ? 'persist:ftv2' : 'persist:ftv');
 const slotOf = n => { n = +n || 0; return n >= 0 && n < MAX ? n : 0; };
 const alive = n => { const w = sites[slotOf(n)]; return !!w && !w.isDestroyed(); };
 const win = n => { if (!alive(n)) throw new Error('החלון של FREE TV נסגר'); return sites[slotOf(n)]; };
@@ -25,7 +29,7 @@ async function open(url, n, hidden) {
   if (hidden) {
     // 1280x720 at 1.5 = 1920x1080 real pixels on any screen (6.12 test: 1536x864 at the screen's 1.25 was cut to 817 by the taskbar)
     const mk = (w, h, k) => new BrowserWindow({ show: false, width: w, height: h, useContentSize: true, title: 'FREE TV - Recut',
-      webPreferences: { partition: 'persist:ftv', backgroundThrottling: false, offscreen: { deviceScaleFactor: k } } });
+      webPreferences: { partition: part(n), backgroundThrottling: false, offscreen: { deviceScaleFactor: k } } });
     let s = mk(1280, 720, 1.5);
     // 6.12 live test 3: the window came 1536x864 anyway (2304x1296 drawn) - then made again with the scale that gives exactly 1920
     try { const [cw, ch] = s.getContentSize(); if (cw && Math.abs(cw * 1.5 - 1920) > 2) { s.destroy(); s = mk(cw, ch, 1920 / cw); } } catch (_) {}
@@ -45,7 +49,7 @@ async function open(url, n, hidden) {
   let w = Math.round(1920 / sf), h = Math.round(1080 / sf);
   if (w > wa.width || h > wa.height - 48) { const k = Math.min(wa.width / w, (wa.height - 48) / h); w = Math.floor(w * k / 16) * 16; h = Math.round(w * 9 / 16); }
   const o = { useContentSize: true, width: w, height: h, title: 'FREE TV - Recut' + (n ? ' (' + (n + 1) + ')' : ''), autoHideMenuBar: true, backgroundColor: '#000000', minimizable: false,
-    webPreferences: { partition: 'persist:ftv', backgroundThrottling: false } };
+    webPreferences: { partition: part(n), backgroundThrottling: false } };
   if (n) { o.x = (d.workArea.x || 0) + 40 * n; o.y = (d.workArea.y || 0) + 40 * n; } // the second one a little aside, so both are seen
   const s = new BrowserWindow(o);
   sites[n] = s;
@@ -82,10 +86,10 @@ function setup(arm) {
     return r.json();
   });
   // signed in to FREE TV (the window's own session)? true / false, null = the site didn't answer - no window needed
-  ipcMain.handle('web:logged', async () => {
+  ipcMain.handle('web:logged', async (_e, n) => {
     try {
       const { session } = require('electron');
-      const r = await session.fromPartition('persist:ftv').fetch('https://web.freetv.tv/api/subscribers/subscriptions?platform=BROWSER', { headers: { accept: 'application/json' } });
+      const r = await session.fromPartition(part(n)).fetch('https://web.freetv.tv/api/subscribers/subscriptions?platform=BROWSER', { headers: { accept: 'application/json' } });
       return r.ok ? true : (r.status === 401 || r.status === 403) ? false : null;
     } catch (_) { return null; }
   });
