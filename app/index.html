@@ -7089,7 +7089,7 @@ if (NATIVE_APP) (() => {
   const vodParams = () => ({
     name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
     remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || '', crop: $('vCrop').checked, mapDb: $('vMapDb').checked,
-    ...(() => { const ve = $('vEps'), same = ve.dataset.for === ve.value; try { return { epSvc: same && ve.dataset.svcmap ? JSON.parse(ve.dataset.svcmap) : null, webAlt: same && ve.dataset.webalt ? JSON.parse(ve.dataset.webalt) : null }; } catch (_) { return {}; } })()
+    ...(() => { const ve = $('vEps'), same = ve.dataset.for === ve.value; try { const redo = same && ve.dataset.redo ? JSON.parse(ve.dataset.redo) : null; return { epSvc: same && ve.dataset.svcmap ? JSON.parse(ve.dataset.svcmap) : null, webAlt: same && ve.dataset.webalt ? JSON.parse(ve.dataset.webalt) : null, ...(redo && redo.length ? { allowDup: true, redoEps: redo } : {}) }; } catch (_) { return {}; } })()
   });
   $('vStart').onclick = () => startVod(vodParams(), null);
   /* ---------- VOD picker: search TMDB (series + films), pick season/episodes, check what STING+ really has ---------- */
@@ -7420,6 +7420,10 @@ if (NATIVE_APP) (() => {
     const map = {}, alt = []; let nW = 0, nS = 0;
     for (const e of eps) { const pk = vpPick(e) || 'sting'; map[e] = pk; if (pk === 'web') nW++; else { nS++; if (vpAuto(e) && inWeb(e)) alt.push(e); } }
     const ve = $('vEps'); ve.dataset.for = ve.value; ve.dataset.webalt = JSON.stringify(alt);
+    // episodes already saved (Elior 7.12 "אני רוצה להקליט שוב"): asked once - yes = recorded again, the new file replaces the old one
+    // (same name, Drive too) only if it passes the check
+    const savedCh = eps.filter(e => VP.saved && VP.saved.has(e));
+    ve.dataset.redo = savedCh.length && confirm('פרקים ' + epsLabel(savedCh) + ' כבר שמורים.\nלהקליט אותם שוב? הקובץ החדש יחליף את הישן - רק אם הוא תקין.') ? JSON.stringify(savedCh) : '';
     if (nW && nS) ve.dataset.svcmap = JSON.stringify(map); else delete ve.dataset.svcmap;
     $('vSvc').value = VP.svc === 'ftv' && !$('vpSvc').value ? 'ftv' : nW && !nS ? 'web' : nS && !nW ? 'sting' : '';
     $('vCrop').checked = !!cropMem()[U.loose(VP.hit.title)]; // remembered for this series
@@ -7681,6 +7685,7 @@ if (NATIVE_APP) (() => {
   }
   async function haveEp(show, S, E) { await seedHave(); return !!have[hk(show, S, E)]; }
   window.__recutHaveEp = haveEp;
+  window.__recutHaveEp = haveEp;
 
   let vodNav = null; // the search for the first episode, while it runs (before the recording)
   // Elior 2.12: "remove black bars" chosen before recording, remembered per series (localStorage recutCropOf) - scheduled,
@@ -7710,7 +7715,14 @@ if (NATIVE_APP) (() => {
     return { P, Pw };
   }
   window.__recutSplitSvc = splitSvc;
+  // re-recordings asked for (episode keys): afterSave replaces the old file with the new one when the new one passes the check
+  function redoWant(P) {
+    if (!P.redoEps || !P.redoEps.length) return;
+    const w = LS.get('recutRedoWant', {}); for (const E of P.redoEps) w[epKey(P.name, P.S, E)] = Date.now(); LS.set('recutRedoWant', w);
+  }
+  window.__recutRedoWant = redoWant;
   async function startVod(P, item) {
+    redoWant(P);
     if (P.epSvc) { // episodes from two services (Elior 7.12): the site's part becomes its own item and runs beside the STING+ one
       const sp = splitSvc(P); P = sp.P; const Pw = sp.Pw;
       if (Pw) {
@@ -10106,7 +10118,13 @@ if (NATIVE_APP) (() => {
     if ((ep || /^.+ \(\d{4}\)( - מדובב)?\.\w+$/.test(name)) && cfg.loudNorm !== false && R.loud) {
       try { const r = await R.loud(p, -20); if (r && r.ok && !r.skip) { const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: true, why: 'עוצמת הקול יושרה (' + r.i.toFixed(1) + ' → ' + r.to + ' LUFS)' }); LS.set('recutChecks', lg.slice(-80)); } } catch (_) {}
     } // before the check, the Drive upload and the raw's deletion (a film "<title> (<year>)" too: STING+'s page after its end)
-    const bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
+    let bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
+    const rw = ep && !bk && LS.get('recutRedoWant', {})[epKey(ep.show, ep.S, ep.E)];
+    if (rw) { // asked to record it again: the new file came as "<name> (2)" beside the old one → it takes the old one's place if good
+      const dropW = () => { const w = LS.get('recutRedoWant', {}); delete w[epKey(ep.show, ep.S, ep.E)]; LS.set('recutRedoWant', w); };
+      const m = / \(\d+\)(\.\w+)$/.exec(p);
+      if (m) bk = { path: p.slice(0, m.index) + m[1], name: name.replace(/ \(\d+\)(\.\w+)$/, '$1'), redo: true }; else dropW(); // no old file there: nothing to replace
+    }
     if (bk && bk.path !== p && R.check && R.replaceFile) { // Elior 1.12: the good re-recording replaces the broken file (same name, Drive too)
       const deep = bk.deep && cfg.epDeep !== false && (R.analyze || window.__recutAnSim) ? {} : null;
       let good = await checkEp(p, name, ep, deep ? { deep } : {}) === true;
@@ -10116,10 +10134,14 @@ if (NATIVE_APP) (() => {
         const r = await R.replaceFile(p, bk.path);
         if (r && r.ok) {
           const all = LS.get('recutBroken', {}); delete all[epKey(ep.show, ep.S, ep.E)]; LS.set('recutBroken', all);
-          notify('Recut - הפרק הוחלף', bk.name + ': ההקלטה החדשה תקינה והחליפה את הקובץ הפגום');
+          if (bk.redo) { const w = LS.get('recutRedoWant', {}); delete w[epKey(ep.show, ep.S, ep.E)]; LS.set('recutRedoWant', w); }
+          notify('Recut - הפרק הוחלף', bk.name + (bk.redo ? ': הוקלט שוב והחליף את הקובץ הקודם' : ': ההקלטה החדשה תקינה והחליפה את הקובץ הפגום'));
           p = bk.path; name = bk.name;
           try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
         }
+      } else if (bk.redo) { // the new one didn't pass: both stay, the old one keeps its name
+        const w = LS.get('recutRedoWant', {}); delete w[epKey(ep.show, ep.S, ep.E)]; LS.set('recutRedoWant', w);
+        notify('Recut - ההקלטה החוזרת לא תקינה', name + ': הקובץ הקודם נשאר (' + bk.name + '), החדש נשמר לידו');
       }
     } else if (ep && cfg.epCheck !== false && R.check) checkEp(p, name, ep); // in the background, the upload doesn't wait
     if (!R.drive || !cfg.drive) return;
@@ -10387,6 +10409,8 @@ if (NATIVE_APP) (() => {
   }
   window.__recutMirror = { list: mirrorList, run: mirrorDo };
   // the phone's per-episode services (Elior 7.12): {ep: 'sting'|'web'} for every asked episode; webAlt = episodes the site has
+  // the phone asks which of its episodes are already saved, then sends redo for the ones the user wants again (Elior 7.12)
+  async function phoneRedo(a, name, S, eps) { const r = Array.isArray(a.redo) ? a.redo.map(Number).filter(e => eps.includes(e)) : []; return r.length ? { allowDup: true, redoEps: r } : {}; }
   function phoneEpSvc(a, eps) {
     const m = a.epSvc && typeof a.epSvc === 'object' ? a.epSvc : null, out = {};
     if (m) for (const e of eps) if (m[e] === 'web' || m[e] === 'sting') out[e] = m[e];
@@ -10411,7 +10435,7 @@ if (NATIVE_APP) (() => {
       if (name.length < 2) return { ok: false, err: 'חסר שם סדרה' };
       if (!eps.length) return { ok: false, err: 'חסרים פרקים, למשל 1-5' };
       if (!window.__recutVodStart) return { ok: false, err: 'לא זמין' };
-      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined, svc: /^(sting|ftv|web)$/.test(a.svc || '') ? a.svc : '', ...phoneEpSvc(a, eps) });
+      window.__recutVodStart({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, fromPhone: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined, svc: /^(sting|ftv|web)$/.test(a.svc || '') ? a.svc : '', ...phoneEpSvc(a, eps), ...(await phoneRedo(a, name, +a.S || 1, eps)) });
       return { ok: true, msg: 'מתחיל: ' + name + ' עונה ' + (+a.S || 1) };
     },
     // the VOD picker on the phone: TMDB search / title / season, and what STING+ really has (ADB)
@@ -10466,7 +10490,7 @@ if (NATIVE_APP) (() => {
       const name = String(a.name || '').trim().slice(0, 80), eps = window.__recutParseEps ? window.__recutParseEps(String(a.eps || '')) : [];
       if (name.length < 2 || !eps.length) return { ok: false, err: 'חסרים שם ופרקים' };
       if (!window.__recutSchedVod) return { ok: false, err: 'לא זמין' };
-      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined, svc: /^(sting|ftv|web)$/.test(a.svc || '') ? a.svc : '', ...phoneEpSvc(a, eps) }, +a.when);
+      return window.__recutSchedVod({ name, S: Math.max(1, +a.S || 1), eps, L: Math.max(3, +a.len || 45) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, crop: typeof a.crop === 'boolean' ? a.crop : undefined, svc: /^(sting|ftv|web)$/.test(a.svc || '') ? a.svc : '', ...phoneEpSvc(a, eps), ...(await phoneRedo(a, name, +a.S || 1, eps)) }, +a.when);
     },
     // type into STING+'s search keyboard (open on the TV) from the phone
     async uiType(a) {
@@ -10551,6 +10575,7 @@ if (NATIVE_APP) (() => {
     async catchName(a) { if (a.movie && a.dub == null) a.dub = window.__recutDub.of(String(a.title || '')); if (a.movie && a.svc == null) a.svc = window.__recutFilmSvc.of(String(a.title || '')); return queueCatchByName(a); },
     async svcOf(a) { return { ok: true, v: (a.series ? window.__recutSerSvc : window.__recutFilmSvc).of(String(a.title || '')) }; },
     async svcSet(a) { (a.series ? window.__recutSerSvc : window.__recutFilmSvc).set(String(a.title || ''), String(a.v || '')); return { ok: true }; },
+    async savedEps(a) { const name = String(a.name || ''), S = +a.S || 1, out = []; for (const e of (a.eps || []).map(Number)) if (await window.__recutHaveEp(name, S, e)) out.push(e); return { ok: true, saved: out }; },
     async webAvail(a) { // where the episodes / the film are on FREE TV's site (no window)
       const r = await window.__recutWebAvail(String(a.title || ''), +a.S || 1, !!a.movie, a.year || '', '', a.q ? [String(a.q).slice(0, 80)] : []).catch(() => null);
       return { ok: true, known: r !== null, film: a.movie ? r || false : undefined, eps: !a.movie && r ? [...r] : [], names: !a.movie && r && r.names ? r.names : {}, title: !a.movie && r && r.title ? r.title : '' };
@@ -10607,6 +10632,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 17, when: '7.12 (11)', items: ['אפשר להקליט שוב פרק ששמור: מסמנים אותו ולוחצים "הקלט" / "תזמן", ו-Recut שואל. הקובץ החדש מחליף את הישן (גם ב-Drive) - רק אם הוא תקין. גם בטלפון'] },
     { id: 16, when: '7.12 (10)', items: ['העלאה ל-Drive שנתקעת על 100%: אחרי דקה וחצי Recut בודק אם הקובץ כבר ב-Drive. אם כן - מסומן "✓ ב-Drive" בלי להעלות שוב'] },
     { id: 15, when: '7.12 (9)', items: ['סדרה או סרט שהאתר של FREE TV קורא להם בשם אחר (למשל "שאמן קינג" = "המלך שאמאן"): Recut מחפש גם בשם שכתבת בחיפוש, ואם לא מצא - מציג את התוצאות מהאתר ואתה בוחר. הבחירה נשמרת'] },
     { id: 14, when: '7.12 (8)', items: ['כשהסדרה נמצאת באתר של FREE TV, הקבצים נקראים בשם שלה באתר (למשל "דרגון בול GT"), ופרקים שכבר שמורים בשם הזה מסומנים "✓ שמור" ולא מוקלטים שוב', 'כשהסדרה נמצאת באתר של FREE TV, רשימת הפרקים באה מהאתר: מספרים, שמות ואורך. פרקים שיש רק במאגר נשארים אחריהם'] },
