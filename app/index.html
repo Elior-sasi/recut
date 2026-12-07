@@ -5657,8 +5657,12 @@ if (NATIVE_APP) (() => {
   // and an exact length, so each one is recorded like a film and saved as its own file (nothing to split afterwards)
   async function webSeries(C, name, S) {
     const J = u => "fetch(" + JSON.stringify(u) + ",{credentials:'include'}).then(r=>r.ok?r.json():null).then(j=>Array.isArray(j)?j:((j&&j.items)||[]))";
-    const hits = await C.ev("fetch('/api/products/vods/search/SERIAL?keyword='+encodeURIComponent(" + JSON.stringify(String(name)) + ")+'&platform=BROWSER',{credentials:'include'}).then(r=>r.ok?r.json():{items:[]}).then(j=>(j.items||[]).map(i=>{const im=i.images||{},a=(im['2x3']||im['3x4']||im['16x9']||[])[0];return {id:i.id,title:i.title,img:a&&a.url?(a.url.startsWith('//')?'https:'+a.url:a.url).replace(/dsth=\\d+&dstw=\\d+/,'dsth=900&dstw=600'):'',lead:i.lead||''}}))");
-    const ser = (hits || []).find(h => nameMatch(h.title, name)) || (hits || []).find(h => webName(h.title, name));
+    const search = kw => C.ev("fetch('/api/products/vods/search/SERIAL?keyword='+encodeURIComponent(" + JSON.stringify(String(kw)) + ")+'&platform=BROWSER',{credentials:'include'}).then(r=>r.ok?r.json():{items:[]}).then(j=>(j.items||[]).map(i=>{const im=i.images||{},a=(im['2x3']||im['3x4']||im['16x9']||[])[0];return {id:i.id,title:i.title,img:a&&a.url?(a.url.startsWith('//')?'https:'+a.url:a.url).replace(/dsth=\\d+&dstw=\\d+/,'dsth=900&dstw=600'):'',lead:i.lead||''}}))");
+    // the site spells some names its own way ("דרגון בול GT" for "דרגון בול ג'י-טי", 7.12): the whole name, then shorter ones; the hit must still match the whole name
+    const ws = String(name || '').split(/\s+/).filter(Boolean), keys = [name];
+    for (let n = ws.length - 1; n >= 1 && keys.length < 4; n--) { const k = ws.slice(0, n).join(' '); if (k.replace(/[^א-תa-z0-9]/gi, '').length >= 3) keys.push(k); }
+    let ser = null;
+    for (const k of keys) { const hits = (await search(k)) || []; ser = hits.find(h => nameMatch(h.title, name)) || hits.find(h => webName(h.title, name)); if (ser) break; }
     if (!ser) return { ok: false, err: 'הסדרה לא נמצאה באתר של FREE TV' };
     const seasons = (await C.ev(J('/api/products/vods/serials/' + ser.id + '/seasons?platform=BROWSER') + ".then(l=>l.map(s=>({id:s.id,n:+s.number||0,title:s.title})))")) || [];
     const se = seasons.find(s => s.n === +S) || (seasons.length === 1 && +S === 1 ? seasons[0] : null);
@@ -5773,7 +5777,7 @@ if (NATIVE_APP) (() => {
         if (run.abort) break;
         const ep = L.eps.find(e => e.n === +E);
         if (!ep) { miss.push(E); continue; }
-        if (!P.allowDup && await haveEp(P.name, P.S, E)) { had.push(E); say('⏭ פרק ' + E + ' כבר שמור - מדלג'); continue; }
+        if (!P.allowDup && (await haveEp(P.name, P.S, E) || (L.title && L.title !== P.name && await haveEp(L.title, P.S, E)))) { had.push(E); say('⏭ פרק ' + E + ' כבר שמור - מדלג'); continue; }
         // the site's own episode name (Elior 6.12): "<show> - עונה 1 פרק 5 - תקר בשום מקום" (not when it's only "פרק 5")
         const epName = String(ep.title || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
         const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E + (epName && !/^(פרק|episode)\s*\d+$/i.test(epName) && epName !== P.name ? ' - ' + epName : '');
@@ -7156,7 +7160,7 @@ if (NATIVE_APP) (() => {
     if (!sn) return new Map();
     const eps = await webApiList('/api/products/vods/serials/' + sr.id + '/seasons/' + sn.id + '/episodes?platform=BROWSER');
     const m = new Map(eps.filter(e => +e.number).map(e => [+e.number, e.duration ? Math.round(e.duration / 60) : null]));
-    m.names = {}; for (const e of eps) if (+e.number) m.names[+e.number] = String(e.title || '').replace(/^.*?פרק\s*\d+\s*[-:–.]?\s*/, '');
+    m.title = sr.title; m.names = {}; for (const e of eps) if (+e.number) m.names[+e.number] = String(e.title || '').replace(/^.*?פרק\s*\d+\s*[-:–.]?\s*/, '');
     return m;
   }
   window.__recutWebAvail = webAvail;
@@ -7252,7 +7256,13 @@ if (NATIVE_APP) (() => {
     vpRenderEps();
     const h = VP.hit;
     (async () => { const sv = new Set(); for (const ep of VP.eps) if (await haveEp(h.title, n, ep.e)) sv.add(ep.e); if (VP.hit === h && VP.S === n && sv.size) { VP.saved = sv; vpRenderEps(); } })().catch(() => {}); // "✓ שמור" here too
-    webAvail(h.title, n, false, 0, h.orig).then(m => { if (VP.hit === h && VP.S === n) { VP.web = m; addSiteEps(m); vpRenderEps(); } }).catch(() => {});
+    webAvail(h.title, n, false, 0, h.orig).then(async m => {
+      if (!(VP.hit === h && VP.S === n)) return;
+      VP.web = m; addSiteEps(m);
+      // saved under the site's / STING+'s spelling ("דרגון בול GT", live 7.12) counts as saved too
+      if (m && m.title && m.title !== h.title) { const sv = VP.saved || new Set(); for (const ep of VP.eps) if (await haveEp(m.title, n, ep.e)) sv.add(ep.e); if (VP.hit === h && VP.S === n) VP.saved = sv; }
+      vpRenderEps();
+    }).catch(() => {});
   }
   // the site's list comes first (Elior 7.12: "עדיף שהרשימה תבוא מהאתר ולא מהמאגר"): its episodes, names and minutes; episodes only
   // the database knows stay after them (STING+ may have those)
@@ -7365,7 +7375,9 @@ if (NATIVE_APP) (() => {
   function vpFill() { // the picked series → the recording form below
     const eps = vpChosen();
     if (!eps.length) { $('vpCheck').textContent = '⚠️ סמן לפחות פרק אחד'; return false; }
-    $('vName').value = VP.hit.title; $('vName').dataset.alt = VP.hit.orig || ''; $('vName').dataset.for = VP.hit.title; $('vSeason').value = VP.S; $('vEps').value = epsLabel(eps);
+    // the site's spelling names the files when the site has the show (7.12: his folder is "דרגון בול GT", the database says "ג'י-טי")
+    const nm = (VP.web && VP.web.title) || VP.hit.title;
+    $('vName').value = nm; $('vName').dataset.alt = nm !== VP.hit.title ? VP.hit.title : (VP.hit.orig || ''); $('vName').dataset.for = nm; $('vSeason').value = VP.S; $('vEps').value = epsLabel(eps);
     const mins = (VP.have || []).find(x => x.ep === eps[0]) || {};
     const rt = mins.min || (VP.eps.find(x => x.e === eps[0]) || {}).runtime || (VP.detail && VP.detail.runtime);
     if (rt) $('vLen').value = rt;
@@ -10507,7 +10519,7 @@ if (NATIVE_APP) (() => {
     async svcSet(a) { (a.series ? window.__recutSerSvc : window.__recutFilmSvc).set(String(a.title || ''), String(a.v || '')); return { ok: true }; },
     async webAvail(a) { // where the episodes / the film are on FREE TV's site (no window)
       const r = await window.__recutWebAvail(String(a.title || ''), +a.S || 1, !!a.movie, a.year || '', '').catch(() => null);
-      return { ok: true, known: r !== null, film: a.movie ? r || false : undefined, eps: !a.movie && r ? [...r] : [], names: !a.movie && r && r.names ? r.names : {} };
+      return { ok: true, known: r !== null, film: a.movie ? r || false : undefined, eps: !a.movie && r ? [...r] : [], names: !a.movie && r && r.names ? r.names : {}, title: !a.movie && r && r.title ? r.title : '' };
     },
     async dubOf(a) { return { ok: true, v: window.__recutDub.of(String(a.title || '')) }; },
     async dubSet(a) { window.__recutDub.set(String(a.title || ''), /^(dub|sub)$/.test(a.v || '') ? a.v : ''); return { ok: true }; },
@@ -10561,7 +10573,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
-    { id: 14, when: '7.12 (8)', items: ['כשהסדרה נמצאת באתר של FREE TV, רשימת הפרקים באה מהאתר: מספרים, שמות ואורך. פרקים שיש רק במאגר נשארים אחריהם'] },
+    { id: 14, when: '7.12 (8)', items: ['כשהסדרה נמצאת באתר של FREE TV, הקבצים נקראים בשם שלה באתר (למשל "דרגון בול GT"), ופרקים שכבר שמורים בשם הזה מסומנים "✓ שמור" ולא מוקלטים שוב', 'כשהסדרה נמצאת באתר של FREE TV, רשימת הפרקים באה מהאתר: מספרים, שמות ואורך. פרקים שיש רק במאגר נשארים אחריהם'] },
     { id: 13, when: '7.12 (7)', items: ['התגיות ליד הפרקים מוצאות סדרות שהאתר של FREE TV כותב אחרת (למשל "דרגון בול GT")', 'גם בסדרה מהמאגר פרקים שכבר שמורים מסומנים "✓ שמור"'] },
     { id: 12, when: '7.12 (6)', items: ['ליד כל פרק תגית שאומרת מאיפה הוא יוקלט: STING+ או FREE TV (בתוך Recut). לחיצה עליה מחליפה שירות לפרק הזה. גם בטלפון', 'באוטומטי: פרק שאין ב-STING+ נלקח מ-FREE TV בתוך Recut. פרקים משני השירותים מוקלטים במקביל', 'סרט: תגית ליד "להקליט מ-", ובאוטומטי סרט שאין ב-STING+ מוקלט מ-FREE TV בתוך Recut', 'פרק שנשמר פגום מוקלט מחדש מהשירות השני, אם יש בו את הפרק', 'סדרות במעקב לוקחות כל פרק חדש מאיפה שהוא קיים', 'ברשימת המתוזמנות כתוב מאיזה שירות כל פריט', 'כפתור "בדוק הכל" בודק ב-STING+ ובאתר של FREE TV ביחד'] },
     { id: 11, when: '7.12 (5)', items: ['גם בסדרות יש עכשיו "להקליט מ-" בחלון הבחירה: אוטומטי / STING+ בלבד / FREE TV בתוך Recut. הבחירה נשמרת לכל סדרה, ו"הקלט" / "תזמן…" משתמשים בה ישר'] },
