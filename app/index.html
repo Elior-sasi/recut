@@ -7507,6 +7507,8 @@ if (NATIVE_APP) (() => {
     if (!VP.hit) return;
     if (VP.hit.media === 'movie') {
       const b = $('vpRec');
+      // a film that failed is tried again on the next press (Elior 7.12: it answered "כבר בתור" and did nothing)
+      if (b.dataset.qid) { const was = store.items.find(i => i.id === b.dataset.qid); if (!was || was.status === 'failed' || was.status === 'missed') vpRecReset(); }
       if (b.dataset.qid) { $('vpCheck').textContent = 'כבר בתור - לביטול לחץ "' + $('vpRecX').textContent + '" שליד הכפתור'; return; } // Elior's mockup: cancel is its own link, a second press does nothing
       const r = queueCatchByName({ title: VP.hit.title, which: '', len: VP.movieMin || (VP.detail && VP.detail.runtime) || 120, movie: true, year: VP.hit.year, dub: dubOf(VP.hit.title), svc: $('vpSvc').value, webAlt: !$('vpSvc').value && !!VP.webFilm });
       $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err;
@@ -7524,7 +7526,7 @@ if (NATIVE_APP) (() => {
     const it = store.items.find(i => i.id === id);
     if (!it) { vpRecReset(); return; }
     const note = String(it.note || '').replace(/^FREE TV: /, '').slice(0, 40);
-    const st = it.status, txt = st === 'pending' ? '✓ בתור · ' + queuedWhen(it) : st === 'starting' ? '⏳ מחפש את הסרט' + (note ? ' · ' + note : '…') : st === 'recording' ? '● מקליט עכשיו' : st === 'done' ? '✓ הוקלט' : '✕ לא הוקלט' + (note ? ' · ' + note : '');
+    const st = it.status, txt = st === 'pending' ? '✓ בתור · ' + queuedWhen(it) : st === 'starting' ? '⏳ מחפש את הסרט' + (note ? ' · ' + note : '…') : st === 'recording' ? '● מקליט עכשיו' : st === 'done' ? '✓ הוקלט' : '✕ לא הוקלט' + (note ? ' · ' + note : '') + ' · לחץ לנסות שוב';
     if (b.textContent !== txt) { b.textContent = txt; b.setAttribute('aria-label', txt); }
     b.classList.toggle('queued', st !== 'failed' && st !== 'missed');
     x.hidden = !['pending', 'starting', 'recording'].includes(st);
@@ -10709,6 +10711,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 21, when: '7.12 (15)', items: ['סרט שלא הוקלט: לחיצה נוספת על הכפתור מנסה שוב (קודם היא ענתה "כבר בתור" ולא עשתה כלום)'] },
     { id: 20, when: '7.12 (14)', items: ['FREE TV בתוך Recut מקליט דבר אחד בכל פעם (כששניים רצו יחד המחשב איבד עד שליש מהפריימים). אפשר להחזיר שניים בהגדרות', 'אחרי כל הקלטה מ-FREE TV נבדק כמה פריימים חסרים - מעל 2% מקליטים שוב מההתחלה', 'בהגדרות: קידוד H.264, לכידה ב-30 וכרטיס המסך החזק - כדי לנסות שוב שתי הקלטות במקביל'] },
     { id: 19, when: '7.12 (13)', items: ['בטלפון: כשמקליטים שני דברים בבת אחת, כל כרטיס בדף הבית מראה את התמונה של ההקלטה שלו (קודם שניהם הראו אותה תמונה)'] },
     { id: 18, when: '7.12 (12)', items: ['סדרות במעקב נבדקות באתר של FREE TV כל חצי שעה, ובזמן שידור של הסדרה (לפי הלוח) ועד 6 שעות אחריו - כל 10 דקות. פרק חדש מוקלט מיד, בלי לגעת בטלוויזיה. STING+ נבדק בלילה כמו קודם'] },
