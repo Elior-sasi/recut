@@ -1067,10 +1067,12 @@ async function vdSeason(n) {
   const r = await vdCall('vpSeason', { id: VD.hit.tmdb, n }); VD.eps = r.ok ? r.eps : []; vdEps();
   const h = VD.hit; vdCall('webAvail', { title: h.title, S: n }).then(w => { if (w && w.ok && w.known && VD.hit === h && VD.S === n) { VD.web = new Map(w.eps); vdAddSiteEps(w); vdEps(); } }).catch(() => {});
 }
-function vdAddSiteEps(w) { // the site's episodes the database doesn't know yet (Elior 7.12)
-  const have = new Set(VD.eps.map(x => x.e)); let n = 0;
-  for (const [e, min] of w.eps) if (!have.has(e)) { VD.eps.push({ e, name: (w.names && w.names[e]) || '', runtime: min }); n++; }
-  if (n) { VD.eps.sort((a, b) => a.e - b.e); $('vdChk').textContent = 'באתר של FREE TV יש עוד ' + n + ' פרקים שהמאגר עוד לא מכיר - נוספו'; }
+function vdAddSiteEps(w) { // the site's list first, with its names and minutes (Elior 7.12); database-only episodes after
+  if (!w.eps || !w.eps.length) return;
+  const db = new Map(VD.eps.map(x => [x.e, x])), out = [];
+  for (const [e, min] of w.eps) { const d = db.get(e); out.push({ e, name: (w.names && w.names[e]) || (d && d.name) || '', runtime: min || (d && d.runtime) || null }); db.delete(e); }
+  VD.eps = out.concat([...db.values()]).sort((a, b) => a.e - b.e);
+  $('vdChk').textContent = 'רשימת הפרקים מהאתר של FREE TV (' + w.eps.length + ')';
 }
 function vdEps() {
   const was = new Set(vdChosen());

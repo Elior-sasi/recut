@@ -7254,12 +7254,15 @@ if (NATIVE_APP) (() => {
     (async () => { const sv = new Set(); for (const ep of VP.eps) if (await haveEp(h.title, n, ep.e)) sv.add(ep.e); if (VP.hit === h && VP.S === n && sv.size) { VP.saved = sv; vpRenderEps(); } })().catch(() => {}); // "✓ שמור" here too
     webAvail(h.title, n, false, 0, h.orig).then(m => { if (VP.hit === h && VP.S === n) { VP.web = m; addSiteEps(m); vpRenderEps(); } }).catch(() => {});
   }
-  // episodes the site has and the database doesn't know yet (Elior 7.12, "פרפר שחור": TMDB had episode 1 only) join the list
+  // the site's list comes first (Elior 7.12: "עדיף שהרשימה תבוא מהאתר ולא מהמאגר"): its episodes, names and minutes; episodes only
+  // the database knows stay after them (STING+ may have those)
   function addSiteEps(m) {
     if (!m || !m.size) return;
-    const have = new Set(VP.eps.map(x => x.e)); let added = 0;
-    for (const [e, min] of m) if (!have.has(e)) { VP.eps.push({ e, name: (m.names && m.names[e]) || '', runtime: min }); added++; }
-    if (added) { VP.eps.sort((a, b) => a.e - b.e); $('vpCheck').textContent = 'באתר של ⁨FREE TV⁩ יש עוד ' + added + ' פרקים שהמאגר עוד לא מכיר - נוספו לרשימה'; }
+    const db = new Map(VP.eps.map(x => [x.e, x])), out = [];
+    for (const [e, min] of m) { const d = db.get(e); out.push({ e, name: (m.names && m.names[e]) || (d && d.name) || '', runtime: min || (d && d.runtime) || null }); db.delete(e); }
+    const extra = [...db.values()];
+    VP.eps = out.concat(extra).sort((a, b) => a.e - b.e); VP.fromSite = true;
+    $('vpCheck').textContent = 'רשימת הפרקים מהאתר של ⁨FREE TV⁩ (' + m.size + ' פרקים)' + (extra.length ? ' · ' + extra.length + ' נוספים רק מהמאגר' : '');
   }
   async function vpSeasonWeb(h, sn) {
     VP.S = sn.n; VP.have = null; VP.saved = null; VP.epSvc = {}; $('vpCheck').textContent = '';
@@ -10558,7 +10561,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
-    { id: 14, when: '7.12 (8)', items: ['פרקים שיש באתר של FREE TV והמאגר עוד לא מכיר (סדרה חדשה) נוספים לרשימת הפרקים, עם התגית FREE TV'] },
+    { id: 14, when: '7.12 (8)', items: ['כשהסדרה נמצאת באתר של FREE TV, רשימת הפרקים באה מהאתר: מספרים, שמות ואורך. פרקים שיש רק במאגר נשארים אחריהם'] },
     { id: 13, when: '7.12 (7)', items: ['התגיות ליד הפרקים מוצאות סדרות שהאתר של FREE TV כותב אחרת (למשל "דרגון בול GT")', 'גם בסדרה מהמאגר פרקים שכבר שמורים מסומנים "✓ שמור"'] },
     { id: 12, when: '7.12 (6)', items: ['ליד כל פרק תגית שאומרת מאיפה הוא יוקלט: STING+ או FREE TV (בתוך Recut). לחיצה עליה מחליפה שירות לפרק הזה. גם בטלפון', 'באוטומטי: פרק שאין ב-STING+ נלקח מ-FREE TV בתוך Recut. פרקים משני השירותים מוקלטים במקביל', 'סרט: תגית ליד "להקליט מ-", ובאוטומטי סרט שאין ב-STING+ מוקלט מ-FREE TV בתוך Recut', 'פרק שנשמר פגום מוקלט מחדש מהשירות השני, אם יש בו את הפרק', 'סדרות במעקב לוקחות כל פרק חדש מאיפה שהוא קיים', 'ברשימת המתוזמנות כתוב מאיזה שירות כל פריט', 'כפתור "בדוק הכל" בודק ב-STING+ ובאתר של FREE TV ביחד'] },
     { id: 11, when: '7.12 (5)', items: ['גם בסדרות יש עכשיו "להקליט מ-" בחלון הבחירה: אוטומטי / STING+ בלבד / FREE TV בתוך Recut. הבחירה נשמרת לכל סדרה, ו"הקלט" / "תזמן…" משתמשים בה ישר'] },
