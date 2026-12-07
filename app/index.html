@@ -7155,7 +7155,9 @@ if (NATIVE_APP) (() => {
     const sn = (await webApiList('/api/products/vods/serials/' + sr.id + '/seasons?platform=BROWSER')).find(x => +x.number === +S);
     if (!sn) return new Map();
     const eps = await webApiList('/api/products/vods/serials/' + sr.id + '/seasons/' + sn.id + '/episodes?platform=BROWSER');
-    return new Map(eps.filter(e => +e.number).map(e => [+e.number, e.duration ? Math.round(e.duration / 60) : null]));
+    const m = new Map(eps.filter(e => +e.number).map(e => [+e.number, e.duration ? Math.round(e.duration / 60) : null]));
+    m.names = {}; for (const e of eps) if (+e.number) m.names[+e.number] = String(e.title || '').replace(/^.*?פרק\s*\d+\s*[-:–.]?\s*/, '');
+    return m;
   }
   window.__recutWebAvail = webAvail;
   const inSting = e => VP.have ? VP.have.some(x => x.ep === e) : null;
@@ -7232,7 +7234,7 @@ if (NATIVE_APP) (() => {
       return;
     }
     const seasons = (VP.detail && VP.detail.seasons) || [];
-    $('vpMeta').textContent = 'סדרה' + (h.year ? ' · ' + h.year : '') + (seasons.length ? ' · ' + seasons.length + ' עונות' : '');
+    $('vpMeta').textContent = 'סדרה' + (h.year ? ' · ' + h.year : '') + (seasons.length ? ' · ' + (seasons.length === 1 ? 'עונה אחת' : seasons.length + ' עונות') : '');
     for (const sn of seasons) {
       const b = el('button', '', 'עונה ' + sn.n); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
       b.onclick = () => vpSeason(sn.n);
@@ -7250,7 +7252,14 @@ if (NATIVE_APP) (() => {
     vpRenderEps();
     const h = VP.hit;
     (async () => { const sv = new Set(); for (const ep of VP.eps) if (await haveEp(h.title, n, ep.e)) sv.add(ep.e); if (VP.hit === h && VP.S === n && sv.size) { VP.saved = sv; vpRenderEps(); } })().catch(() => {}); // "✓ שמור" here too
-    webAvail(h.title, n, false, 0, h.orig).then(m => { if (VP.hit === h && VP.S === n) { VP.web = m; vpRenderEps(); } }).catch(() => {});
+    webAvail(h.title, n, false, 0, h.orig).then(m => { if (VP.hit === h && VP.S === n) { VP.web = m; addSiteEps(m); vpRenderEps(); } }).catch(() => {});
+  }
+  // episodes the site has and the database doesn't know yet (Elior 7.12, "פרפר שחור": TMDB had episode 1 only) join the list
+  function addSiteEps(m) {
+    if (!m || !m.size) return;
+    const have = new Set(VP.eps.map(x => x.e)); let added = 0;
+    for (const [e, min] of m) if (!have.has(e)) { VP.eps.push({ e, name: (m.names && m.names[e]) || '', runtime: min }); added++; }
+    if (added) { VP.eps.sort((a, b) => a.e - b.e); $('vpCheck').textContent = 'באתר של ⁨FREE TV⁩ יש עוד ' + added + ' פרקים שהמאגר עוד לא מכיר - נוספו לרשימה'; }
   }
   async function vpSeasonWeb(h, sn) {
     VP.S = sn.n; VP.have = null; VP.saved = null; VP.epSvc = {}; $('vpCheck').textContent = '';
@@ -7327,7 +7336,7 @@ if (NATIVE_APP) (() => {
     try {
       const w = await webAvail(h.title, VP.S, h.media === 'movie', h.year, h.orig).catch(() => null);
       if (VP.hit !== h) return;
-      if (h.media === 'movie') { VP.webFilm = w; filmTag(); } else if (w) { VP.web = w; vpRenderEps(); }
+      if (h.media === 'movie') { VP.webFilm = w; filmTag(); } else if (w) { VP.web = w; addSiteEps(w); vpRenderEps(); }
       await $('vpSting').onclick();
       if (VP.hit === h && h.media !== 'movie') { const ch = VP.eps.map(e => e.e), s = ch.filter(e => inSting(e)).length, ww = ch.filter(e => !inSting(e) && inWeb(e)).length, no = ch.length - s - ww;
         $('vpCheck').textContent = '✅ ' + s + ' ב-⁨STING+⁩ · ' + ww + ' רק ב-⁨FREE TV⁩' + (no ? ' · ' + no + ' לא נמצאו' : ''); }
@@ -10495,7 +10504,7 @@ if (NATIVE_APP) (() => {
     async svcSet(a) { (a.series ? window.__recutSerSvc : window.__recutFilmSvc).set(String(a.title || ''), String(a.v || '')); return { ok: true }; },
     async webAvail(a) { // where the episodes / the film are on FREE TV's site (no window)
       const r = await window.__recutWebAvail(String(a.title || ''), +a.S || 1, !!a.movie, a.year || '', '').catch(() => null);
-      return { ok: true, known: r !== null, film: a.movie ? r || false : undefined, eps: !a.movie && r ? [...r] : [] };
+      return { ok: true, known: r !== null, film: a.movie ? r || false : undefined, eps: !a.movie && r ? [...r] : [], names: !a.movie && r && r.names ? r.names : {} };
     },
     async dubOf(a) { return { ok: true, v: window.__recutDub.of(String(a.title || '')) }; },
     async dubSet(a) { window.__recutDub.set(String(a.title || ''), /^(dub|sub)$/.test(a.v || '') ? a.v : ''); return { ok: true }; },
@@ -10549,6 +10558,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 14, when: '7.12 (8)', items: ['פרקים שיש באתר של FREE TV והמאגר עוד לא מכיר (סדרה חדשה) נוספים לרשימת הפרקים, עם התגית FREE TV'] },
     { id: 13, when: '7.12 (7)', items: ['התגיות ליד הפרקים מוצאות סדרות שהאתר של FREE TV כותב אחרת (למשל "דרגון בול GT")', 'גם בסדרה מהמאגר פרקים שכבר שמורים מסומנים "✓ שמור"'] },
     { id: 12, when: '7.12 (6)', items: ['ליד כל פרק תגית שאומרת מאיפה הוא יוקלט: STING+ או FREE TV (בתוך Recut). לחיצה עליה מחליפה שירות לפרק הזה. גם בטלפון', 'באוטומטי: פרק שאין ב-STING+ נלקח מ-FREE TV בתוך Recut. פרקים משני השירותים מוקלטים במקביל', 'סרט: תגית ליד "להקליט מ-", ובאוטומטי סרט שאין ב-STING+ מוקלט מ-FREE TV בתוך Recut', 'פרק שנשמר פגום מוקלט מחדש מהשירות השני, אם יש בו את הפרק', 'סדרות במעקב לוקחות כל פרק חדש מאיפה שהוא קיים', 'ברשימת המתוזמנות כתוב מאיזה שירות כל פריט', 'כפתור "בדוק הכל" בודק ב-STING+ ובאתר של FREE TV ביחד'] },
     { id: 11, when: '7.12 (5)', items: ['גם בסדרות יש עכשיו "להקליט מ-" בחלון הבחירה: אוטומטי / STING+ בלבד / FREE TV בתוך Recut. הבחירה נשמרת לכל סדרה, ו"הקלט" / "תזמן…" משתמשים בה ישר'] },
