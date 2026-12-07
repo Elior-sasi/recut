@@ -8,6 +8,8 @@ const path = require('path');
 const SCOPE_B64 = 'eyAic2NvcGUiOiJkcml2ZS5maWxlIiB9'; // { "scope":"drive.file" } (no padding, so any base64 reader agrees)
 
 const STALL_MS = +process.env.RECUT_DRIVE_STALL_MS || 5 * 60e3;
+// all bytes sent but Google's answer never came (rclone.log 7.12: 100% for 4-5 min, again and again) - stop after this long at 100%
+const AT100_MS = +process.env.RECUT_DRIVE_AT100_MS || 90e3;
 function create({ app, dataFile, readJson, writeJson, send, notify }) {
   const MOCK = process.env.RECUT_DRIVE_MOCK || ''; // tests: "upload" = copy into this folder
   const conf = dataFile('rclone.conf');
@@ -84,6 +86,12 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     p.on('error', e => { clearTimeout(t); resolve({ code: 1, out, err: String(e.message || e) }); });
     p.on('close', code => { clearTimeout(t); resolve({ code, out, err }); });
   });
+  // the size of a file on Drive (-1 = not there / unknown)
+  async function remoteSize(dest, name) {
+    if (MOCK) return -1;
+    const r = await rc(['lsjson', dest, '--files-only', '--no-modtime', '--no-mimetype', '--max-depth', '1'], 45000);
+    try { const f = JSON.parse(r.out || '[]').find(x => x.Name === name); return f ? +f.Size : -1; } catch (_) { return -1; }
+  }
   const clean = f => String(f || '').replace(/[\\:*?"<>|]/g, '_').replace(/^\/+|\/+$/g, '');
   async function folders(at) {
     if (MOCK) { const d = path.join(MOCK, clean(at)); try { return { ok: true, list: fs.readdirSync(d, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name).sort() }; } catch (_) { return { ok: true, list: [] }; } }
@@ -137,7 +145,9 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
         return;
       }
       const dest = 'gdrive:' + String(it.folder || 'Recut').replace(/[\\:*?"<>|]/g, '_');
-      const p = upProc = spawn(exe(), ['copy', it.path, dest, '--config', conf, '--stats', '2s', '--stats-one-line', '-v', '--retries', '3', '--low-level-retries', '10'], { windowsHide: true });
+      const p = upProc = spawn(exe(), ['copy', it.path, dest, '--config', conf, '--stats', '2s', '--stats-one-line', '-v', '--retries', '3', '--low-level-retries', '10', '--timeout', '45s', '--contimeout', '20s'], { windowsHide: true });
+      // --timeout 45s (rclone's default 5m): an answer that doesn't come is asked again by rclone itself, and Google's resumable
+      // upload goes on from where it stood instead of everything being sent again
       let tail = '';
       // Elior 7.12: uploads hung at "100%" for 20-80 min (Sing, הופה היי 7) and went through at once when started again - every
       // upload's output now goes to userData/rclone.log, and one whose transferred bytes don't move for 5 min is stopped and
@@ -145,15 +155,20 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
       const logP = dataFile('rclone.log');
       const log = t => { try { if (fs.existsSync(logP) && fs.statSync(logP).size > 2e6) fs.renameSync(logP, logP + '.old'); fs.appendFileSync(logP, t); } catch (_) {} };
       log('\n=== ' + new Date().toISOString() + ' ' + it.path + ' -> ' + dest + '\n');
-      let lastMove = Date.now(), lastBytes = '', stalled = false;
+      let lastMove = Date.now(), lastBytes = '', stalled = false, at100 = 0;
       const onData = d => {
         const s = String(d); tail = (tail + s).slice(-4000); log(s);
         const m = /(\d+)%/.exec(s); if (m && current) { current.pct = +m[1]; update(); }
-        const b = /Transferred:\s*([\d.]+\s*\w+)\s*\//.exec(s); if (b && b[1] !== lastBytes) { lastBytes = b[1]; lastMove = Date.now(); }
+        // the one-line stats ("440.775 MiB / 528.362 MiB, 83%, …") - the old "Transferred:" pattern never matched them, so every
+        // upload looked stalled from its start (7.12 log: "stalled 300s at ?")
+        const b = /([\d.]+\s*[KMGT]?i?B)\s*\/\s*[\d.]+\s*[KMGT]?i?B,\s*(\d+)%/.exec(s) || /Transferred:\s*([\d.]+\s*\w+)\s*\//.exec(s);
+        if (b && b[1] !== lastBytes) { lastBytes = b[1]; lastMove = Date.now(); }
+        if (b && b[2] === '100') { if (!at100) at100 = Date.now(); } else if (b) at100 = 0;
       };
       const watch = setInterval(() => {
-        if (Date.now() - lastMove < STALL_MS) return;
-        stalled = true; clearInterval(watch); log('\n=== stalled ' + Math.round((Date.now() - lastMove) / 1000) + 's at ' + (lastBytes || '?') + ' - stopped, queued again\n');
+        const hung100 = at100 && Date.now() - at100 >= AT100_MS;
+        if (!hung100 && Date.now() - lastMove < STALL_MS) return;
+        stalled = hung100 ? '100' : true; clearInterval(watch); log('\n=== ' + (hung100 ? 'at 100% for ' + Math.round((Date.now() - at100) / 1000) + 's' : 'stalled ' + Math.round((Date.now() - lastMove) / 1000) + 's at ' + (lastBytes || '?')) + ' - stopped\n');
         try { p.kill(); } catch (_) {}
       }, 15e3);
       p.stdout.on('data', onData); p.stderr.on('data', onData);
@@ -161,7 +176,16 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
       p.on('close', (code, sig) => {
         clearInterval(watch); log('\n=== end code ' + code + (sig ? ' ' + sig : '') + '\n');
         if (code === 0) { resolve({ ok: true }); return; }
-        if (stalled && !it.stop) { resolve({ ok: false, killed: true, err: 'ההעלאה נתקעה - מתחילה מחדש' }); return; }
+        if (stalled && !it.stop) {
+          // all of it was sent: maybe Google has the file and only its answer got lost - same size there = done, nothing sent again
+          remoteSize(dest, path.basename(it.path)).then(sz => {
+            let mine = -1; try { mine = fs.statSync(it.path).size; } catch (_) {}
+            log('=== on Drive: ' + (sz < 0 ? 'not there' : sz + ' bytes') + ' (here ' + mine + ')\n');
+            if (sz >= 0 && sz === mine) resolve({ ok: true });
+            else resolve({ ok: false, killed: true, err: 'ההעלאה נתקעה - מתחילה מחדש' });
+          });
+          return;
+        }
         if (code === null && !it.stop) { resolve({ ok: false, killed: true, err: 'נקטע (' + (sig || 'סגירה') + ')' }); return; } // killed from outside (quit / Windows)
         // Google's JSON error body is many lines - the readable one is rclone's own "ERROR : ..." line or the body's "message"
         const ls = tail.split(/\r?\n/);
