@@ -7140,13 +7140,17 @@ if (NATIVE_APP) (() => {
   async function webAvail(title, S, movie, year, orig) {
     if (!R.web || !R.web.api) return null;
     const kw = t => encodeURIComponent(String(t || '').slice(0, 80));
+    // the site spells names its own way ("דרגון בול GT" for TMDB's "דרגון בול ג'י-טי", live 7.12): the whole name, the original,
+    // then the name without its last words - each hit still has to match the whole name (nameMatch knows ג'י-טי ~ GT)
+    const ws = String(title || '').split(/\s+/).filter(Boolean), keys = [title, orig];
+    for (let n = ws.length - 1; n >= 1 && keys.length < 5; n--) { const k = ws.slice(0, n).join(' '); if (k.replace(/[^א-תa-z0-9]/gi, '').length >= 3) keys.push(k); }
+    const find = async (kind, ok) => { const seen = new Set(); for (const k of keys) { if (!k || seen.has(k)) continue; seen.add(k); const hit = (await webApiList('/api/products/vods/search/' + kind + '?keyword=' + kw(k) + '&platform=BROWSER')).find(ok); if (hit) return hit; } return null; };
+    const same = i => webName(i.title, title) || (orig && webName(i.title, orig));
     if (movie) {
-      const l = await webApiList('/api/products/vods/search/VOD?keyword=' + kw(title) + '&platform=BROWSER');
-      const f = l.find(i => /\/movie,/.test(i.webUrl || '') && (webName(i.title, title) || (orig && webName(i.title, orig))) && (!+year || !+i.year || Math.abs(+i.year - +year) <= 1));
+      const f = await find('VOD', i => /\/movie,/.test(i.webUrl || '') && same(i) && (!+year || !+i.year || Math.abs(+i.year - +year) <= 1));
       return f ? { min: f.duration ? Math.round(f.duration / 60) : null } : false;
     }
-    const sers = await webApiList('/api/products/vods/search/SERIAL?keyword=' + kw(title) + '&platform=BROWSER');
-    const sr = sers.find(i => webName(i.title, title) || (orig && webName(i.title, orig)));
+    const sr = await find('SERIAL', same);
     if (!sr) return new Map();
     const sn = (await webApiList('/api/products/vods/serials/' + sr.id + '/seasons?platform=BROWSER')).find(x => +x.number === +S);
     if (!sn) return new Map();
@@ -7237,7 +7241,7 @@ if (NATIVE_APP) (() => {
     if (seasons.length) vpSeason(seasons[0].n);
   }
   async function vpSeason(n) {
-    VP.S = n; VP.have = null; VP.web = null; VP.epSvc = {}; $('vpCheck').textContent = '';
+    VP.S = n; VP.have = null; VP.web = null; VP.saved = null; VP.epSvc = {}; $('vpCheck').textContent = '';
     for (const b of $('vpSeasons').children) b.setAttribute('aria-pressed', String(b.textContent === 'עונה ' + n));
     $('vpEps').innerHTML = ''; vpStat('טוען פרקים…');
     const r = await R.meta.season(VP.hit.tmdb, n);
@@ -7245,6 +7249,7 @@ if (NATIVE_APP) (() => {
     vpStat('');
     vpRenderEps();
     const h = VP.hit;
+    (async () => { const sv = new Set(); for (const ep of VP.eps) if (await haveEp(h.title, n, ep.e)) sv.add(ep.e); if (VP.hit === h && VP.S === n && sv.size) { VP.saved = sv; vpRenderEps(); } })().catch(() => {}); // "✓ שמור" here too
     webAvail(h.title, n, false, 0, h.orig).then(m => { if (VP.hit === h && VP.S === n) { VP.web = m; vpRenderEps(); } }).catch(() => {});
   }
   async function vpSeasonWeb(h, sn) {
@@ -10544,6 +10549,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 13, when: '7.12 (7)', items: ['התגיות ליד הפרקים מוצאות סדרות שהאתר של FREE TV כותב אחרת (למשל "דרגון בול GT")', 'גם בסדרה מהמאגר פרקים שכבר שמורים מסומנים "✓ שמור"'] },
     { id: 12, when: '7.12 (6)', items: ['ליד כל פרק תגית שאומרת מאיפה הוא יוקלט: STING+ או FREE TV (בתוך Recut). לחיצה עליה מחליפה שירות לפרק הזה. גם בטלפון', 'באוטומטי: פרק שאין ב-STING+ נלקח מ-FREE TV בתוך Recut. פרקים משני השירותים מוקלטים במקביל', 'סרט: תגית ליד "להקליט מ-", ובאוטומטי סרט שאין ב-STING+ מוקלט מ-FREE TV בתוך Recut', 'פרק שנשמר פגום מוקלט מחדש מהשירות השני, אם יש בו את הפרק', 'סדרות במעקב לוקחות כל פרק חדש מאיפה שהוא קיים', 'ברשימת המתוזמנות כתוב מאיזה שירות כל פריט', 'כפתור "בדוק הכל" בודק ב-STING+ ובאתר של FREE TV ביחד'] },
     { id: 11, when: '7.12 (5)', items: ['גם בסדרות יש עכשיו "להקליט מ-" בחלון הבחירה: אוטומטי / STING+ בלבד / FREE TV בתוך Recut. הבחירה נשמרת לכל סדרה, ו"הקלט" / "תזמן…" משתמשים בה ישר'] },
     { id: 10, when: '7.12 (4)', items: ['סדרה מהאתר של FREE TV נפתחת כמו בבחירה מ-STING+: פוסטר, עונות, תיבת סימון לכל פרק (מה שכבר שמור מסומן "✓ שמור"), "הקלט" / "תזמן…"', 'רשימת הצפייה החוזרת מתקפלת כשבוחרים סדרה או סרט'] },
