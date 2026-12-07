@@ -9612,7 +9612,11 @@ if (NATIVE_APP) (() => {
       clearInterval(frameIv); frameIv = null;
       if (!on) return;
       const fast = on === 'fast'; // the phone's remote tab: ~6 a second, a bit sharper so menu text is readable
-      const shoot = () => { const s0 = previewSrc(); const v = s0 && s0.card.querySelector('video'); if (v && v.videoWidth) { try { R.remote.frame(grab(v, fast ? 854 : 480, fast ? 0.55 : 0.6)); } catch (_) {} } };
+      const shoot = () => {
+        const s0 = previewSrc(); const v = s0 && s0.card.querySelector('video'); if (v && v.videoWidth) { try { R.remote.frame(grab(v, fast ? 854 : 480, fast ? 0.55 : 0.6)); } catch (_) {} }
+        // the home tab: each recording's card gets its own picture (Elior 7.12: two FREE TV windows - both cards showed the film)
+        if (!fast) for (const x of sources) { if (!x.recording()) continue; const w = x.card && x.card.querySelector('video'); if (w && w.videoWidth) { try { R.remote.frame(grab(w, 480, 0.6), x.label); } catch (_) {} } }
+      };
       shoot(); frameIv = setInterval(shoot, fast ? 160 : 1500);
     });
     R.remote.onCmd(async (id, c, a) => {
@@ -10681,6 +10685,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 19, when: '7.12 (13)', items: ['בטלפון: כשמקליטים שני דברים בבת אחת, כל כרטיס בדף הבית מראה את התמונה של ההקלטה שלו (קודם שניהם הראו אותה תמונה)'] },
     { id: 18, when: '7.12 (12)', items: ['סדרות במעקב נבדקות באתר של FREE TV כל חצי שעה, ובזמן שידור של הסדרה (לפי הלוח) ועד 6 שעות אחריו - כל 10 דקות. פרק חדש מוקלט מיד, בלי לגעת בטלוויזיה. STING+ נבדק בלילה כמו קודם'] },
     { id: 17, when: '7.12 (11)', items: ['אפשר להקליט שוב פרק ששמור: מסמנים אותו ולוחצים "הקלט" / "תזמן", ו-Recut שואל. הקובץ החדש מחליף את הישן (גם ב-Drive) - רק אם הוא תקין. גם בטלפון'] },
     { id: 16, when: '7.12 (10)', items: ['העלאה ל-Drive שנתקעת על 100%: אחרי דקה וחצי Recut בודק אם הקובץ כבר ב-Drive. אם כן - מסומן "✓ ב-Drive" בלי להעלות שוב'] },

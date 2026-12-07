@@ -65,6 +65,11 @@ app.whenReady().then(() => setTimeout(async () => {
   await req('GET', '/api/frame', token); await wait(2500);
   const fr = await req('GET', '/api/frame', token);
   out.frame = fr.status === 200 && fr.type === 'image/jpeg' && fr.body.length > 500;
+  // each recording has its own picture (Elior 7.12: two recordings showed the same one)
+  const lbl = st.rec && st.rec[0] && st.rec[0].label;
+  const fl = lbl ? await req('GET', '/api/frame?label=' + encodeURIComponent(lbl), token) : null;
+  out.frameOwn = !!fl && fl.status === 200 && fl.type === 'image/jpeg' && fl.body.length > 500;
+  out.frameNone = (await req('GET', '/api/frame?label=nope', token)).status === 204;
   out.oneDate = await js(`(() => { const u = window.__recutTest.uniqueName; return u('בדיקה') === 'בדיקה'; })()`);
   // taken names: automatic saves add " (2)"; a manual save asks - replace / keep both / cancel
   out.overwrite = await js(`(async () => {
@@ -209,7 +214,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
   const ok = /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
-    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.stop &&
+    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
     out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 5 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');

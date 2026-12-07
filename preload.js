@@ -128,7 +128,7 @@ contextBridge.exposeInMainWorld('recut', {
     newToken: () => ipcRenderer.invoke('remote:newToken'),
     pin: () => ipcRenderer.invoke('remote:pin'),
     state: s => ipcRenderer.invoke('remote:state', s),
-    frame: jpg => ipcRenderer.invoke('remote:frame', jpg),
+    frame: (jpg, label) => ipcRenderer.invoke('remote:frame', jpg, label),
     reply: (id, res) => ipcRenderer.invoke('remote:reply', id, res),
     push: (topic, title, body, o) => ipcRenderer.invoke('remote:push', topic, title, body, o),
     onCmd: cb => ipcRenderer.on('remote:cmd', (_e, id, cmd, args) => cb(id, cmd, args)),

@@ -621,11 +621,13 @@ async function refresh() {
   }
   renderHome();
 }
-function liveView(label, recording) {
-  const b = el('div', 'live');
+// key = the recording's label on the computer: every recording shows its own picture ('' = the main preview)
+const frameUrls = {};
+function liveView(label, recording, key) {
+  const b = el('div', 'live'); key = key || ''; const fu = frameUrls[key];
   b.setAttribute('role', 'img'); b.setAttribute('aria-label', 'תמונה חיה מ' + label);
-  const img = el('img', 'liveimg'); img.alt = ''; if (frameUrl) img.src = frameUrl; else img.hidden = true; b.appendChild(img);
-  if (!frameUrl) b.appendChild(el('div', 'empty', 'טוען תמונה…'));
+  const img = el('img', 'liveimg'); img.alt = ''; img.dataset.k = key; if (fu) img.src = fu; else img.hidden = true; b.appendChild(img);
+  if (!fu) b.appendChild(el('div', 'empty', 'טוען תמונה…'));
   if (recording) { const t = el('span', 'tally'); t.innerHTML = '<span class="dot"></span><span>מקליט</span>'; b.appendChild(t); }
   return b;
 }
@@ -667,7 +669,7 @@ function renderHome() {
   const recs = S.rec || [];
   $('navRec').hidden = !recs.length;
   for (const r of recs) {
-    box.appendChild(liveView(r.name, true));
+    box.appendChild(liveView(r.name, true, r.label || ''));
     const now = el('div', 'now');
     now.appendChild(el('div', 't', r.name));
     const sub = [r.web ? 'FREE TV בתוך Recut · חלון ' + r.web : '', r.kind === 'catchup' ? 'מהצפייה החוזרת' : '', r.until ? 'עד ' + hhmm(r.until) + (S.padA ? ', כולל ' + S.padA + ' דק\' מרווח' : '') : 'בלי סוף מתוכנן'].filter(Boolean).join(' · ');
@@ -753,11 +755,13 @@ async function loadFrame() {
   if (frameBusy || document.hidden || page !== 'Home' || !S || !(S.rec && S.rec.length || S.hasPreview)) return;
   frameBusy = true;
   try {
-    const r = await api('frame');
-    if (r.status === 200) {
-      const u = URL.createObjectURL(await r.blob()); if (frameUrl) URL.revokeObjectURL(frameUrl); frameUrl = u;
-      document.querySelectorAll('img.liveimg').forEach(i => { i.src = u; i.hidden = false; const e = i.parentNode.querySelector('.empty'); if (e) e.remove(); });
-    }
+    const keys = S.rec && S.rec.length ? S.rec.map(x => x.label || '') : [''];
+    await Promise.all([...new Set(keys)].map(async k => {
+      const r = await api(k ? 'frame?label=' + encodeURIComponent(k) : 'frame');
+      if (r.status !== 200) return;
+      const u = URL.createObjectURL(await r.blob()); if (frameUrls[k]) URL.revokeObjectURL(frameUrls[k]); frameUrls[k] = u; if (!k) frameUrl = u;
+      document.querySelectorAll('img.liveimg').forEach(i => { if ((i.dataset.k || '') !== k) return; i.src = u; i.hidden = false; const e = i.parentNode.querySelector('.empty'); if (e) e.remove(); });
+    }));
   } catch (_) {} finally { frameBusy = false; }
 }
 
