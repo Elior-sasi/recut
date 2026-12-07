@@ -161,6 +161,33 @@ function create({ getWin, iconDir }) {
     try { rotate(healthFile, 1e6); fs.appendFileSync(healthFile, JSON.stringify({ t: new Date().toISOString(), rec: rec.length, recMin: Math.round((Date.now() - (rec[0].t0 || Date.now())) / 60e3), heapMb: beat.heapMb, mem: mem() }) + '\n'); } catch (_) {}
   }, TEST ? 3000 : 60e3);
 
+  /* where the time goes while recording (Elior 7.12: two FREE TV recordings at once came out at ~20 of 25 frames a second
+     whatever the codec / window / GPU - find the part that is full): every 5s CPU per process, named by what it shows
+     (Recut's page / FREE TV window 1 / 2 / the GPU), the page's own numbers from the beat (main-thread lag, each card's
+     frames a second) and, every 10s on Windows, GPU engine use (3D / video decode / video encode / copy) per process -
+     WMI class names, not the localized counter names. userData/perf.log */
+  const perfFile = F('perf.log'); let gpuNow = null, gpuBusy = false;
+  const label = () => { const m = {}; try { const { webContents } = require('electron'); for (const w of webContents.getAllWebContents()) { let pid = 0; try { pid = w.getOSProcessId(); } catch (_) {} if (!pid) continue; const u = String(w.getURL() || ''), t = String(w.getTitle() || ''); m[pid] = /freetv/i.test(u) ? 'ftv' + (/\(2\)/.test(t) ? '2' : '1') : /index\.html|^file:/i.test(u) ? 'page' : (u.split('/')[2] || 'web').slice(0, 30); } } catch (_) {} return m; };
+  const gpuRead = () => {
+    if (process.platform !== 'win32' || gpuBusy) return; gpuBusy = true;
+    const ps = "Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.UtilizationPercentage -gt 0 } | ForEach-Object { $_.Name + '=' + $_.UtilizationPercentage }";
+    let out = ''; let p; try { p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true }); } catch (_) { gpuBusy = false; return; }
+    const to = setTimeout(() => { try { p.kill(); } catch (_) {} }, 8000);
+    p.stdout.on('data', d => { out += d; }); p.on('error', () => { clearTimeout(to); gpuBusy = false; });
+    p.on('close', () => { clearTimeout(to); gpuBusy = false; const g = {}; for (const l of out.split(/\r?\n/)) { const m = l.match(/pid_(\d+).*engtype_([\w ]+?)=(\d+)/); if (!m) continue; const k = m[1] + ':' + m[2].trim(); g[k] = (g[k] || 0) + +m[3]; } gpuNow = g; });
+  };
+  setInterval(() => {
+    const rec = (beat && beat.rec) || []; if (!rec.length && !(beat && beat.web)) return;
+    try {
+      const L = label(), procs = [];
+      for (const m of app.getAppMetrics()) { const who = m.type === 'Browser' ? 'main' : m.type === 'GPU' ? 'gpu' : L[m.pid] || (m.type === 'Utility' ? (m.serviceName || m.name || 'utility').replace(/^.*\./, '') : m.type.toLowerCase()); procs.push({ who, pid: m.pid, cpu: Math.round((m.cpu && m.cpu.percentCPUUsage || 0) * 10) / 10, mb: Math.round((m.memory.workingSetSize || 0) / 1024) }); }
+      let gpu = null; if (gpuNow) { gpu = {}; const byPid = {}; for (const p of procs) byPid[p.pid] = p.who; for (const k in gpuNow) { const [pid, eng] = k.split(':'); const n = (byPid[pid] || 'pid' + pid) + ':' + eng; gpu[n] = (gpu[n] || 0) + gpuNow[k]; } }
+      rotate(perfFile, 2e6);
+      fs.appendFileSync(perfFile, JSON.stringify({ t: new Date().toISOString(), rec: rec.map(r => ({ name: String(r.name || '').slice(0, 40), fps: r.fps })), lag: beat.lagMs, procs, gpu }) + '\n');
+    } catch (_) {}
+  }, TEST ? 2000 : 5000);
+  setInterval(() => { const rec = (beat && beat.rec) || []; if (rec.length) gpuRead(); }, 10e3);
+
   // the whole app dying (not only the page): a helper process waits for that and, if a recording was running, starts Recut again
   const helper = () => {
     if (!app.isPackaged && !process.env.RECUT_WD_HELPER) return;
