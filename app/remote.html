@@ -1041,7 +1041,7 @@ function vdSvcArgs(eps) { // mixed → the map goes along; webAlt = auto episode
 }
 $('vdDub').onchange = () => { if (VD.hit) vdCall('dubSet', { title: VD.hit.title, v: $('vdDub').value }); };
 async function vdOpen(h) {
-  Object.assign(VD, { hit: h, have: null, eps: [], movieMin: null, web: null, webFilm: h.web ? { min: h.min || null } : null, stingFilm: null, epSvc: {} }); $('vdSplit').textContent = '';
+  Object.assign(VD, { hit: h, have: null, eps: [], movieMin: null, webTitle: '', web: null, webFilm: h.web ? { min: h.min || null } : null, stingFilm: null, epSvc: {} }); $('vdSplit').textContent = '';
   $('vdRes').innerHTML = ''; $('vdDet').hidden = false; $('vdChk').textContent = ''; $('vdEps').innerHTML = ''; $('vdSeasons').innerHTML = '';
   $('vdTitle').textContent = h.title; $('vdPoster').src = h.poster || ''; $('vdPoster').alt = 'פוסטר של ' + h.title;
   $('vdMeta').textContent = (h.media === 'movie' ? 'סרט' : 'סדרה') + (h.year ? ' · ' + h.year : '');
@@ -1065,7 +1065,15 @@ async function vdSeason(n) {
   for (const b of $('vdSeasons').children) b.setAttribute('aria-pressed', String(b.textContent === 'עונה ' + n));
   VD.web = null; VD.epSvc = {};
   const r = await vdCall('vpSeason', { id: VD.hit.tmdb, n }); VD.eps = r.ok ? r.eps : []; vdEps();
-  const h = VD.hit; vdCall('webAvail', { title: h.title, S: n }).then(w => { if (w && w.ok && w.known && VD.hit === h && VD.S === n) { VD.web = new Map(w.eps); vdEps(); } }).catch(() => {});
+  const h = VD.hit; vdCall('webAvail', { title: h.title, S: n }).then(w => { if (w && w.ok && w.known && VD.hit === h && VD.S === n) { VD.web = new Map(w.eps); vdAddSiteEps(w); vdEps(); } }).catch(() => {});
+}
+function vdAddSiteEps(w) { // the site's list first, with its names and minutes (Elior 7.12); database-only episodes after
+  if (!w.eps || !w.eps.length) return;
+  VD.webTitle = w.title || '';
+  const db = new Map(VD.eps.map(x => [x.e, x])), out = [];
+  for (const [e, min] of w.eps) { const d = db.get(e); out.push({ e, name: (w.names && w.names[e]) || (d && d.name) || '', runtime: min || (d && d.runtime) || null }); db.delete(e); }
+  VD.eps = out.concat([...db.values()]).sort((a, b) => a.e - b.e);
+  $('vdChk').textContent = 'רשימת הפרקים מהאתר של FREE TV (' + w.eps.length + ')';
 }
 function vdEps() {
   const was = new Set(vdChosen());
@@ -1099,7 +1107,7 @@ $('vdBoth').onclick = async () => { // Elior 7.12: the site (quiet) + STING+ (mo
   try {
     const w = await vdCall('webAvail', { title: h.title, S: VD.S, movie, year: h.year }).catch(() => null);
     if (VD.hit !== h) return;
-    if (w && w.ok && w.known) { if (movie) { VD.webFilm = w.film; vdFilmTag(); } else { VD.web = new Map(w.eps); vdEps(); } }
+    if (w && w.ok && w.known) { if (movie) { VD.webFilm = w.film; vdFilmTag(); } else { VD.web = new Map(w.eps); vdAddSiteEps(w); vdEps(); } }
     await $('vdSting').onclick();
   } finally { $('vdBoth').disabled = false; }
 };
@@ -1126,7 +1134,7 @@ $('vdGo').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodStart', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
+  const r = await cmd('vodStart', Object.assign({ name: VD.webTitle || VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn(b, '✓ ' + (r.msg || 'מתחיל'));
 };
 $('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast('מעקב עובד על סדרות'); return; } const ch = vdChosen(); cmd('vpFollow', { title: VD.hit.title, tmdb: VD.hit.tmdb, S: VD.S, poster: VD.hit.poster, fromEp: ch.length ? ch[0] : 1, svc: $('vdSvc').value }); };
@@ -1141,7 +1149,7 @@ $('vdSched').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodSched', Object.assign({ name: VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t, ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
+  const r = await cmd('vodSched', Object.assign({ name: VD.webTitle || VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t, ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn($('vdSched'), '✓ ' + (r.msg || 'תוזמן'));
 };
 { let lastSave = 0; const v = $('vid');
