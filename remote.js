@@ -31,7 +31,12 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
 
   const send = (ch, ...a) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send(ch, ...a); };
   ipcMain.handle('remote:state', (_e, s) => { state = s || { ok: false }; if (s && s.diskPath) diskPath = s.diskPath; });
-  ipcMain.handle('remote:frame', (_e, jpg) => { frame = jpg; frameAt = Date.now(); });
+  // one picture per recording too (Elior 7.12: two FREE TV windows recording - the phone showed the film on both cards)
+  const frames = new Map();
+  ipcMain.handle('remote:frame', (_e, jpg, label) => {
+    if (label) { frames.set(String(label), { jpg, at: Date.now() }); for (const [k, v] of frames) if (Date.now() - v.at > 30e3) frames.delete(k); return; }
+    frame = jpg; frameAt = Date.now();
+  });
   ipcMain.handle('remote:reply', (_e, id, res) => { const w = waiting.get(id); if (w) { waiting.delete(id); w(res); } });
   ipcMain.handle('remote:config', (_e, on) => configure(!!on));
   // a short code typed into the phone app pairs it, without scanning (home-screen apps keep their own storage)
@@ -157,8 +162,9 @@ function create({ getWin, appDir, iconFile, dataFile, readJson, writeJson, tv, e
         if (fast) { fastUntil = Date.now() + 4000; if (!fastOn) { fastOn = true; send('remote:wantFrame', 'fast'); } }
         else if (!fastOn) send('remote:wantFrame', true);
         wantUntil = Date.now() + 8000;
-        if (!frame) { res.writeHead(204); res.end(); return; }
-        const b64 = frame.slice(frame.indexOf(',') + 1);
+        const lb = u.searchParams.get('label'), own = lb ? frames.get(lb) : null, pic = own && Date.now() - own.at < 15e3 ? own.jpg : lb ? null : frame;
+        if (!pic) { res.writeHead(204); res.end(); return; }
+        const b64 = pic.slice(pic.indexOf(',') + 1);
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }); res.end(Buffer.from(b64, 'base64')); return;
       }
       if (p === '/api/channels') { json(res, 200, { ok: true, list: await epg.channels() }); return; }

@@ -363,6 +363,29 @@ function setupIpc() {
       return { ok: true, start, end };
     } catch (err) { return { ok: false, err: String(err && err.message || err) }; }
   });
+  // FREE TV inside Recut: how many of the picture's frames the recording lost between s and e (seconds). Packet times only
+  // (stream copy, nothing decoded). The usual frame step = the 20th percentile of the per-minute mean steps (a clean minute);
+  // a step over 1.5 of it = round(step / usual) - 1 frames lost. Elior 7.12 live: two windows at once lost 5-33% a minute
+  ipcMain.handle('ff:webGaps', async (_e, file, s, e) => {
+    try {
+      if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
+      s = Math.max(0, +s || 0); e = +e || 0;
+      const args = ['-hide_banner', '-nostdin', '-ss', s.toFixed(3), ...(e > s ? ['-t', (e - s).toFixed(3)] : []), '-i', file, '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', '-'];
+      const out = await new Promise(res => { let o = ''; const p = spawn(FF, args, { windowsHide: true }); p.stdout.on('data', d => { o += d.toString(); }); p.on('error', () => res('')); p.on('close', () => res(o)); });
+      const tbm = out.match(/#tb 0: (\d+)\/(\d+)/); const tb = tbm ? +tbm[1] / +tbm[2] : 0.001;
+      const ts = []; for (const l of out.split('\n')) { if (!l || l[0] === '#') continue; const c = l.split(','); if (c.length > 2) ts.push(+c[1] * tb); }
+      ts.sort((a, b) => a - b);
+      if (ts.length < 50) return { ok: false, err: 'few' };
+      const per = new Map(); for (let i = 1; i < ts.length; i++) { const m = Math.floor(ts[i] / 60); const w = per.get(m) || [0, 0]; w[0] += ts[i] - ts[i - 1]; w[1]++; per.set(m, w); }
+      const means = [...per.values()].filter(w => w[1] > 100).map(w => w[0] / w[1]).sort((a, b) => a - b);
+      const base = means.length ? means[Math.floor(means.length * 0.2)] : (ts[ts.length - 1] - ts[0]) / (ts.length - 1);
+      if (!(base > 0.005)) return { ok: false, err: 'base' };
+      let lost = 0, worst = 0; const lpm = new Map();
+      for (let i = 1; i < ts.length; i++) { const d = ts[i] - ts[i - 1]; if (d > base * 1.5) { const k = Math.max(0, Math.round(d / base) - 1); lost += k; const m = Math.floor(ts[i] / 60); lpm.set(m, (lpm.get(m) || 0) + k); } }
+      for (const [m, k] of lpm) { const w = per.get(m); if (w) worst = Math.max(worst, k / (w[1] + k)); }
+      return { ok: true, frames: ts.length, lost, ratio: lost / (ts.length + lost), worst, fps: 1 / base };
+    } catch (err) { return { ok: false, err: String(err && err.message || err) }; }
+  });
   // cut the first t seconds off a saved file (t = a keyframe; stream copy, in place)
   // exact: no keyframe in the right place - the picture is encoded again (HEVC on the GPU, else H.264), the sound copied
   ipcMain.handle('ff:trimStart', async (_e, file, t, exact) => {
@@ -519,6 +542,11 @@ function createWindow() {
 // FREE TV's window (web.js) hidden behind others must go on painting, or its recording freezes: Windows' occlusion tracking
 // marks a covered window hidden. Has to be set before the app is ready
 try { app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); } catch (_) {}
+// Elior 7.12 (two FREE TV recordings at once lost frames): a laptop may draw Recut on its weaker built-in graphics; a flag kept
+// in userData/flags.json (settings, needs a restart) puts it on the strong GPU (NVIDIA)
+const flagsPath = () => path.join(app.getPath('userData'), 'flags.json');
+let FLAGS = {}; try { FLAGS = JSON.parse(fs.readFileSync(flagsPath(), 'utf8')) || {}; } catch (_) {}
+try { if (FLAGS.highGpu) app.commandLine.appendSwitch('force_high_performance_gpu'); } catch (_) {}
 app.whenReady().then(() => {
   if (!FIRST) return;
   const ses = session.defaultSession;
@@ -539,6 +567,7 @@ app.whenReady().then(() => {
     const { systemPreferences, nativeTheme } = require('electron');
     const acc = () => { try { const a = systemPreferences.getAccentColor && systemPreferences.getAccentColor(); return a && /^[0-9a-f]{6}/i.test(a) ? '#' + a.slice(0, 6).toLowerCase() : ''; } catch (_) { return ''; } };
     ipcMain.handle('sys:accent', () => acc());
+    ipcMain.handle('sys:flags', (_e, o) => { if (o && typeof o === 'object') { Object.assign(FLAGS, o); try { fs.writeFileSync(flagsPath(), JSON.stringify(FLAGS)); } catch (_) {} } return FLAGS; });
     ipcMain.handle('sys:theme', (_e, t) => { try { nativeTheme.themeSource = t === 'dark' || t === 'light' ? t : 'system'; } catch (_) {} return true; });
     try { systemPreferences.on('accent-color-changed', () => { for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('sys:accent', acc()); } catch (_) {} } }); } catch (_) {}
   }

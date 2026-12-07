@@ -407,6 +407,14 @@ app.whenReady().then(() => setTimeout(async () => {
           out.pick = [k('', '', true, true), k('', '', false, true), k('', '', null, true), k('', '', false, false), k('web', '', true, false), k('', 'web', true, true), k('sting', '', false, true)].join(',')
             + '|' + sp.P.eps.join('+') + ':' + sp.P.svc + ':' + sp.P.webAlt.join('+') + '|' + sp.Pw.eps.join('+') + ':' + sp.Pw.svc + '|' + one.P.svc + ':' + (one.Pw ? 'x' : '-'); }
         out.gt = String(window.__recutNameMatch('דרגון בול GT', "דרגון בול ג'י-טי")) + String(window.__recutNameMatch('דרגון בול סופר', "דרגון בול ג'י-טי"));
+        { const W = window.__recutWebFollow, F = window.__recutFollow, orig = window.__recutWebAvail;
+          F.add({ title: 'סדרת המעקב', S: 1, fromEp: 2 }); const f = F.list().find(x => x.title === 'סדרת המעקב');
+          window.__recutWebAvail = async () => { const m = new Map([[1, 20], [2, 21], [3, 22]]); m.title = 'סדרת המעקב'; m.names = {}; return m; };
+          W.setAir([]); W.reset(); const r1 = await W.check(); W.reset(); const r2 = await W.check(); // the second finds them queued already
+          W.setAir([{ id: f.id, start: Date.now() - 60e3, end: Date.now() + 60e3 }]);
+          out.follow = (r1.queued || []).join(';') + '|' + (r2.queued || []).length;
+          window.__recutWebAvail = orig; F.del(f.id);
+          const st = JSON.parse(localStorage.getItem('recutSched') || '{}'); (st.items || []).filter(i => i.vod && i.vod.name === 'סדרת המעקב').forEach(i => window.__recutCancelQueued && window.__recutCancelQueued(i.id)); }
         out.filmSvc = [window.__recutFilmSvc.of('סרט השירות'), it1 && it1.svcPref, window.__recutCatchOrder(it1 || {}).join('+'), window.__recutCatchOrder(it2 || { movie: true }).join('+')].join('|');
         window.__recutCancelQueued(q1.id); window.__recutCancelQueued(q2.id); window.__recutFilmSvc.set('סרט השירות', ''); // saved: a pending web film left behind opened FREE TV's window in the next test
       }
@@ -588,9 +596,9 @@ app.whenReady().then(() => setTimeout(async () => {
     && res.pauseRes.saved.length === 1 && /פרק 4/.test(res.pauseRes.saved[0]) && JSON.stringify(res.pauseRes.rest) === '[5,6,9]' && res.pauseRes.row && res.pauseRes.busy
     && res.wave && res.pauseRes.bar && res.pauseRes.barGone && res.pauseRes.auto.endPause && res.pauseRes.auto.nowPause && res.pauseRes.auto.resumeOrTell && res.pauseRes.auto.manualStays && res.pauseRes.none === 0 && JSON.stringify(res.pauseRes.rest0) === '[4,5,6,9]' && res.ui && res.ui.ep3 && res.ui.last && res.ui.byDesc && res.ui.list === '1:23,2:23,3:23,4:23,5:23,6:23' && res.logo === '10,290|10.4,289.7|ads|mem' && res.ui.leftover === 'ok' && res.ui.grid === '27,30,30|direct' && res.ui.typed === 'ברוטוברוטו'.slice(0, 5) && /^ok\|החברים שלי\|\d+$/.test(res.ui.fast || '') && /^פרק 4,פרק 5,פרק 6(,שאר ההקלטה)?\|false,true,false(,false)?\|00:5\d/.test(res.band || '') && res.crop === '1440:1080:240:0:4:3|null|1920:800:0:140:' && res.ui.film === 'ok|filmpage|2|92' && res.ui.bsJump === 'ok|חבורת המערב|search' && res.ui.bought === 'ok|95' && res.ui.dub === 'true|לא היה מתורגם - הוקלט מדובב|true' && res.ui.vers === 'חבורת המערב הפרוע (מדובב),חבורת המערב הפרוע (מתורגם)|true' && res.ui.spell === 'ok|ברוטו' && res.ui.yes === 'ok|shorter' && res.ui.filmBtn === '✓ בתור/false|● מקליט עכשיו/עצור|✓ הוקלט/true'
     && res.ftv && res.ftv.ep3 === '3:9' && res.ftv.ready && res.ftv.playing && res.ftv.list === '1,2,3,4,5,6,7,8,9|8' && res.ftv.catch === 'תוכנית 0-5 · ערוץ 12|30' && res.ftv.order === 'ftv,sting sting,ftv ftv true false i24 12' && res.free === 'true,true,8,48,true' && res.bar === '0.70,,1.70,445:440' && res.r2 && res.r2.agree === '1.2,0,0,0' && res.r2.edge === '-SW/-SW' && res.r2.stall === '1:תע|0:1' && res.r2.q === '1:0:0' && res.r2.pass === '0:3:1' && res.r2.marks === '|WW|S|una,producción,yair,dori';
-  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv' && res.ui.clash === 'c1,c2,c3' && res.ui.dups === '2,3' && res.ui.backup === 'ok|web|noclips' && res.ui.serSvc === 'web|-' && res.ui.gt === 'truefalse' && res.ui.pick === 'sting,web,sting,,,web,|1+3:sting:3|2:web|web:-';
+  const ok2 = /^ברוטו - .*3 \(מקור\)\|3\|3\|true\|true$/.test(res.ui.startVod || '') && res.ui.adWatch === 'kept|cut' && res.ui.filmSvc === 'web|web|web|sting+ftv' && res.ui.clash === 'c1,c2,c3' && res.ui.dups === '2,3' && res.ui.backup === 'ok|web|noclips' && res.ui.serSvc === 'web|-' && res.ui.follow === 'סדרת המעקב:2,3|0' && res.ui.gt === 'truefalse' && res.ui.pick === 'sting,web,sting,,,web,|1+3:sting:3|2:web|web:-';
   console.log('UIERR', res.ui.err); if (process.env.DBGRES) console.log('RES', JSON.stringify(res));
-  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc, 'CLASH', res.ui.clash, 'DUPS', res.ui.dups, 'BACKUP', res.ui.backup, 'SERSVC', res.ui.serSvc, 'PICK', res.ui.pick, 'GT', res.ui.gt);
+  console.log('STARTVOD', res.ui.startVod, 'ADWATCH', res.ui.adWatch, 'FILMSVC', res.ui.filmSvc, 'CLASH', res.ui.clash, 'DUPS', res.ui.dups, 'BACKUP', res.ui.backup, 'SERSVC', res.ui.serSvc, 'PICK', res.ui.pick, 'GT', res.ui.gt, 'FOLLOW', res.ui.follow);
   console.log(ok && ok2 ? 'VODTEST OK' : 'VODTEST FAILED');
   app.exit(ok && ok2 ? 0 : 1);
 }, 300));
