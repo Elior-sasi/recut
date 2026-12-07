@@ -550,6 +550,7 @@ html[data-theme=light] .card{background:#ffffff}
               <button class="btn primary" id="vpRec">⏺ הקלט</button>
               <button class="linkbtn" id="vpRecX" type="button" hidden>בטל</button>
               <button class="btn" id="vpSchedBtn">⏰ תזמן…</button>
+              <button class="btn" id="vpBoth">🔎 בדוק הכל</button>
               <button class="btn" id="vpSting">🔄 בדוק ב-STING+</button>
               <button class="btn" id="vpFtv">🔄 בדוק ב-FREE TV</button>
               <button class="btn" id="vpAll" type="button">סמן הכל</button>
@@ -840,7 +841,7 @@ html[data-theme=light] .card{background:#ffffff}
       <label class="tvchk"><input type="checkbox" id="sTagFiles"> לכתוב בתוך הקובץ את שם הסדרה, העונה, הפרק והפוסטר (Infuse / Plex / VLC מציגים אותם)</label>
       <label class="tvchk"><input type="checkbox" id="sEpCheck"> לבדוק כל פרק אחרי השמירה (אורך, קול, תמונה)</label>
       <label class="tvchk"><input type="checkbox" id="sEpTail"> לחתוך דף של STING+ שנשאר בסוף פרק</label>
-      <label class="tvchk"><input type="checkbox" id="sEpRedo"> פרק פגום - להקליט אותו שוב מ-STING+ אוטומטית (פעם אחת)</label>
+      <label class="tvchk"><input type="checkbox" id="sEpRedo"> פרק פגום - להקליט אותו שוב אוטומטית (פעם אחת, מהשירות השני אם יש בו את הפרק)</label>
       <label class="tvchk"><input type="checkbox" id="sVodRawDel"> סדרות VOD: למחוק את ההקלטה הגולמית ("מקור") אחרי שכל הפרקים שלה נשמרו, עברו בדיקה ועלו ל-Drive (שידורים חיים לא נמחקים)</label>
       <h4>לוגואים של ערוצים שנלמדו</h4>
       <p class="tvnote">Recut זוכר את הלוגו שמצא בפרקים ובהקלטות (לכל תוכנית), ומשתמש בו לחיתוך מדויק ולזיהוי פרסומות. אפשר למחוק לוגו שנלמד לא נכון.</p>
@@ -5014,7 +5015,18 @@ if (NATIVE_APP) (() => {
           }
         }
         f.lastCheck = Date.now();
-        f.note = !r.ok ? r.err : (fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : svc === 'web' ? ' (האתר של FREE TV)' : '');
+        // per episode (Elior 7.12): an auto-followed show takes the episodes STING+ hasn't got from FREE TV's site (asked without a window)
+        const freshW = [];
+        if (r.ok && svc === 'sting' && !/^(sting|ftv|web)$/.test(f.svc || '') && window.__recutWebAvail) {
+          const w = await window.__recutWebAvail(f.title, S, false, 0, '').catch(() => null);
+          if (w) for (const [e, min] of w) if (e >= (S === f.S ? (f.fromEp || 1) : 1) && !r.list.some(x => x.ep === e) && !(await haveEp(f.title, S, e))) freshW.push({ ep: e, min });
+        }
+        f.note = !r.ok ? r.err : (fresh.length ? 'נמצאו ' + fresh.length + ' פרקים חדשים' : 'אין פרקים חדשים') + (svc === 'ftv' ? ' (FREE TV)' : svc === 'web' ? ' (האתר של FREE TV)' : '') + (freshW.length ? ' · ' + freshW.length + ' מ-FREE TV בתוך Recut' : '');
+        if (freshW.length) {
+          const eps = freshW.map(x => x.ep).sort((a, b) => a - b), L = (freshW[0].min || 45) * 60;
+          const sr = await schedVod({ name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, svc: 'web' }, Date.now() + 3 * 60e3);
+          if (sr.ok) { found += eps.length; notify('Recut - פרקים חדשים', f.title + ': עונה ' + S + ' פרקים ' + epsLabel(eps) + ' מ-FREE TV בתוך Recut (אין אותם ב-STING+) - יוקלטו ב-' + hhmm(sr.at)); }
+        }
         if (fresh.length) {
           const eps = fresh.map(x => x.ep).sort((a, b) => a - b), L = (fresh[0].min || 45) * 60;
           const P = { name: f.title, S, eps, L, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, svc };
@@ -5735,6 +5747,10 @@ if (NATIVE_APP) (() => {
       return true;
     } catch (e) { fallback(e.message || String(e)); return false; }
   }
+  // where each saved episode came from (Elior 7.12): a broken one is redone from the other service when that one has it
+  const epFromKey = (show, S, E) => U.loose(show) + '|' + (+S || 1) + '|' + (+E);
+  function epFromSet(show, S, E, v) { const m = LS.get('recutEpFrom', {}); m[epFromKey(show, S, E)] = v; const ks = Object.keys(m); if (ks.length > 600) for (const k of ks.slice(0, ks.length - 600)) delete m[k]; LS.set('recutEpFrom', m); }
+  window.__recutEpFrom = { set: epFromSet, of: (show, S, E) => LS.get('recutEpFrom', {})[epFromKey(show, S, E)] || '' };
   async function startWebSeries(P, item) {
     { const w = LS.get('recutWebShows', []), k = U.loose(P.name); if (!w.includes(k)) LS.set('recutWebShows', w.concat(k).slice(-200)); } // a broken episode is redone from here too
     const eps = (P.eps || []).slice(), run = { title: P.name, abort: false, series: true };
@@ -5764,7 +5780,7 @@ if (NATIVE_APP) (() => {
         run.name = nm; // what the phone's home shows for this window
         say('🌐 פרק ' + E + ' (' + Math.round(ep.dur / 60) + ' דק\') - פותח…');
         const r = await webRecordPageR(C, { url: ep.url, dur: ep.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
-        if (r.ok && r.whole) { saved++; done.push(E); } else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
+        if (r.ok && r.whole) { saved++; done.push(E); epFromSet(P.name, P.S, E, 'web'); } else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
         await wsl(2500); // the clip card and the save list settle before the next page loads
       }
       const parts = [saved === 1 ? 'פרק אחד הוקלט ונשמר' : saved + ' פרקים הוקלטו ונשמרו'];
@@ -7178,7 +7194,7 @@ if (NATIVE_APP) (() => {
   }
   async function vpOpen(h) {
     VP.hit = h; VP.have = null; VP.saved = null; VP.eps = []; VP.svc = ''; VP.web = null; VP.webFilm = null; VP.stingFilm = null; VP.epSvc = {}; $('vpDub').hidden = true; $('vpSplit').textContent = '';
-    $('vpSting').hidden = false; $('vpFtv').hidden = false;
+    $('vpSting').hidden = false; $('vpFtv').hidden = false; $('vpBoth').hidden = false;
     if ($('wcList').children.length) { $('wcList').innerHTML = ''; $('wcStat').textContent = ''; } // the catch-up list folds away (Elior 7.12: the picker jumped through it)
     svcFor(h.media === 'movie'); $('vpSvcW').hidden = false; $('vpSvc').value = h.media === 'movie' ? fsvcOf(h.title) : ssvcOf(h.title);
     $('vpDet').hidden = false; $('vpRes').innerHTML = ''; vpStat('');
@@ -7201,7 +7217,7 @@ if (NATIVE_APP) (() => {
       return;
     }
     $('vpAll').hidden = false;
-    $('vpSting').hidden = !!h.web; $('vpFtv').hidden = !!h.web; // from the site: nothing to check on the streamer
+    $('vpSting').hidden = !!h.web; $('vpFtv').hidden = !!h.web; $('vpBoth').hidden = !!h.web; // from the site: nothing to check on the streamer
     if (h.web && h.sid) {
       VP.svc = 'web'; $('vpMeta').textContent = 'סדרה · מ-FREE TV (בתוך Recut)'; vpStat('טוען עונות…');
       const ss = (await webApiList('/api/products/vods/serials/' + h.sid + '/seasons?platform=BROWSER')).map(x => ({ id: x.id, n: +x.number || 0 })).filter(x => x.n).sort((x, y) => x.n - y.n);
@@ -7298,6 +7314,19 @@ if (NATIVE_APP) (() => {
     VP.have = r.list || [];
     $('vpCheck').textContent = VP.have.length ? '✅ ב-⁨STING+⁩: ' + VP.have.length + ' פרקים בעונה ' + VP.S : '⚠️ לא מצאתי פרקים של עונה ' + VP.S + ' ב-⁨STING+⁩';
     vpRenderEps();
+  };
+  // "בדוק הכל" (Elior 7.12): the site (quiet) + STING+ (moves the TV ~30s) - every episode / the film gets its tag
+  $('vpBoth').onclick = async () => {
+    const h = VP.hit; if (!h) return;
+    $('vpBoth').disabled = true; $('vpCheck').textContent = 'בודק באתר של ⁨FREE TV⁩…';
+    try {
+      const w = await webAvail(h.title, VP.S, h.media === 'movie', h.year, h.orig).catch(() => null);
+      if (VP.hit !== h) return;
+      if (h.media === 'movie') { VP.webFilm = w; filmTag(); } else if (w) { VP.web = w; vpRenderEps(); }
+      await $('vpSting').onclick();
+      if (VP.hit === h && h.media !== 'movie') { const ch = VP.eps.map(e => e.e), s = ch.filter(e => inSting(e)).length, ww = ch.filter(e => !inSting(e) && inWeb(e)).length, no = ch.length - s - ww;
+        $('vpCheck').textContent = '✅ ' + s + ' ב-⁨STING+⁩ · ' + ww + ' רק ב-⁨FREE TV⁩' + (no ? ' · ' + no + ' לא נמצאו' : ''); }
+    } finally { $('vpBoth').disabled = false; }
   };
   $('vpFtv').onclick = async () => {
     if (!VP.hit) return;
@@ -8537,6 +8566,7 @@ if (NATIVE_APP) (() => {
       const nm = sanitize(v.name + ' - ' + fmtEp(nums[i][0], nums[i][1]) + ((!SR || SR.withName !== false) && epn && !/^(פרק|episode)\s*\d+$/i.test(epn) ? ' - ' + epn : '')) + '.mp4';
       const multi = segs && segs.length > 1;
       try { (window.__recutExpect = window.__recutExpect || {})[epKey(v.name, nums[i][0], nums[i][1])] = Math.round(v.L); } catch (_) {}
+      try { window.__recutEpFrom.set(v.name, nums[i][0], nums[i][1], v.ftv ? 'ftv' : 'sting'); } catch (_) {}
       try { const st = (v.stopsRaw || []).filter(([x]) => x >= a && x < b).map(([x, y]) => [x - a, Math.min(y, b) - a]); if (st.length) (window.__recutStalls = window.__recutStalls || {})[epKey(v.name, nums[i][0], nums[i][1])] = st; } catch (_) {}
       addToQueue(nm, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: segs ? segs[0][0] : a, e: segs ? segs[segs.length - 1][1] : b, segs: multi ? segs : null, fmt: 'mp4', vf: null, crop: v.crop ? { type: 'auto' } : null, stretch: 0, mode: 'smart', precise: false, codec }, segs ? segs.reduce((t, sg) => t + sg[1] - sg[0], 0) : b - a);
     });
@@ -8967,6 +8997,19 @@ if (NATIVE_APP) (() => {
     }
     $('wkInfo').textContent = any ? 'לחץ על הקלטה כדי לראות את הפרטים שלה.' : 'אין הקלטות בשבוע הקרוב.';
   }
+  // which service an item records from (Elior 7.12) - a small tag in the scheduled list
+  function svcTagOf(it) {
+    const W = { k: 'w', t: '⁨FREE TV⁩ בתוך Recut' }, S = { k: 's', t: '⁨STING+⁩' }, T = { k: 's', t: '⁨FREE TV⁩ בטלוויזיה' };
+    if (it.type === 'vod') { const v = (it.vod && it.vod.svc) || ''; return v === 'web' ? W : v === 'ftv' ? T : v === 'sting' ? S : { k: 's', t: '⁨STING+⁩ ⇠ ⁨FREE TV⁩' }; }
+    if (it.type === 'catchup') {
+      const v = it.svc || it.svcPref || '';
+      if (v === 'web') return W; if (v === 'ftv') return T; if (v === 'sting') return S;
+      if (it.movie) return { k: 's', t: '⁨STING+⁩ ⇠ ⁨FREE TV⁩' };
+      return null;
+    }
+    if (String(it.chId || '').startsWith('ftv:')) return W;
+    return null;
+  }
   function renderSched() {
     try { renderWeek(); } catch (e) { console.warn(e); }
     const box = $('schedList'); box.innerHTML = '';
@@ -8987,6 +9030,7 @@ if (NATIVE_APP) (() => {
         if (first) t2.title = 'אותו פרק כמו ב-' + dayLabel(first.start) + ' ' + hhmm(first.start) + '. יוקלט רק אם ההקלטה הראשונה לא תצליח.';
       }
       if (it.type === 'catchup') { const t2 = el('span', 'tag dim'); t2.textContent = it.byName ? 'צפייה חוזרת לפי שם' + (it.which ? ' · ' + it.which : '') : it.auto ? 'קאצ\'אפ (ניסיון חוזר)' : 'קאצ\'אפ'; n.appendChild(t2); }
+      { const sv = svcTagOf(it); if (sv) { const t3 = el('span', 'svt ' + sv.k, sv.t); t3.style.cssText = 'min-height:0;padding:1px 9px;margin-inline-start:6px;cursor:default'; t3.setAttribute('aria-label', 'מאיפה: ' + sv.t.replace(/[⁨⁩]/g, '')); n.appendChild(t3); } }
       mid.appendChild(n);
       const rr = it.status === 'pending' && rerunOf(it);
       const ds = el('div', 'pd'); ds.textContent = [it.ch, it.num ? 'ערוץ ' + it.num + ' בסטרימר' : '', rr ? 'יוקלט רק אם ההקלטה של ' + dayLabel(rr.start) + ' ' + hhmm(rr.start) + ' לא תצליח' : '', it.note || '', it.webClash && it.status === 'pending' ? '⚠️ חופף ל-2 הקלטות אחרות מ-FREE TV (' + it.webClash.join(', ') + ') - מותר רק 2 בבת אחת' : ''].filter(Boolean).join(' · '); mid.appendChild(ds);
@@ -9936,10 +9980,14 @@ if (NATIVE_APP) (() => {
       if ((redo[key] || 0) >= 1 || cfg.epRedo === false || !window.__recutSchedVod) { notify('Recut - פרק פגום', name + ': ' + why.join(', ') + '. לא מקליט שוב אוטומטית (כבר ניסיתי פעם אחת).'); return; }
       redo[key] = (redo[key] || 0) + 1; LS.set('recutRedo', redo);
       const P = { name: ep.show, S: ep.S, eps: [ep.E], L: exp || 30 * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, allowDup: true, redoOf: name };
-      // again from where it came from (Elior 6.12): FREE TV inside Recut / FREE TV's TV app / STING+
-      const svc = LS.get('recutWebShows', []).includes(U.loose(ep.show)) ? 'web' : (LS.get('recutSvcOf', {})[U.loose(ep.show)] === 'ftv' ? 'ftv' : '');
+      // where it came from (Elior 6.12): FREE TV inside Recut / FREE TV's TV app / STING+ - and (Elior 7.12) redone from the OTHER service
+      // when that one has the episode: STING+ ↔ FREE TV inside Recut; else from the same place as before
+      const was = window.__recutEpFrom.of(ep.show, ep.S, ep.E) || (LS.get('recutWebShows', []).includes(U.loose(ep.show)) ? 'web' : (LS.get('recutSvcOf', {})[U.loose(ep.show)] === 'ftv' ? 'ftv' : 'sting'));
+      let svc = was === 'sting' ? '' : was, other = false;
+      if (was === 'web') { svc = 'sting'; P.webAlt = [ep.E]; other = true; } // STING+ first; not there → the site again
+      else if (cfg.epRedoOther !== false) { const w = await window.__recutWebAvail(ep.show, ep.S, false, 0, '').catch(() => null); if (w && w.has(+ep.E)) { svc = 'web'; other = true; } }
       if (svc) P.svc = svc;
-      const from = svc === 'web' ? 'FREE TV (בתוך Recut)' : svc === 'ftv' ? 'FREE TV' : 'STING+';
+      const from = (svc === 'web' ? 'FREE TV (בתוך Recut)' : svc === 'ftv' ? 'FREE TV' : 'STING+') + (other ? ' - השירות השני' : '');
       const res = await window.__recutSchedVod(P, Date.now() + 2 * 60e3);
       notify('Recut - פרק פגום, מקליט שוב', name + ': ' + why.join(', ') + (res && res.ok ? '. יוקלט שוב מ-' + from + ' ' + (res.msg || '') + ' (ממתין אם משהו אחר רץ).' : '. לא הצלחתי לתזמן הקלטה חוזרת: ' + (res && res.err || '')));
     } catch (_) {}
@@ -10496,6 +10544,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 12, when: '7.12 (6)', items: ['ליד כל פרק תגית שאומרת מאיפה הוא יוקלט: STING+ או FREE TV (בתוך Recut). לחיצה עליה מחליפה שירות לפרק הזה. גם בטלפון', 'באוטומטי: פרק שאין ב-STING+ נלקח מ-FREE TV בתוך Recut. פרקים משני השירותים מוקלטים במקביל', 'סרט: תגית ליד "להקליט מ-", ובאוטומטי סרט שאין ב-STING+ מוקלט מ-FREE TV בתוך Recut', 'פרק שנשמר פגום מוקלט מחדש מהשירות השני, אם יש בו את הפרק', 'סדרות במעקב לוקחות כל פרק חדש מאיפה שהוא קיים', 'ברשימת המתוזמנות כתוב מאיזה שירות כל פריט', 'כפתור "בדוק הכל" בודק ב-STING+ ובאתר של FREE TV ביחד'] },
     { id: 11, when: '7.12 (5)', items: ['גם בסדרות יש עכשיו "להקליט מ-" בחלון הבחירה: אוטומטי / STING+ בלבד / FREE TV בתוך Recut. הבחירה נשמרת לכל סדרה, ו"הקלט" / "תזמן…" משתמשים בה ישר'] },
     { id: 10, when: '7.12 (4)', items: ['סדרה מהאתר של FREE TV נפתחת כמו בבחירה מ-STING+: פוסטר, עונות, תיבת סימון לכל פרק (מה שכבר שמור מסומן "✓ שמור"), "הקלט" / "תזמן…"', 'רשימת הצפייה החוזרת מתקפלת כשבוחרים סדרה או סרט'] },
     { id: 9, when: '7.12 (3)', items: ['FREE TV: החלון השני מקבל התחברות משלו (הגדרות ← "🔑 התחבר ל-FREE TV בחלון השני"). עד שהוא מחובר, Recut מקליט מ-FREE TV דבר אחד בכל פעם', 'אם האתר עוצר את הנגן באמצע הקלטה, Recut מזהה את זה תוך חצי דקה, מודיע, ומקליט שוב מההתחלה'] },
