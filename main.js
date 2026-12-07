@@ -383,7 +383,16 @@ function setupIpc() {
       let lost = 0, worst = 0; const lpm = new Map();
       for (let i = 1; i < ts.length; i++) { const d = ts[i] - ts[i - 1]; if (d > base * 1.5) { const k = Math.max(0, Math.round(d / base) - 1); lost += k; const m = Math.floor(ts[i] / 60); lpm.set(m, (lpm.get(m) || 0) + k); } }
       for (const [m, k] of lpm) { const w = per.get(m); if (w) worst = Math.max(worst, k / (w[1] + k)); }
-      return { ok: true, frames: ts.length, lost, ratio: lost / (ts.length + lost), worst, fps: 1 / base };
+      // an even loss shows no gaps (live 7.12, two windows: ~19 frames a second of a 25fps film, steps of 52ms all through):
+      // the film's rate = the best minute snapped up to a standard rate, expected = length x rate
+      const fpsMin = [...per.values()].filter(w => w[1] > 100).map(w => w[1] / w[0]);
+      const best = fpsMin.length ? Math.max(...fpsMin) : 1 / base;
+      const STD = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+      const rate = STD.find(r => r >= best - 0.15) || best;
+      const span = ts[ts.length - 1] - ts[0] + 1 / rate, want = span * rate;
+      const even = want > 0 ? Math.max(0, 1 - ts.length / want) : 0;
+      let worstEven = 0; for (const f of fpsMin) worstEven = Math.max(worstEven, 1 - f / rate);
+      return { ok: true, frames: ts.length, lost: Math.max(lost, Math.round(want - ts.length)), ratio: Math.max(lost / (ts.length + lost), even), worst: Math.max(worst, worstEven), fps: 1 / base, rate };
     } catch (err) { return { ok: false, err: String(err && err.message || err) }; }
   });
   // cut the first t seconds off a saved file (t = a keyframe; stream copy, in place)
