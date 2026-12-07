@@ -5043,6 +5043,55 @@ if (NATIVE_APP) (() => {
     del: id => { store.follow = store.follow.filter(x => x.id !== id); save(); renderFollow(); return { ok: true }; },
     run: () => runFollow(true), list: () => store.follow
   };
+  // followed series on FREE TV's site (Elior 7.12): checked every 30 min, and every 10 min from the start of a guide airing of the
+  // show until 6h after it ends ("in the middle of the broadcast if it's already there") - the site is asked quietly (main's session,
+  // no window, the TV isn't touched); a new episode is queued at once from FREE TV inside Recut. STING+ stays the nightly check.
+  let followAir = [], followAirAt = 0, webFollowBusy = false; const webFollowLast = {};
+  async function followAirings() {
+    const out = [], chans = await watchChannels();
+    for (const c of chans) for (let k = -1; k < 2; k++) {
+      const d = new Date(); d.setDate(d.getDate() + k);
+      const day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      let list = []; try { list = await R.epg.day(c.id, day); } catch (_) { continue; }
+      for (const p of list || []) for (const f of store.follow) if (norm2(p.title).includes(norm2(f.title)) || (window.__recutNameMatch && window.__recutNameMatch(String(p.title || '').replace(/\s*-.*$/, ''), f.title))) out.push({ id: f.id, start: p.start, end: p.end });
+      await new Promise(r => setTimeout(r, 60));
+    }
+    followAir = out; followAirAt = Date.now();
+  }
+  async function webFollowCheck(now = Date.now()) {
+    if (webFollowBusy || !store.follow.length || !window.__recutWebAvail) return { ok: false };
+    webFollowBusy = true; const queued = [];
+    try {
+      if (now - followAirAt > 6 * 3600e3) await followAirings().catch(() => {});
+      for (const f of store.follow) {
+        if (f.svc === 'sting' || f.svc === 'ftv') continue; // chosen STING+ / the TV app only
+        const hot = followAir.some(a => a.id === f.id && now >= a.start - 5 * 60e3 && now <= a.end + 6 * 3600e3);
+        if (now - (webFollowLast[f.id] || 0) < (hot ? 10 : 30) * 60e3 - 30e3) continue;
+        webFollowLast[f.id] = now;
+        const m = await window.__recutWebAvail(f.title, f.S, false, 0, '').catch(() => null);
+        if (!m || !m.size) continue;
+        const name = m.title || f.title, fresh = [];
+        for (const [e, min] of m) {
+          if (e < (f.fromEp || 1)) continue;
+          if (await haveEp(f.title, f.S, e) || (name !== f.title && await haveEp(name, f.S, e))) continue;
+          if (store.items.some(i => i.type === 'vod' && ['pending', 'starting', 'recording'].includes(i.status) && i.vod && [norm2(name), norm2(f.title)].includes(norm2(i.vod.name)) && +i.vod.S === +f.S && (i.vod.eps || []).includes(e))) continue;
+          fresh.push({ e, min });
+        }
+        if (!fresh.length) continue;
+        const eps = fresh.map(x => x.e).sort((a, b) => a - b);
+        const sr = await schedVod({ name, S: f.S, eps, L: (fresh[0].min || 25) * 60, card: '', remote: true, ai: true, ocr: true, cutOpen: false, cutEnd: false, autoSave: true, svc: 'web' }, now + 70e3);
+        if (sr.ok && !sr.dup) {
+          queued.push(f.title + ':' + eps.join(','));
+          f.note = (eps.length === 1 ? 'פרק ' + eps[0] : 'פרקים ' + epsLabel(eps)) + ' עלה ל-FREE TV - בתור להקלטה'; f.lastCheck = now; save();
+          notify('Recut - פרק חדש עלה', f.title + ': ' + (eps.length === 1 ? 'פרק ' + eps[0] + ' עלה' : 'פרקים ' + epsLabel(eps) + ' עלו') + ' ל-FREE TV - מקליט');
+          try { renderFollow(); } catch (_) {}
+        }
+      }
+    } finally { webFollowBusy = false; }
+    return { ok: true, queued };
+  }
+  window.__recutWebFollow = { check: webFollowCheck, air: () => followAir, setAir: a => { followAir = a; followAirAt = Date.now(); }, reset: () => { for (const k in webFollowLast) delete webFollowLast[k]; } };
+  setTimeout(() => { webFollowCheck().catch(() => {}); setInterval(() => webFollowCheck().catch(() => {}), 60e3); }, 90e3);
   const norm2 = t => String(t || '').replace(/[֑-ׇ"'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
   function renderFollow() {
     const ul = document.getElementById('vfList'); if (!ul) return;
@@ -10632,6 +10681,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 18, when: '7.12 (12)', items: ['סדרות במעקב נבדקות באתר של FREE TV כל חצי שעה, ובזמן שידור של הסדרה (לפי הלוח) ועד 6 שעות אחריו - כל 10 דקות. פרק חדש מוקלט מיד, בלי לגעת בטלוויזיה. STING+ נבדק בלילה כמו קודם'] },
     { id: 17, when: '7.12 (11)', items: ['אפשר להקליט שוב פרק ששמור: מסמנים אותו ולוחצים "הקלט" / "תזמן", ו-Recut שואל. הקובץ החדש מחליף את הישן (גם ב-Drive) - רק אם הוא תקין. גם בטלפון'] },
     { id: 16, when: '7.12 (10)', items: ['העלאה ל-Drive שנתקעת על 100%: אחרי דקה וחצי Recut בודק אם הקובץ כבר ב-Drive. אם כן - מסומן "✓ ב-Drive" בלי להעלות שוב'] },
     { id: 15, when: '7.12 (9)', items: ['סדרה או סרט שהאתר של FREE TV קורא להם בשם אחר (למשל "שאמן קינג" = "המלך שאמאן"): Recut מחפש גם בשם שכתבת בחיפוש, ואם לא מצא - מציג את התוצאות מהאתר ואתה בוחר. הבחירה נשמרת'] },
