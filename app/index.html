@@ -825,6 +825,8 @@ html[data-theme=light] .card{background:#ffffff}
       <label class="tvchk"><input type="checkbox" id="sWebCatch"> צפייה חוזרת של ערוצים חינמיים (כאן 11, 12, 13, 14, i24 ו-FREE TV) מהאתר של FREE TV בתוך Recut, בלי הסטרימר; אם השידור לא שם - מהטלוויזיה כמו קודם</label>
       <label class="tvchk"><input type="checkbox" id="sWebLive"> הקלטות מתוזמנות של ערוצים חינמיים - מהאתר של FREE TV בתוך Recut במקום מכרטיס הלכידה (כרטיס הלכידה נשאר פנוי; אם האתר לא עובד - מכרטיס הלכידה)</label>
       <label class="tvchk"><input type="checkbox" id="sWebSrt"> סרטים וסדרות מהאתר של FREE TV: לשמור את הכתוביות של האתר כקובץ SRT ליד הסרטון (בלי לצייר אותן על התמונה)</label>
+      <div class="tvrow" style="align-items:center;gap:8px;flex-wrap:wrap"><button class="btn" id="webSecondGo" type="button">🔑 התחבר ל-FREE TV בחלון השני</button><span id="webSecondStat" class="tvnote" role="status" aria-live="polite"></span></div>
+      <p class="tvnote" style="margin:0 0 6px">כדי להקליט שני דברים מ-FREE TV במקביל, החלון השני צריך התחברות משלו (פעם אחת). בלי זה האתר עוצר את ההקלטה הראשונה כשהשנייה מתחילה.</p>
       <label class="tvchk"><input type="checkbox" id="sWebHidden"> FREE TV בתוך Recut בלי חלון: האתר מצויר מאחורי הקלעים ב-1920×1080 ורואים אותו רק בכרטיס של Recut, כמו כרטיס לכידה (בניסיון - כבוי עד שייבדק עם קול)</label>
       <label class="tvchk"><input type="checkbox" id="sAds"> אחרי הקלטה מתוזמנת: לחפש פרסומות ולסמן את קטעי התוכן לשמירה</label>
       <label class="tvchk"><input type="checkbox" id="sHealth"> 10 דקות לפני הקלטה: לבדוק שהכל מוכן (סטרימר, כרטיס לכידה, מקום) ולהתריע אם לא</label>
@@ -4423,7 +4425,7 @@ if (NATIVE_APP) (() => {
     const L = store.items.filter(webFixed), out = new Map();
     for (const a of L) {
       const at = L.filter(b => b.start - cfg.padB * 60e3 <= a.start && b.end + cfg.padA * 60e3 > a.start); // what holds a window when `a` starts
-      if (at.length > WEB_MAX) for (const b of at) out.set(b.id, at);
+      if (at.length > webMax()) for (const b of at) out.set(b.id, at);
     }
     return out;
   }
@@ -5312,7 +5314,30 @@ if (NATIVE_APP) (() => {
   // (the picture alone fills the window), and the player's clock gives the film's start in the recording and its exact length.
   // two windows at once (Elior 6.12: FREE TV allows two streams per account): webRuns[slot] = what that window records
   const WEB_MAX = 2, webRuns = [null, null], webCaps = [{}, {}];
-  const webFree = () => webRuns.findIndex(r => !r);
+  // window 2 has its own sign-in (Elior 7.12: one shared sign-in = one device - the site stopped the first stream when the second
+  // began); until it's signed in, one thing at a time
+  let webSecond = false;
+  const webFree = () => (!webRuns[0] ? 0 : (webSecond && !webRuns[1] ? 1 : -1));
+  const webMax = () => (webSecond ? 2 : 1);
+  async function webSecondCheck() { try { if (R.web && R.web.logged) webSecond = (await R.web.logged(1)) === true; } catch (_) {} try { webSecondShow(); } catch (_) {} return webSecond; }
+  function webSecondShow() {
+    const el = document.getElementById('webSecondStat'); if (!el) return;
+    el.textContent = webSecond ? '✓ החלון השני מחובר - אפשר להקליט שני דברים מ-FREE TV במקביל' : 'החלון השני לא מחובר - Recut מקליט מ-FREE TV דבר אחד בכל פעם';
+  }
+  if (NATIVE_APP && R.web) { setTimeout(webSecondCheck, 15e3); setInterval(webSecondCheck, 10 * 60e3); }
+  window.__recutWebSecond = webSecondCheck;
+  { const b = document.getElementById('webSecondGo'); if (b) b.onclick = async () => {
+    if (!R.web || !R.web.open) return;
+    if (webRuns[1]) { alert('החלון השני מקליט עכשיו - נסה אחרי שההקלטה תיגמר'); return; }
+    const o = await R.web.open('https://web.freetv.tv/', 1, false).catch(e => ({ ok: false, err: e.message }));
+    const el = document.getElementById('webSecondStat');
+    if (!o || !o.ok) { if (el) el.textContent = '⚠️ ' + ((o && o.err) || 'החלון לא נפתח'); return; }
+    if (el) el.textContent = 'התחבר ל-FREE TV בחלון שנפתח ("FREE TV - Recut (2)"). Recut יזהה את זה לבד.';
+    let n = 0; const iv = setInterval(async () => {
+      if (++n > 90 || webRuns[1]) { clearInterval(iv); return; }
+      if (await webSecondCheck()) { clearInterval(iv); R.web.close(1).catch(() => {}); notify('Recut', 'החלון השני של FREE TV מחובר - אפשר להקליט שני דברים במקביל'); }
+    }, 10e3);
+  }; }
   const webAny = () => webRuns.some(Boolean);
   const WEB_CSS = '.ui-player-gui-unmute,.ui-player__overlay-controls,.ui-player-gui-controls,.ui-player-gui-skip__buttons{display:none!important}' +
     'video.ui-player__video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important}' +
@@ -5437,7 +5462,7 @@ if (NATIVE_APP) (() => {
           if (!ctl) return resolve({ ok: false, err: 'לא הצלחתי להקליט את החלון של FREE TV' + (cap && cap.err ? ' (' + cap.err + ')' : '') });
           await wsl(1500);
         }
-        let startSec = null, playAt = 0, endAt = 0, qual = null;
+        let startSec = null, playAt = 0, endAt = 0, qual = null, stuckAt = null;
         o.note('מקליט מ-FREE TV (בתוך Recut' + (C.n ? ', חלון 2' : '') + ') · ' + (W.cap || '')); ctl.itemId = o.itemId || '';
         await ctl.start({
           name: o.raw, stopAfter: Math.round(dur + 240),
@@ -5445,6 +5470,10 @@ if (NATIVE_APP) (() => {
             if (o.bumped && o.bumped()) { // gave its window to a live broadcast: nothing saved, it is recorded again later from its start
               try { const raw = RAW_BY_BLOB.get(card && card.srcBlob) || (card && card.clipRaw); if (card && card.dropQuiet) card.dropQuiet(); if (raw && window.__recutDelRaw) window.__recutDelRaw(raw); } catch (_) {}
               return resolve({ ok: false, bumped: true, aborted: true, err: 'פינה את החלון לשידור חי' });
+            }
+            if (stuckAt != null) { // nothing of it is kept: the page is recorded again from its start (webRecordPageR)
+              try { const raw = RAW_BY_BLOB.get(card && card.srcBlob) || (card && card.clipRaw); if (card && card.dropQuiet) card.dropQuiet(); if (raw && window.__recutDelRaw) window.__recutDelRaw(raw); } catch (_) {}
+              return resolve({ ok: false, stuck: true, err: 'האתר עצר את הנגן באמצע (' + Math.floor(stuckAt / 60) + ':' + String(Math.floor(stuckAt % 60)).padStart(2, '0') + ')' });
             }
             if (recSec < 15 || startSec == null || !card || !card.srcBlob) return resolve({ ok: false, sec: recSec, err: startSec == null ? 'לא התחיל להתנגן בזמן ההקלטה' : 'ההקלטה נעצרה מוקדם מדי' });
             // the film itself: from where the player's clock was 0 to exactly its length (the picture reaches the recording a moment late)
@@ -5485,7 +5514,7 @@ if (NATIVE_APP) (() => {
         // from 00:00 exactly: the hold is released, the head is put back at 0 (in case anything moved it) and it plays
         const PLAY = "(()=>{const v=" + WEB_V + ";if(!v)return false;window.__recutHold=false;return v.play().then(()=>true).catch(()=>false)})()";
         await C.ev("(()=>{const v=" + WEB_V + ";if(!v)return false;if(v.currentTime>0.05)v.currentTime=0;window.__recutHold=false;return v.play().then(()=>true).catch(()=>false)})()");
-        let miss = 0, kicks = 0, lastT = 0, lastAt = 0;
+        let miss = 0, kicks = 0, lastT = 0, lastAt = 0, moveT = -1, movedAt = Date.now();
         while (ctl.recording()) {
           await wsl(startSec == null ? 150 : 1000);
           if (o.aborted()) break;
@@ -5496,6 +5525,10 @@ if (NATIVE_APP) (() => {
           // another length) before "ended" - the recording ran 4 more minutes into episode 6
           if (startSec != null && lastT > dur - 40 && ((s.t && s.t < lastT - 5) || (s.d && Math.abs(s.d - dur) > 2))) { if (!endAt) endAt = lastAt; break; }
           miss = 0; if (s.t) { lastT = s.t; lastAt = Date.now(); }
+          // Elior 7.12 (live: the site stopped this stream when another began - 12 min of black + silence were recorded and only the
+          // saved-episode check found it): the player's clock not moving for 25s mid-way = the site stopped it
+          if (Math.abs(s.t - moveT) > 0.2) { moveT = s.t; movedAt = Date.now(); }
+          else if (startSec != null && s.t < dur - 8 && Date.now() - movedAt > 25e3) { stuckAt = s.t; break; }
           if (s.a) endAt = s.a;
           if (o.srt && startSec != null) C.ev("(()=>{const v=" + WEB_V + ",K=window.__recutCues||(window.__recutCues={});if(v&&v.textTracks)for(const t of v.textTracks){if(!/subtitles|captions/.test(t.kind)||!t.cues)continue;for(const c of t.cues){const k=(t.language||'')+'|'+c.startTime.toFixed(3);if(!K[k])K[k]={l:t.language||'',s:c.startTime,e:c.endTime,x:c.text||''}}}if(!window.__recutSubObs&&document.body){const f=()=>{const w=" + WEB_V + ",L=document.querySelector('.ui-player-gui-subtitle');if(!w)return;const x=L?([...L.querySelectorAll('.ui-player-gui-subtitle__line')].map(e=>e.textContent.trim()).filter(Boolean).join('\\n')||L.textContent.trim()):'',D=window.__recutDomCue,t=w.currentTime;if(D&&D.x===x)return;if(D&&D.x)K['dom|'+D.s.toFixed(3)]={l:'dom',s:D.s,e:t,x:D.x};window.__recutDomCue=x?{s:t,x}:null};window.__recutSubObs=new MutationObserver(f);window.__recutSubObs.observe(document.body,{subtree:true,childList:true,characterData:true})}return Object.keys(K).length})()").catch(() => {});
           if (s.q) qual = s.q;
@@ -5508,6 +5541,18 @@ if (NATIVE_APP) (() => {
         if (ctl.recording()) ctl.stop();
       } catch (e) { resolve({ ok: false, err: e.message || String(e) }); }
     });
+  }
+  // a page the site stopped in the middle is recorded once more from its start, with a notification (Elior 7.12)
+  async function webRecordPageR(C, o) {
+    const r = await webRecordPage(C, o);
+    if (!r || !r.stuck || o.aborted()) return r;
+    notify('Recut - FREE TV עצר את ההקלטה באמצע', o.out.replace(/\.mp4$/i, '') + ': ' + r.err + ' - מקליט שוב מההתחלה');
+    try { const lg = LS.get('recutChecks', []); lg.push({ name: o.out, t: Date.now(), ok: false, why: r.err + ' - הוקלט שוב' }); LS.set('recutChecks', lg.slice(-80)); } catch (_) {}
+    if (o.note) o.note('האתר עצר את הנגן - מקליט שוב מההתחלה…');
+    await wsl(5000);
+    const r2 = await webRecordPage(C, o);
+    if (r2 && r2.stuck) r2.err += ' (גם בפעם השנייה)';
+    return r2;
   }
   // the capture's source card goes away with the window (8.12 live: a card "(המקור נותק)" stayed after the film)
   /* the daily check of FREE TV inside Recut (Elior 6.12): signed in, and a live channel (כאן 11) plays in the window for real -
@@ -5583,7 +5628,7 @@ if (NATIVE_APP) (() => {
       const nm = it.title + (it.year ? ' (' + it.year + ')' : '') + (pv.both && isDubT(film.title) && !isDubT(it.title) ? ' - מדובב' : '');
       notify('Recut - מקליט סרט', it.title + ' (FREE TV בתוך Recut)', { stop: it.id });
       if (it.bumpedBy) return webBumped(it, n);
-      const r = await webRecordPage(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
+      const r = await webRecordPageR(C, { url: film.url, dur: film.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
         note: m => { it.status = 'recording'; it.note = m; save(); } });
       if (r.bumped || it.bumpedBy) return webBumped(it, n);
       webDone(n);
@@ -5637,7 +5682,7 @@ if (NATIVE_APP) (() => {
       if (!p.ok || (p.cu && p.cu < Date.now())) return back('הצפייה החוזרת של השידור כבר לא זמינה באתר');
       const nm = it.title + ' (' + catchDate(it.air) + ')';
       if (it.bumpedBy) return webBumped(it, n);
-      const r = await webRecordPage(C, { url: p.url, dur: Math.max(60, (p.till - p.since) / 1000), slot: true, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
+      const r = await webRecordPageR(C, { url: p.url, dur: Math.max(60, (p.till - p.since) / 1000), slot: true, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: it.id, aborted: () => !!it.abort, bumped: () => !!it.bumpedBy,
         note: m => { it.status = 'recording'; it.note = 'קאצ\'אפ מהאתר (' + when + ') · ' + m; save(); } });
       if (r.bumped || it.bumpedBy) return webBumped(it, n);
       webDone(n);
@@ -5715,7 +5760,7 @@ if (NATIVE_APP) (() => {
         const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E + (epName && !/^(פרק|episode)\s*\d+$/i.test(epName) && epName !== P.name ? ' - ' + epName : '');
         run.name = nm; // what the phone's home shows for this window
         say('🌐 פרק ' + E + ' (' + Math.round(ep.dur / 60) + ' דק\') - פותח…');
-        const r = await webRecordPage(C, { url: ep.url, dur: ep.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
+        const r = await webRecordPageR(C, { url: ep.url, dur: ep.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
         if (r.ok && r.whole) { saved++; done.push(E); } else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
         await wsl(2500); // the clip card and the save list settle before the next page loads
       }
@@ -10319,6 +10364,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 9, when: '7.12 (3)', items: ['FREE TV: החלון השני מקבל התחברות משלו (הגדרות ← "🔑 התחבר ל-FREE TV בחלון השני"). עד שהוא מחובר, Recut מקליט מ-FREE TV דבר אחד בכל פעם', 'אם האתר עוצר את הנגן באמצע הקלטה, Recut מזהה את זה תוך חצי דקה, מודיע, ומקליט שוב מההתחלה'] },
     { id: 8, when: '7.12 (2)', items: ['העלאה ל-Drive שנתקעת (לא מתקדמת 5 דקות) נעצרת ומתחילה מחדש לבד', 'כל העלאה נרשמת ביומן rclone.log בתיקיית היומנים'] },
     { id: 7, when: '7.12', items: ['חיפוש ב-FREE TV מהיר בהרבה (בלי לפתוח חלון), ואחרי "🌐 חפש ב-FREE TV" התוצאות מתעדכנות תוך כדי הקלדה', 'בטלפון: "🌐 FREE TV" מוצא גם סדרות (עונות ופרקים מהאתר) ומתעדכן תוך כדי הקלדה'] },
     { id: 6, when: '6.12 לילה (3)', items: ['כתוביות מ-FREE TV: שורה אחת לכל משפט (לא חתיכות של 2 שניות) ובתזמון מדויק יותר (0.2 שניות מוקדם יותר, לפי הקול)', 'קובץ כתוביות שהשתנה ליד סרט שכבר עלה ל-Drive עולה מחדש לבד ומחליף את הישן'] },
