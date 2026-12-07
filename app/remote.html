@@ -1097,6 +1097,11 @@ function vdEps() {
   }
   vdSplitSay();
 }
+async function vdRedoAsk(eps) { // saved episodes among the ticked ones: record them again? (null = cancelled)
+  const r = await vdCall('savedEps', { name: VD.webTitle || VD.hit.title, S: VD.S, eps }).catch(() => null);
+  const sv = (r && r.ok && r.saved) || []; if (!sv.length) return [];
+  return confirm('פרקים ' + vdLabel(sv) + ' כבר שמורים.\nלהקליט אותם שוב? הקובץ החדש יחליף את הישן - רק אם הוא תקין.') ? sv : [];
+}
 const vdChosen = () => [...$('vdEps').querySelectorAll('input:checked')].map(c => +c.dataset.e).sort((a, b) => a - b);
 const vdLabel = eps => { const out = []; for (let i = 0; i < eps.length; i++) { let j = i; while (j + 1 < eps.length && eps[j + 1] === eps[j] + 1) j++; out.push(j > i ? eps[i] + '-' + eps[j] : String(eps[i])); i = j; } return out.join(', '); };
 const vdLen = eps => { const h = (VD.have || []).find(x => x.ep === eps[0]); return (h && h.min) || (VD.eps.find(x => x.e === eps[0]) || {}).runtime || VD.runtime || 45; };
@@ -1134,7 +1139,8 @@ $('vdGo').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodStart', Object.assign({ name: VD.webTitle || VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
+  const redo = await vdRedoAsk(eps); if (redo === null) return;
+  const r = await cmd('vodStart', Object.assign({ redo, name: VD.webTitle || VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn(b, '✓ ' + (r.msg || 'מתחיל'));
 };
 $('vdFollow').onclick = () => { if (!VD.hit || VD.hit.media === 'movie') { toast('מעקב עובד על סדרות'); return; } const ch = vdChosen(); cmd('vpFollow', { title: VD.hit.title, tmdb: VD.hit.tmdb, S: VD.S, poster: VD.hit.poster, fromEp: ch.length ? ch[0] : 1, svc: $('vdSvc').value }); };
@@ -1149,7 +1155,8 @@ $('vdSched').onclick = async () => {
     return;
   }
   const eps = vdChosen(); if (!eps.length) { toast('סמן לפחות פרק אחד'); return; }
-  const r = await cmd('vodSched', Object.assign({ name: VD.webTitle || VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t, ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
+  const redo = await vdRedoAsk(eps); if (redo === null) return;
+  const r = await cmd('vodSched', Object.assign({ redo, name: VD.webTitle || VD.hit.title, S: VD.S, eps: vdLabel(eps), len: vdLen(eps), when: t, ...vdSvcArgs(eps) }, $('vdCrop').checked ? { crop: true } : {}));
   if (r && r.ok) okBtn($('vdSched'), '✓ ' + (r.msg || 'תוזמן'));
 };
 { let lastSave = 0; const v = $('vid');
