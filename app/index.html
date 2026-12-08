@@ -2243,7 +2243,7 @@ function addSourceCard(stream, label, q = 1, meta = {}) {
       if (!card.isConnected) { clearInterval(fpsInt); return; }
       const now = performance.now();
       let real = null;
-      try { const st = vtrack && vtrack.stats; if (st && st.totalFrames != null) { if (lastTotal != null) real = (st.totalFrames - lastTotal) * 1000 / (now - fWin); lastTotal = st.totalFrames; } } catch (_) {}
+      try { const st = vtrack && vtrack.stats; if (st && st.totalFrames != null) { if (lastTotal != null) real = (st.totalFrames - lastTotal) * 1000 / (now - fWin); lastTotal = st.totalFrames;  card.__ts = { tot: st.totalFrames, del: st.deliveredFrames, dis: st.discardedFrames }; } } catch (_) {}
       if (real == null) {
         if (document.hidden || !document.hasFocus()) { fCount = 0; fWin = now; lowStreak = 0; return; }
         real = fCount * 1000 / (now - fWin);
@@ -4491,7 +4491,7 @@ if (NATIVE_APP) (() => {
      a recording started by hand (capture card or screen) is started again here ---------- */
   if (R.wd) {
     const beat = () => { try {
-      const rec = sources.filter(x => x.recording && x.recording()).map(x => ({ kind: x.kind, deviceLabel: x.deviceLabel || '', name: (x.info().name || x.sinkBase() || x.label || ''), itemId: x.itemId || '', base: x.sinkBase(), t0: x.recT0(), stopAfter: x.info().stopAfter || 0, fps: x.card ? x.card.__fps : null }));
+      const rec = sources.filter(x => x.recording && x.recording()).map(x => ({ kind: x.kind, deviceLabel: x.deviceLabel || '', name: (x.info().name || x.sinkBase() || x.label || ''), itemId: x.itemId || '', base: x.sinkBase(), t0: x.recT0(), stopAfter: x.info().stopAfter || 0, fps: x.card ? x.card.__fps : null, ts: x.card ? x.card.__ts || null : null, pq: x.__pq || null }));
       R.wd.beat({ rec, ntfy: cfg.ntfy ? cfg.ntfyTopic || '' : '', heapMb: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null, lagMs: Math.round(lagMax), web: typeof webAny === 'function' ? !!webAny() : false });
       lagMax = 0;
     } catch (_) {} };
@@ -5616,6 +5616,8 @@ if (NATIVE_APP) (() => {
           // 8.12 live (הופה היי 5): near the end the site moves on to the next episode in the same player (time back to ~0,
           // another length) before "ended" - the recording ran 4 more minutes into episode 6
           if (startSec != null && lastT > dur - 40 && ((s.t && s.t < lastT - 5) || (s.d && Math.abs(s.d - dur) > 2))) { if (!endAt) endAt = lastAt; break; }
+          // perf.log (8.12): the site player's own frame counts beside the capture's - which stage loses the frames
+          if (s.q) ctl.__pq = { tot: s.q.tot, drop: s.q.drop, t: Math.round(s.t * 10) / 10 };
           miss = 0; if (s.t) { lastT = s.t; lastAt = Date.now(); }
           // Elior 7.12 (live: the site stopped this stream when another began - 12 min of black + silence were recorded and only the
           // saved-episode check found it): the player's clock not moving for 25s mid-way = the site stopped it

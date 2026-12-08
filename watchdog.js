@@ -183,7 +183,7 @@ function create({ getWin, iconDir }) {
       for (const m of app.getAppMetrics()) { const who = m.type === 'Browser' ? 'main' : m.type === 'GPU' ? 'gpu' : L[m.pid] || (m.type === 'Utility' ? (m.serviceName || m.name || 'utility').replace(/^.*\./, '') : m.type.toLowerCase()); procs.push({ who, pid: m.pid, cpu: Math.round((m.cpu && m.cpu.percentCPUUsage || 0) * 10) / 10, mb: Math.round((m.memory.workingSetSize || 0) / 1024) }); }
       let gpu = null; if (gpuNow) { gpu = {}; const byPid = {}; for (const p of procs) byPid[p.pid] = p.who; for (const k in gpuNow) { const [pid, eng] = k.split(':'); const n = (byPid[pid] || 'pid' + pid) + ':' + eng; gpu[n] = (gpu[n] || 0) + gpuNow[k]; } }
       rotate(perfFile, 2e6);
-      fs.appendFileSync(perfFile, JSON.stringify({ t: new Date().toISOString(), rec: rec.map(r => ({ name: String(r.name || '').slice(0, 40), fps: r.fps })), lag: beat.lagMs, procs, gpu }) + '\n');
+      fs.appendFileSync(perfFile, JSON.stringify({ t: new Date().toISOString(), rec: rec.map(r => ({ name: String(r.name || '').slice(0, 40), fps: r.fps, ts: r.ts || undefined, pq: r.pq || undefined })), lag: beat.lagMs, procs, gpu }) + '\n');
     } catch (_) {}
   }, TEST ? 2000 : 5000);
   setInterval(() => { const rec = (beat && beat.rec) || []; if (rec.length) gpuRead(); }, 10e3);
