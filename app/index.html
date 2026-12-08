@@ -1294,11 +1294,15 @@ async function saveAlt(blob, full, name, sub, root, onPath) {
   const m = /^(.*)\.(\w+)$/.exec(name);
   const o = await R.rec.open(d, m[1], m[2].toLowerCase());
   if (!o || !o.ok) throw new Error('לא הצלחתי לכתוב לתיקייה החלופית' + (o && o.err ? ': ' + o.err : ''));
+  // a write or the close failing deletes the file (8.12 review: a partial MP4 stayed under the final name, and a failed close
+  // looked like a good save); the close also checks the size on disk against the export
   try {
     for (let off = 0; off < blob.size; off += 32e6) {
-      if (!await R.rec.write(o.id, new Uint8Array(await blob.slice(off, off + 32e6).arrayBuffer()))) throw new Error('הכתיבה לתיקייה החלופית נכשלה');
+      if (!await R.rec.write(o.id, new Uint8Array(await blob.slice(off, off + 32e6).arrayBuffer()))) throw new Error('הכתיבה לתיקייה החלופית נכשלה (אולי גם שם אין מקום) - הקובץ החלקי נמחק, המקור נשאר');
     }
-  } finally { await R.rec.close(o.id); }
+  } catch (e) { try { await R.rec.abort(o.id); } catch (_) {} throw e; }
+  const c = await R.rec.close(o.id, blob.size);
+  if (!c || !c.ok) throw new Error('השמירה בתיקייה החלופית לא הושלמה' + (c && c.err ? ' (' + c.err + ')' : '') + ' - הקובץ החלקי נמחק, המקור נשאר');
   lastSavedName = o.name;
   try { const ep = parseEpName(full); if (ep) window.__recutHaveAdd && window.__recutHaveAdd(ep); } catch (_) {}
   try { if (window.__recutAfterSave) window.__recutAfterSave({ altPath: o.path }, sub ? full : o.name, sub, null, onPath); } catch (_) {}
@@ -11012,6 +11016,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 29, when: '8.12', items: ['שמירה לתיקייה החלופית (כשאין מקום): אם הכתיבה או הסגירה של הקובץ נכשלות, הקובץ החלקי נמחק והשמירה מסומנת כנכשלה - המקור נשאר. לפני כן נבדק שהגודל בדיסק שווה לקובץ המיוצא.'] },
     { id: 28, when: '8.12', items: ['STING+ ומילים באנגלית: שם כמו "דרגון בול Z קאי" (ב-STING+ "Kai") נמצא עכשיו - Recut מקליד רק את החלק העברי ומזהה את הסדרה בשורת VOD לפי המילים (Kai = קאי). האיות של STING+ נשמר לפעם הבאה.', 'תוקן: אות שאין במקלדת של STING+ (כמו Z) השאירה רווח כפול, וההקלדה נתקעה במחיקה והקלדה של אותה אות.'] },
     { id: 27, when: '8.12', items: ['האפליקציה בטלפון סודרה מחדש: בלוח כל תוכנית היא שורה אחת עם כפתורים בצד (פי 2 תוכניות במסך), כפתורי "עכשיו / הערב…" לא נחתכים, ולכפתור ההקלטה ולכוכב יש מילים.', 'חיפוש VOD, צפייה חוזרת לפי שם והתראה על תוכנית עברו ללשונית "סדרות". תיבת החיפוש ברוחב מלא והכפתורים מתחתיה.', 'בבית: "מה חדש" בשורה אחת שנפתחת בהקשה, וכפתורי ההקלטה מעל התמונה.', 'בספרייה: הקשה על הפרק מנגנת, הורדה / העלאה / מחיקה תחת ⋯. גודל קטן מוצג בקילו ולא "0 מגה".', 'בשלט: פס ברור כשאין סטרימר, שדה ההקלדה מתחת לחצים, והתוויות על התמונה לא עולות זו על זו.', 'ההגדרות בחלקים שנפתחים בהקשה, ומספרים עם כפתורי − / +.'] },
     { id: 26, when: '8.12', items: ['זיהוי הערוץ: כשהאפליקציה בטלוויזיה מראה תפריט או עמוד (לא ערוץ), כתוב "לא בצפייה בערוץ" ולא ניחוש. לוגו שנלמד בטעות ממסך כזה נמחק לבד, ולוגואים נלמדים רק מערוץ אמיתי'] },

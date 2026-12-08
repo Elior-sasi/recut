@@ -80,6 +80,14 @@ app.whenReady().then(() => setTimeout(async () => {
     fs.writeFileSync(path.join(tmp, 'הקלטה.mp4'), 'x');
     out.rec = await js(`(async()=>{ const R=window.recut.rec; const o=await R.open(${JSON.stringify(path.join(tmp, 'a.txt'))},'הקלטה','mp4'); const w1=await R.write(o.id,new Uint8Array([1,2,3]).buffer), w2=await R.write(o.id,new Uint8Array(1000).buffer); const c=await R.close(o.id); const o2=await R.open(${JSON.stringify(tmp)},'פתוח','webm'); await R.write(o2.id,new Uint8Array(500).buffer); return {name:o.name,w1,w2,size:c.size,again:await R.write(o.id,new Uint8Array(1).buffer),open2:o2.name}; })()`);
     const st = n => { try { return fs.statSync(path.join(tmp, n)).size; } catch (_) { return -1; } };
+    // the second folder's saves (8.12 review): a failed write is deleted (abort), a size that doesn't match is deleted at close, a full one stays
+    out.alt = await js(`(async()=>{ const R=window.recut.rec, d=${JSON.stringify(tmp)};
+      const a=await R.open(d,'חלופי א','mp4'); await R.write(a.id,new Uint8Array(100).buffer); const ab=await R.abort(a.id);
+      const b=await R.open(d,'חלופי ב','mp4'); await R.write(b.id,new Uint8Array(100).buffer); const cb=await R.close(b.id,200);
+      const c=await R.open(d,'חלופי ג','mp4'); await R.write(c.id,new Uint8Array(200).buffer); const cc=await R.close(c.id,200);
+      return [ab, cb.ok, !!cb.removed, cc.ok].join(','); })()`);
+    const ex = n => fs.existsSync(path.join(tmp, n));
+    if (!(out.alt === 'true,false,true,true' && !ex('חלופי א.mp4') && !ex('חלופי ב.mp4') && st('חלופי ג.mp4') === 200)) bad.push('second-folder save: ' + out.alt);
     if (!(out.rec.name === 'הקלטה (2).mp4' && out.rec.w1 && out.rec.w2 && out.rec.size === 1003 && st('הקלטה (2).mp4') === 1003 && out.rec.again === false && st('פתוח.webm') === 500)) bad.push('direct recording file: ' + JSON.stringify(out.rec));
     // 5. the status the settings show, the test recording (20s from the fake card: checked, deleted) and the versions file
     out.canary = await js(`window.__recutCanary()`);

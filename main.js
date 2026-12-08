@@ -193,9 +193,24 @@ function setupIpc() {
   });
   ipcMain.handle('rec:write', (_e, id, buf) => {
     const r = recFiles.get(id); if (!r) return false;
-    try { const b = Buffer.from(buf); fs.writeSync(r.fd, b); r.size += b.length; if (Date.now() - r.sync > 10e3) { r.sync = Date.now(); try { fs.fdatasyncSync(r.fd); } catch (_) {} } return true; } catch (_) { return false; }
+    try { const b = Buffer.from(buf); let o = 0; while (o < b.length) { const n = fs.writeSync(r.fd, b, o, b.length - o); if (!(n > 0)) throw new Error('short write'); o += n; } r.size += b.length; if (Date.now() - r.sync > 10e3) { r.sync = Date.now(); try { fs.fdatasyncSync(r.fd); } catch (_) {} } return true; } catch (_) { return false; }
   });
-  ipcMain.handle('rec:close', (_e, id) => { const r = recFiles.get(id); if (!r) return { ok: false }; recFiles.delete(id); try { fs.fsyncSync(r.fd); } catch (_) {} try { fs.closeSync(r.fd); } catch (_) {} return { ok: true, size: r.size, name: path.basename(r.full) }; });
+  // close: a failed flush / close is reported (it looked like a good save - 8.12 review). With `expect` (a file whose whole
+  // size is known - the second folder's saves) a failure or another size on disk deletes the file: never a partial MP4 under
+  // the final name. A recording (no expect) is never deleted here - what it holds is worth keeping
+  ipcMain.handle('rec:close', (_e, id, expect) => {
+    const r = recFiles.get(id); if (!r) return { ok: false, err: 'not open' }; recFiles.delete(id);
+    let err = '';
+    try { fs.fsyncSync(r.fd); } catch (e) { err = 'fsync: ' + (e && e.code || e); }
+    try { fs.closeSync(r.fd); } catch (e) { err = err || 'close: ' + (e && e.code || e); }
+    if (typeof expect === 'number') {
+      let disk = -1; try { disk = fs.statSync(r.full).size; } catch (_) {}
+      if (!err && (r.size !== expect || disk !== expect)) err = 'size ' + disk + ' / ' + expect;
+      if (err) { try { fs.unlinkSync(r.full); } catch (_) {} return { ok: false, err, removed: true }; }
+    }
+    return { ok: !err, err: err || undefined, size: r.size, name: path.basename(r.full) };
+  });
+  ipcMain.handle('rec:abort', (_e, id) => { const r = recFiles.get(id); if (!r) return false; recFiles.delete(id); try { fs.closeSync(r.fd); } catch (_) {} try { fs.unlinkSync(r.full); } catch (_) {} return !fs.existsSync(r.full); });
   ipcMain.handle('fs:regrant', e => e.sender.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(err => 'err ' + (err && err.message)));
   ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
   // a recording that is already a file on disk goes to the engine as a hard link - no copy, no extra space (Elior 8.12:

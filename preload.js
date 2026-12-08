@@ -38,7 +38,7 @@ contextBridge.exposeInMainWorld('recut', {
   regrant: () => ipcRenderer.invoke('fs:regrant'),
   sys: { flags: o => ipcRenderer.invoke('sys:flags', o), accent: () => ipcRenderer.invoke('sys:accent'), theme: t => ipcRenderer.invoke('sys:theme', t), onAccent: cb => ipcRenderer.on('sys:accent', (_e, a) => cb(a)) },
   web: { open: (u, n, hidden) => ipcRenderer.invoke('web:open', u, n || 0, !!hidden), eval: (c, n) => ipcRenderer.invoke('web:eval', c, n || 0), nav: (u, n) => ipcRenderer.invoke('web:nav', u, n || 0), close: n => ipcRenderer.invoke('web:close', n), capture: (echo, n) => ipcRenderer.invoke('web:capture', !!echo, n || 0), api: p => ipcRenderer.invoke('web:api', p), logged: n => ipcRenderer.invoke('web:logged', n || 0) },
-  rec: { open: (p, base, ext) => ipcRenderer.invoke('rec:open', p, base, ext), write: (id, buf) => ipcRenderer.invoke('rec:write', id, buf), close: id => ipcRenderer.invoke('rec:close', id) },
+  rec: { open: (p, base, ext) => ipcRenderer.invoke('rec:open', p, base, ext), write: (id, buf) => ipcRenderer.invoke('rec:write', id, buf), close: (id, expect) => ipcRenderer.invoke('rec:close', id, expect), abort: id => ipcRenderer.invoke('rec:abort', id) },
   wd: { good: w => ipcRenderer.invoke('wd:good', w), canary: r => ipcRenderer.invoke('wd:canary', r), openDir: () => ipcRenderer.invoke('wd:openDir'), beat: b => ipcRenderer.invoke('wd:beat', b), log: (what, o) => ipcRenderer.invoke('wd:log', what, o), info: () => ipcRenderer.invoke('wd:info'), armPick: () => ipcRenderer.invoke('wd:armPick'), swapRecover: (p, skip) => ipcRenderer.invoke('fs:swapRecover', p, skip) },
   locateDir: (name, probes) => ipcRenderer.invoke('fs:locateDir', name, probes),
   pickDir: () => ipcRenderer.invoke('fs:pickDir'),
