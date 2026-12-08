@@ -189,6 +189,9 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-cards.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.querySelector('.chips [data-gm=ch]').click()`); await wait(1500);
   out.phoneGuide = await w2.webContents.executeJavaScript(`document.querySelectorAll('#gList .prog').length`);
+  // Elior 8.12: a programme is one short row (buttons beside it), the chips stay inside the screen, the tools left the guide
+  out.phoneUx = await w2.webContents.executeJavaScript(`(() => { const r = [...document.querySelectorAll('#gList .prog')].map(x => x.getBoundingClientRect().height); const ch = [...document.querySelectorAll('.chips button')].every(b => { const q = b.getBoundingClientRect(); return q.left >= 0 && q.right <= innerWidth; });
+    return Math.max(...r) + '|' + ch + '|' + !!document.querySelector('#pSer #vdCard') + '|' + !document.querySelector('#pGuide #vdCard'); })()`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-guide.png'), (await w2.webContents.capturePage()).toPNG());
   if (process.env.SHOT) { // big text (iPhone "larger text"): nothing may overlap
     await w2.webContents.executeJavaScript(`document.documentElement.style.fontSize = '170%'`); await wait(400);
@@ -209,7 +212,7 @@ app.whenReady().then(() => setTimeout(async () => {
   out.phoneSet = await w2.webContents.executeJavaScript(`(async () => {
     const lab = [...document.querySelectorAll('#setMr label.ck')].find(l => /סיכום בוקר/.test(l.textContent)); if (!lab) return 'no row ' + document.querySelectorAll('#setMr label').length;
     const c = lab.querySelector('input'), want = !c.checked; c.checked = want; c.dispatchEvent(new Event('change'));
-    await new Promise(r => setTimeout(r, 2000)); return want + ':' + document.querySelectorAll('#setMr h3').length;
+    await new Promise(r => setTimeout(r, 2000)); return want + ':' + document.querySelectorAll('#setMr h3, #setMr summary').length;
   })()`);
   out.phoneSetPc = await js(`document.getElementById('sMorning').checked`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-set.png'), (await w2.webContents.capturePage()).toPNG());
@@ -218,6 +221,7 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-ser.png'), (await w2.webContents.capturePage()).toPNG());
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
+  out.phoneLibRow = await w2.webContents.executeJavaScript(`(async () => { const m = document.querySelector('#libList .lmore'); if (!m) return 'no ⋯'; m.click(); await new Promise(r => setTimeout(r, 200)); const d = document.getElementById('libSheet'); const t = d.open + ':' + d.querySelectorAll('button').length; d.close(); return t + ':' + document.querySelectorAll('#libList .lplay').length; })()`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-lib.png'), (await w2.webContents.capturePage()).toPNG());
   // a paused VOD series shows on the phone's home tab with "המשך סדרה"
   await js(`localStorage.setItem('recutVodPaused', JSON.stringify({ P: { name: 'סדרת בדיקה', S: 1, eps: [3, 4], L: 2700, ai: false }, at: Date.now() }))`);
@@ -237,7 +241,7 @@ app.whenReady().then(() => setTimeout(async () => {
   if (process.env.SHOT) { await w2.webContents.executeJavaScript(`document.getElementById('tvFs').click()`); await wait(300); fs.writeFileSync(path.join(__dirname, 'remote-fs.png'), (await w2.webContents.capturePage()).toPNG()); await w2.webContents.executeJavaScript(`document.getElementById('tvFsExit').click()`); }
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
-  const ok = /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
+  const ok = /^\d+(\.\d+)?\|true\|true\|true$/.test(out.phoneUx || '') && +String(out.phoneUx).split('|')[0] < 100 && /^true:[34]:[1-9]/.test(out.phoneLibRow || '') && /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
     out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.onPage === 'true|false' && out.recNow.ok && /מקליט את/.test(out.recNow.msg || '') && out.setCh && out.chState && /^tr,tl,13,12,\|/.test(out.logo || '') && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
     out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 5 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;

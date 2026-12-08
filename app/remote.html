@@ -57,7 +57,7 @@ svg.i{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
 .step{display:flex;align-items:center;gap:10px}
 .step button{width:52px;height:52px;flex:none;border-radius:12px;background:var(--raised);border:1px solid var(--line2);color:inherit;font-size:1.5rem}
 .step .mid{flex:1;text-align:center;min-width:0}.step .mid b{display:block;font-size:1.0625rem;overflow-wrap:anywhere}.step .mid span{color:var(--t2);font-size:.875rem}
-.slink{display:block;margin:10px auto 0;min-height:44px;background:none;border:none;color:var(--acc,#9cc4ff);font:inherit;font-size:.9375rem}
+.slink{display:flex;width:100%;margin:12px 0 0;min-height:48px;background:var(--raised);border:1px solid var(--line2);color:var(--t1);font:inherit;font-size:.9375rem}
 details.mrd{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:10px 0}
 details.mrd>summary{list-style:none;min-height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:1rem;cursor:pointer}
 details.mrd>summary::-webkit-details-marker{display:none}
@@ -111,7 +111,7 @@ ul.list button{min-height:44px;padding:0 12px;font-size:.875rem}
 .lname{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .lthumb{width:96px;aspect-ratio:16/9;border-radius:8px;object-fit:cover;background:#222;flex:0 0 auto;align-self:flex-start;margin-top:2px}
 .lgrp{padding:14px 0 6px;border-bottom:1px solid var(--line)}.lgrp b{font-size:1.05rem}
-.lgrp .m{margin-top:2px}.lmiss{color:#ffb4a8}
+.lgrp .m{margin-top:2px}.lmiss{color:#ff9d8f;font-weight:500}@media (prefers-color-scheme:light){.lmiss{color:#a3261c}}
 .tag{display:inline-block;font-size:.75rem;color:var(--t2);margin-inline-start:8px;font-weight:400}
 .tag.rd{color:var(--tally)}.tag.gr{color:var(--ok)}
 .empty-note{color:var(--t3);padding:12px 0;font-size:.875rem}
@@ -121,31 +121,32 @@ nav button[aria-current="page"]{color:var(--t1)}
 nav .nd{position:relative;display:inline-flex}
 nav .nd .dot{position:absolute;top:-2px;inset-inline-end:-6px;width:7px;height:7px}
 .sel{display:flex;gap:8px;margin-bottom:12px}
-.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
-.chips button{flex:none;min-height:44px;padding:0 14px;border-radius:22px;background:none;border:1px solid var(--line2);color:inherit;font:inherit;font-size:.875rem}
+.chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5em,1fr));gap:6px;margin-bottom:12px}
+.chips button{min-height:44px;padding:0 14px;border-radius:22px;background:none;border:1px solid var(--line2);color:inherit;font:inherit;font-size:.875rem}
 .chips button[aria-pressed=true]{background:var(--t1);color:var(--bg);border-color:var(--t1)}
 .gc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
 .gc .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--t3);font-size:.8125rem}
-.gc .hd button{min-width:44px;min-height:44px;background:none;border:none;color:var(--t3);font-size:1.125rem}
+.gc .hd button{min-height:44px;background:none;border:1px solid var(--line2);color:var(--t2);font-size:.8125rem;padding:0 10px;gap:4px}.gc .hd button .st{font-size:1.05rem}
 .gc .hd button[aria-pressed=true]{color:#f5c518}
 .gc .row{display:flex;align-items:center;gap:10px;padding:6px 0}
 .gc .row .tt{flex:1;min-width:0}.gc .row .tt b{display:block;font-weight:600;overflow-wrap:anywhere}.gc .row .tt span{color:var(--t3);font-size:.8125rem}
-.gc .rec{width:48px;height:48px;flex:none;border-radius:12px;background:var(--raised);border:1px solid var(--line2);display:inline-flex;align-items:center;justify-content:center;color:inherit;font:inherit;font-size:.75rem}
-.gc .rec[aria-pressed=true]{border-color:var(--tally);color:var(--tally)}
+.gc .rec{min-width:48px;height:48px;padding:0 12px;gap:6px;flex:none;border-radius:12px;background:var(--raised);border:1px solid var(--line2);display:inline-flex;align-items:center;justify-content:center;color:inherit;font:inherit;font-size:.75rem}
+.gc .rec[aria-pressed=true]{border-color:var(--tally);color:var(--tally)}.gc .rec .dot{width:10px;height:10px}
 .gc .bar{height:4px;background:var(--line2);border-radius:2px;margin:4px 0 6px}.gc .bar>i{display:block;height:4px;background:var(--t1);border-radius:2px}
 .gc .nx{color:var(--t3);font-size:.8125rem}
 .sel select,.field{flex:1;min-height:48px;border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--line);padding:0 12px;width:100%}
-.prog{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;row-gap:10px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
+.prog{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;row-gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);min-height:64px}
 .prog.past .tm,.prog.past .t{color:var(--t3)}
 .prog.on{border-inline-start:2px solid var(--t1);padding-inline-start:10px}
 .prog .tm{font-variant-numeric:tabular-nums;color:var(--t2);font-size:.875rem;min-width:3.2em}
 .prog > div{min-width:0}
 .prog .t{overflow-wrap:anywhere}
 .prog .desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-/* the buttons go under the programme, so a long title (or big text) keeps the whole width */
-.prog .acts{grid-column:2;display:flex;flex-wrap:wrap;gap:8px}
-.prog .acts:empty{display:none}
-.prog .acts button{min-height:44px;font-size:.875rem;padding:0 14px;flex:1 1 auto;max-width:100%}
+/* icon buttons beside the programme (Elior 8.12); big text → they go under it */
+.prog .acts{display:flex;gap:6px}
+.prog .acts button{width:48px;height:48px;min-height:48px;padding:0;flex:none}
+.prog .acts button.on{border-color:var(--tally);color:var(--tally)}
+.prog .acts button .dot{width:12px;height:12px}
 .desc{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 details.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:4px 16px;margin-bottom:16px}
 details.card summary{min-height:48px;display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--t2);list-style:none}
@@ -175,10 +176,10 @@ video{width:100%;border-radius:var(--r-card);background:#000}
 @media (prefers-contrast:more){:root{--line:rgba(237,237,237,.3);--t2:#d4d4d8;--t3:#c4c4ca}}
 .tv{position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--r-card);overflow:hidden;background:var(--deep);margin:0 0 12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .tv img,.tv video{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
-.tv .snd{position:absolute;top:6px;inset-inline-end:56px;min-height:44px;min-width:44px;padding:0;background:rgba(15,15,16,.7);border-color:transparent}
+.tv .snd{position:absolute;top:6px;left:56px;min-height:44px;min-width:44px;padding:0;background:rgba(15,15,16,.7);border-color:transparent}
 .tv .empty{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;color:var(--t3);font-size:.875rem;text-align:center;padding:16px}
-.tv .rate{position:absolute;top:8px;inset-inline-start:8px;font-size:.75rem;color:var(--t2);background:rgba(15,15,16,.7);border-radius:6px;padding:2px 8px}
-.tv .fsb{position:absolute;top:6px;inset-inline-end:6px;min-height:44px;min-width:44px;padding:0;background:rgba(15,15,16,.7);border-color:transparent}
+.tv .rate{position:absolute;bottom:8px;right:8px;font-size:.75rem;color:var(--t2);background:rgba(15,15,16,.7);border-radius:6px;padding:2px 8px}
+.tv .fsb{position:absolute;top:6px;left:6px;min-height:44px;min-width:44px;padding:0;background:rgba(15,15,16,.7);border-color:transparent}
 .tv .ping{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;border:2px solid var(--t1);opacity:0;pointer-events:none}
 .tv .ping.on{animation:ping .35s var(--ease)}
 @keyframes ping{from{opacity:.8;transform:scale(.6)}to{opacity:0;transform:scale(1.2)}}
@@ -192,6 +193,19 @@ body.fs .tv{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;aspect
 body.fs .fsbar{display:flex;position:fixed;z-index:51;bottom:calc(env(safe-area-inset-bottom) + 12px);inset-inline:0;justify-content:center;gap:10px;pointer-events:none}
 body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-width:56px;min-height:56px}
 @media (prefers-reduced-motion:reduce){.tv .ping.on{animation:none}}
+/* phone round (Elior 8.12): one-line news, a clear "no streamer" strip, settings in sections, number steppers, library ⋯ */
+.newsbar{width:100%;justify-content:space-between;background:var(--card);border:1px solid var(--line2);margin-bottom:12px;min-height:52px}
+.newsbar .nb{display:flex;gap:8px;align-items:center;min-width:0}.newsbar .nb span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warnbar{background:rgba(229,72,77,.12);border:1px solid rgba(229,72,77,.45);border-radius:12px;padding:12px 14px;margin:0 0 12px;color:var(--t1);font-size:.9375rem}
+.warnbar b{display:block}
+.mr details.mrd>.in{padding-top:4px}
+.mr .stp{display:flex;align-items:center;gap:8px}.mr .stp button{width:48px;height:48px;min-height:48px;padding:0;font-size:1.25rem;flex:none;background:var(--raised);border:1px solid var(--line2)}.mr .stp input{width:5.5em;text-align:center;flex:none}
+.lrow{display:flex;gap:10px;align-items:center}
+.lplay{flex:1;min-width:0;display:flex;gap:12px;align-items:center;justify-content:flex-start;text-align:start;background:none;border:0;padding:0;min-height:64px}
+.lplay .lthumb{width:84px;align-self:center;margin:0}
+.lmore{width:48px;height:48px;min-height:48px;padding:0;flex:none}
+#libSheet .row{flex-direction:column}#libSheet button{width:100%;justify-content:flex-start}
+.sect{font-size:.8125rem;color:var(--t3);margin:20px 0 6px}
 </style>
 </head>
 <body>
@@ -203,7 +217,8 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 
 <main>
 <section id="pHome" aria-labelledby="hHome">
-  <section class="card" id="newCard" hidden aria-labelledby="newH"><h2 id="newH" style="margin:0 0 6px;font-size:1.0625rem">מה חדש ב-Recut</h2><div id="newBody"></div><button id="newOk" class="primary" type="button" style="margin-top:8px">הבנתי</button></section>
+  <button id="newBar" class="newsbar" type="button" aria-expanded="false" aria-controls="newCard" hidden><span class="nb"><span aria-hidden="true">✨</span><span id="newH">מה חדש ב-Recut</span></span><span aria-hidden="true">‹</span></button>
+  <section class="scard" id="newCard" hidden aria-labelledby="newH" style="margin-top:0"><div id="newBody"></div><button id="newOk" class="primary" type="button" style="margin-top:8px">הבנתי</button></section>
   <form class="card" id="pairForm" hidden>
     <label for="pairPin" class="t" style="display:block;margin-bottom:6px">חיבור לאפליקציה</label>
     <p class="m" style="margin:0 0 8px">ב-Recut במחשב: לוח שידורים והקלטות ← הגדרות ← שלט מהנייד ← "קוד חיבור". הקלד כאן את 6 הספרות.</p>
@@ -236,35 +251,28 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <label class="sr" for="gCh">ערוץ</label><select id="gCh"></select>
     <label class="sr" for="gDay">יום</label><select id="gDay" style="flex:0 0 7.5em"></select>
   </div>
-  <details class="card" id="watchCard">
-    <summary><svg class="i" data-i="bell"></svg>התראה על תוכנית בכל הערוצים</summary>
-    <label class="s" for="wQ" style="display:block;margin:4px 0">שם של סדרה, סרט או תוכנית</label>
-    <input id="wQ" class="field" type="search" enterkeyhint="search" placeholder="וואן פיס">
-    <div style="display:flex;gap:8px;margin:12px 0">
-      <button id="wNotify" style="flex:1">רק להתריע</button>
-      <button id="wRecord" class="primary" style="flex:1">להתריע ולהקליט</button>
-    </div>
-    <ul class="list" id="wList" style="margin-bottom:8px"></ul>
-  </details>
-  <details class="card" id="cnCard">
-    <summary><svg class="i" data-i="replay"></svg>צפייה חוזרת לפי שם</summary>
-    <p class="m" style="margin:0 0 8px">לתוכנית שכבר שודרה ואינה בלוח. הניווט החכם מחפש אותה בצפייה החוזרת בסטרימר.</p>
-    <label class="s" for="cnTitle" style="display:block;margin:4px 0">שם התוכנית</label>
-    <input id="cnTitle" class="field" placeholder="הכוכב הבא">
-    <label class="s" for="cnCh" style="display:block;margin:8px 0 4px">ערוץ (לא חובה)</label>
-    <input id="cnCh" class="field" placeholder="קשת 12">
-    <label class="s" for="cnWhich" style="display:block;margin:8px 0 4px">איזה פרק (לא חובה)</label>
-    <input id="cnWhich" class="field" placeholder="האחרון, פרק 5, מ-25.11">
-    <label class="s" for="cnLen" style="display:block;margin:8px 0 4px">אורך משוער בדקות</label>
-    <input id="cnLen" class="field" type="number" inputmode="numeric" min="5" max="240" value="60">
-    <button id="cnAdd" class="primary wide" style="margin:12px 0 8px">הוסף לתור</button>
-  </details>
-  <details class="card" id="vdCard">
+  <div id="gList" hidden></div>
+</section>
+
+<section id="pLib" aria-labelledby="hLib" hidden>
+  <h2 id="hLib" class="sr">ספרייה</h2>
+  <div id="player" hidden style="margin-bottom:16px">
+    <video id="vid" controls playsinline preload="metadata"></video>
+    <div class="t" id="vidName" style="margin:8px 0"></div>
+    <button id="vidClose" class="wide">סגור את הנגן</button>
+  </div>
+  <p class="m" id="libInfo" role="status" aria-live="polite"></p>
+  <ul class="list" id="libList"></ul>
+</section>
+
+<section id="pSer" aria-labelledby="hSer" hidden>
+  <h2 id="hSer" class="sr">סדרות וסרטים</h2>
+  <details class="card" id="vdCard" open>
     <summary><svg class="i" data-i="replay"></svg>VOD - סדרה או סרט</summary>
-    <form id="vdForm" role="search" style="display:flex;gap:8px;margin:4px 0 8px">
-      <input id="vdQ" class="field" type="search" placeholder="ברוטו" aria-label="שם של סדרה או סרט">
-      <button class="primary" type="submit">חפש</button>
-      <button id="vdWeb" type="button" aria-label="חפש סרט או סדרה באתר של FREE TV" style="white-space:nowrap">🌐 <bdi>FREE TV</bdi></button>
+    <form id="vdForm" role="search" style="margin:4px 0 8px">
+      <input id="vdQ" class="field" type="search" enterkeyhint="search" placeholder="ברוטו" aria-label="שם של סדרה או סרט" style="width:100%;margin-bottom:8px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="primary" type="submit">חפש במאגר</button>
+      <button id="vdWeb" type="button" aria-label="חפש סרט או סדרה באתר של FREE TV">🌐 <bdi>FREE TV</bdi></button></div>
     </form>
     <p id="vdStat" class="m" role="status" aria-live="polite" style="margin:0 0 6px"></p>
     <ul id="vdRes" class="vdres" aria-label="תוצאות חיפוש"></ul>
@@ -292,22 +300,29 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
       <div id="vdWhen" role="group" aria-labelledby="vdWhenL" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="vdDay" class="field" aria-label="יום" style="flex:2 1 150px"></select><span dir="ltr" style="display:flex;gap:4px;align-items:center;flex:1 1 140px"><select id="vdH" class="field" aria-label="שעה" style="min-width:64px"></select><span aria-hidden="true">:</span><select id="vdM" class="field" aria-label="דקות" style="min-width:64px"></select></span><button id="vdSched">תזמן</button></div>
     </div>
   </details>
-  <div id="gList" hidden></div>
-</section>
-
-<section id="pLib" aria-labelledby="hLib" hidden>
-  <h2 id="hLib" class="sr">ספרייה</h2>
-  <div id="player" hidden style="margin-bottom:16px">
-    <video id="vid" controls playsinline preload="metadata"></video>
-    <div class="t" id="vidName" style="margin:8px 0"></div>
-    <button id="vidClose" class="wide">סגור את הנגן</button>
-  </div>
-  <p class="m" id="libInfo" role="status" aria-live="polite"></p>
-  <ul class="list" id="libList"></ul>
-</section>
-
-<section id="pSer" aria-labelledby="hSer" hidden>
-  <h2 id="hSer" class="sr">סדרות</h2>
+  <details class="card" id="cnCard">
+    <summary><svg class="i" data-i="replay"></svg>צפייה חוזרת לפי שם</summary>
+    <p class="m" style="margin:0 0 8px">לתוכנית שכבר שודרה ואינה בלוח. הניווט החכם מחפש אותה בצפייה החוזרת בסטרימר.</p>
+    <label class="s" for="cnTitle" style="display:block;margin:4px 0">שם התוכנית</label>
+    <input id="cnTitle" class="field" placeholder="הכוכב הבא">
+    <label class="s" for="cnCh" style="display:block;margin:8px 0 4px">ערוץ (לא חובה)</label>
+    <input id="cnCh" class="field" placeholder="קשת 12">
+    <label class="s" for="cnWhich" style="display:block;margin:8px 0 4px">איזה פרק (לא חובה)</label>
+    <input id="cnWhich" class="field" placeholder="האחרון, פרק 5, מ-25.11">
+    <label class="s" for="cnLen" style="display:block;margin:8px 0 4px">אורך משוער בדקות</label>
+    <input id="cnLen" class="field" type="number" inputmode="numeric" min="5" max="240" value="60">
+    <button id="cnAdd" class="primary wide" style="margin:12px 0 8px">הוסף לתור</button>
+  </details>
+  <details class="card" id="watchCard">
+    <summary><svg class="i" data-i="bell"></svg>התראה על תוכנית בכל הערוצים</summary>
+    <label class="s" for="wQ" style="display:block;margin:4px 0">שם של סדרה, סרט או תוכנית</label>
+    <input id="wQ" class="field" type="search" enterkeyhint="search" placeholder="וואן פיס">
+    <div style="display:flex;gap:8px;margin:12px 0">
+      <button id="wNotify" style="flex:1">רק להתריע</button>
+      <button id="wRecord" class="primary" style="flex:1">להתריע ולהקליט</button>
+    </div>
+    <ul class="list" id="wList" style="margin-bottom:8px"></ul>
+  </details>
   <p class="m" id="serInfo" role="status" aria-live="polite"></p>
   <div class="mr" id="serMr"></div>
 </section>
@@ -322,7 +337,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 <section id="pRemote" aria-labelledby="hRemote" hidden>
   <h2 id="hRemote" class="sr">שלט לסטרימר</h2>
   <div class="sel" id="tvSelRow" hidden><label class="sr" for="tvSel">סטרימר</label><select id="tvSel"></select></div>
-  <p class="s" id="tvNone" hidden>אין סטרימר מחובר. מחברים אותו ב-Recut במחשב, בלשונית "סטרימר".</p>
+  <div class="warnbar" id="tvNone" role="status" hidden><b>אין סטרימר מחובר</b>מחברים אותו פעם אחת ב-Recut במחשב, בלשונית "סטרימר". עד אז המקשים כאן לא עושים כלום.</div>
   <div class="tv" id="tvPic" role="application" aria-roledescription="משטח שליטה" aria-label="תמונה חיה מהסטרימר. החלקה שולחת חץ באותו כיוון, הקשה שולחת אישור. המקשים מתחת עושים אותו דבר.">
     <video id="tvVid" playsinline muted autoplay hidden></video>
     <img id="tvImg" alt="" hidden>
@@ -351,6 +366,10 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <button data-k="left" aria-label="שמאלה"><svg class="i" data-i="left"></svg></button>
     <span></span><button data-k="down" aria-label="למטה"><svg class="i" data-i="down"></svg></button><span></span>
   </div>
+  <div class="card" id="tyCard" style="margin:0 0 16px">
+    <label class="s" for="tyText" style="display:block;margin:0 0 4px">הקלדה בחיפוש של STING+ (המקלדת צריכה להיות פתוחה בטלוויזיה)</label>
+    <div style="display:flex;gap:8px"><input id="tyText" class="field" dir="auto" placeholder="הדרך של נועה" style="flex:1"><button id="tyGo" class="primary">הקלד</button></div>
+  </div>
   <div class="keys">
     <button data-k="volup" aria-label="הגבר קול"><svg class="i" data-i="volup"></svg></button>
     <button data-k="playpause" aria-label="נגן או השהה"><svg class="i" data-i="playpause"></svg></button>
@@ -358,10 +377,6 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
     <button data-k="voldown" aria-label="הנמך קול"><svg class="i" data-i="voldown"></svg></button>
     <button data-k="mute" aria-label="השתק"><svg class="i" data-i="mute"></svg></button>
     <button data-k="chdown" aria-label="ערוץ קודם"><svg class="i" data-i="minus"></svg>ערוץ</button>
-  </div>
-  <div class="card" id="tyCard">
-    <label class="s" for="tyText" style="display:block;margin:0 0 4px">הקלדה בחיפוש של STING+ (המקלדת צריכה להיות פתוחה בטלוויזיה)</label>
-    <div style="display:flex;gap:8px"><input id="tyText" class="field" dir="auto" placeholder="הדרך של נועה" style="flex:1"><button id="tyGo" class="primary">הקלד</button></div>
   </div>
   <details class="card" id="qkCard">
     <summary><svg class="i" data-i="remote"></svg>כפתורי הקלטה מחוץ לאפליקציה</summary>
@@ -381,6 +396,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
 </main>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<dialog id="libSheet" aria-labelledby="libSheetT"><p id="libSheetT" class="t" style="overflow-wrap:anywhere"></p><div class="row" id="libSheetB"></div></dialog>
 <dialog id="ask" aria-labelledby="askMsg"><p id="askMsg"></p><div class="row"><button id="askNo">ביטול</button><button id="askYes" class="primary">אישור</button></div></dialog>
 
 <nav aria-label="ניווט">
@@ -388,7 +404,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
   <button id="nGuide" aria-label="לוח שידורים"><svg class="i" data-i="calendar"></svg>לוח</button>
   <button id="nLib"><svg class="i" data-i="film"></svg>ספרייה</button>
   <button id="nRemote"><svg class="i" data-i="remote"></svg>שלט</button>
-  <button id="nSer"><svg class="i" data-i="layers"></svg>סדרות</button>
+  <button id="nSer" aria-label="סדרות וסרטים"><svg class="i" data-i="layers"></svg>סדרות</button>
 </nav>
 
 <script>
@@ -416,6 +432,7 @@ const ICONS = {
   replay: '<path d="M3 12a9 9 0 1 0 9-9 9.8 9.8 0 0 0-6.7 2.7L3 8"/><path d="M3 3v5h5"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>', dots: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   layers: '<path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   del: '<path d="M10 5a2 2 0 0 0-1.3.5l-6.4 5.8a1 1 0 0 0 0 1.4l6.4 5.8a2 2 0 0 0 1.3.5H20a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z"/><path d="m12 9 6 6M18 9l-6 6"/>'
 };
@@ -444,7 +461,7 @@ const dayLabel = t => { const d = new Date(t), n = new Date(); const k = Math.ro
 const hms = s => { s = Math.max(0, Math.round(s)); return pad2(Math.floor(s / 3600)) + ':' + pad2(Math.floor(s % 3600 / 60)) + ':' + pad2(s % 60); };
 const ymd = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 const gb = b => b == null ? '-' : (b / 1e9 >= 100 ? Math.round(b / 1e9) : (b / 1e9).toFixed(1)) + ' ג\'יגה';
-const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' ג\'יגה' : Math.round(b / 1e6) + ' מגה';
+const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' ג\'יגה' : b >= 1e6 ? Math.round(b / 1e6) + ' מגה' : Math.max(1, Math.round(b / 1e3)) + ' קילו';
 
 // the secret comes in the address from the QR code; keep it (home-screen apps have their own storage)
 let token = '';
@@ -499,7 +516,21 @@ function mrRender(which, items) {
   const sel = typing ? [act.selectionStart, act.selectionEnd] : null;
   box.textContent = '';
   let n = 0;
-  for (const it of items) { n++; mrItem(box, it, which, typing); }
+  if (which === 'set') { // Elior 8.12: one long page → sections that open on a tap (their titles are the list of contents)
+    let cur = box, k = 0;
+    for (const it of items) {
+      n++;
+      if (it.k === 'h' || it.k === 's') {
+        const key = 'set:' + it.t, d = el('details', 'mrd'); d.open = MRUI.open.has(key) || !!(typing && 0);
+        const sm = el('summary', '', it.t); sm.dataset.id = 'sum-' + (k++); d.appendChild(sm);
+        d.ontoggle = () => { if (d.open) MRUI.open.add(key); else MRUI.open.delete(key); };
+        cur = el('div', 'in mr'); d.appendChild(cur); box.appendChild(d); continue;
+      }
+      mrItem(cur, it, which, typing);
+    }
+    for (const d of box.querySelectorAll('details.mrd')) if (!d.querySelector('.in').childNodes.length) d.remove();
+    if (typing) { const d = typing.closest('details'); if (d) d.open = true; }
+  } else for (const it of items) { n++; mrItem(box, it, which, typing); }
   if (!n) box.appendChild(el('p', '', 'אין כאן כרגע מה להציג.'));
   if (keep) { const e = box.querySelector('[data-id="' + keep + '"]'); if (e) { e.focus({ preventScroll: true }); if (e === typing && sel) try { e.setSelectionRange(sel[0], sel[1]); } catch (_) {} } }
 }
@@ -522,7 +553,7 @@ function mrItem(box, it, which, typing) {
       c.onchange = () => send(c.checked); l.append(c, el('span', '', it.label || 'אפשרות')); box.appendChild(l); return;
     }
     const l = el('label', 'f'), cap = el('span', '', it.label || 'שדה'); let c;
-    if (typing && typing.dataset.id === it.id) { l.append(cap, typing); box.appendChild(l); return; }
+    if (typing && typing.dataset.id === it.id) { const w = typing.parentElement && typing.parentElement.classList.contains('stp') ? typing.parentElement : typing; l.append(cap, w); box.appendChild(l); return; }
     if (it.type === 'select') { c = el('select', 'field'); for (const [v, t] of it.opts || []) { const o = el('option', '', t); o.value = v; c.appendChild(o); } c.value = it.v; c.onchange = () => send(c.value); }
     else {
       c = el('input', 'field'); c.type = /^(number|time|date|datetime-local|search|range|email|url)$/.test(it.type) ? it.type : 'text'; c.value = it.v;
@@ -532,7 +563,14 @@ function mrItem(box, it, which, typing) {
       c.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); c.blur(); } };
       if (c.type === 'search') { let t = 0; c.oninput = () => { clearTimeout(t); t = setTimeout(() => send(c.value), 700); }; }
     }
-    c.disabled = !!it.dis; c.dataset.id = it.id; l.append(cap, c); box.appendChild(l);
+    c.disabled = !!it.dis; c.dataset.id = it.id;
+    if (c.type === 'number') { // a narrow field with − / + (Elior 8.12: small numbers had full-width boxes)
+      const st = el('span', 'stp'), stepN = +(it.step || 1);
+      const mk = (txt, lab, dv) => { const b = el('button', '', txt); b.type = 'button'; b.setAttribute('aria-label', lab + ' - ' + (it.label || '')); b.disabled = !!it.dis;
+        b.onclick = e => { e.preventDefault(); let v = (+c.value || 0) + dv * stepN; if (it.min !== undefined && it.min !== '' && v < +it.min) v = +it.min; if (it.max !== undefined && it.max !== '' && v > +it.max) v = +it.max; c.value = String(Math.round(v * 100) / 100); send(c.value); }; return b; };
+      st.append(mk('−', 'פחות', -1), c, mk('+', 'יותר', 1)); l.append(cap, st); box.appendChild(l); return;
+    }
+    l.append(cap, c); box.appendChild(l);
 }
 
 function mrRefocus(box, keep, typing, sel) {
@@ -592,7 +630,8 @@ let page = 'Home';
 function show(name) {
   page = name;
   for (const [n, id] of Object.entries(PAGES)) { $(id).hidden = n !== name; const b = $('n' + n); if (n === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  if (name === 'Guide') { loadGuide(); renderWatch(); }
+  if (name === 'Guide') loadGuide();
+  if (name === 'Ser') renderWatch();
   if (name === 'Lib') loadLib();
   if (name === 'Ser') mrLoad('series'); if (name === 'Set') mrLoad('set');
   if (name === 'Remote') { rtcTries = 0; startTvPic(); } else { if (document.body.classList.contains('fs')) setFs(false); if (pc) rtcStop(false); }
@@ -600,18 +639,20 @@ function show(name) {
   window.scrollTo(0, 0);
 }
 // FREE TV from the home (Elior 6.12): the guide tab's VOD card, open, the cursor in its search
-$('hFtv').onclick = () => { show('Guide'); setTimeout(() => { const c = $('vdCard'); c.open = true; c.scrollIntoView({ block: 'start' }); $('vdQ').focus(); }, 200); };
+$('hFtv').onclick = () => { show('Ser'); setTimeout(() => { const c = $('vdCard'); c.open = true; c.scrollIntoView({ block: 'start' }); $('vdQ').focus(); }, 200); };
 // "מה חדש" after an update (Elior 6.12): the computer's own list (state.news), shown once per newest id, "הבנתי" hides it
 function renderNews(S) {
   const n = S.news; if (!n || !n.length) return;
   let seen = 0; try { seen = +localStorage.getItem('recutRemoteNewSeen') || 0; } catch (_) {}
   const show2 = seen ? n.filter(x => x.id > seen) : n.slice(0, 1);
-  const card = $('newCard'); if (!show2.length) { card.hidden = true; return; }
-  if (!card.hidden && card.dataset.top === String(n[0].id)) return;
+  const card = $('newCard'), bar = $('newBar'); if (!show2.length) { card.hidden = true; bar.hidden = true; return; }
+  if (!bar.hidden && card.dataset.top === String(n[0].id)) return;
   const body = $('newBody'); body.innerHTML = '';
   for (const x of show2) { body.appendChild(el('div', 's', x.when)); const ul = el('ul'); ul.style.cssText = 'margin:4px 0 8px;padding-inline-start:20px;line-height:1.5'; for (const t of x.items) ul.appendChild(el('li', '', t)); body.appendChild(ul); }
-  card.dataset.top = String(n[0].id); card.hidden = false;
-  $('newOk').onclick = () => { try { localStorage.setItem('recutRemoteNewSeen', String(n[0].id)); } catch (_) {} card.hidden = true; };
+  card.dataset.top = String(n[0].id); bar.hidden = false; card.hidden = true; bar.setAttribute('aria-expanded', 'false');
+  $('newH').textContent = 'מה חדש ב-Recut · ' + show2[0].when + (show2.length > 1 || show2[0].items.length > 1 ? ' (' + show2.reduce((t, x) => t + x.items.length, 0) + ')' : '');
+  bar.onclick = () => { const o = card.hidden; card.hidden = !o; bar.setAttribute('aria-expanded', String(o)); };
+  $('newOk').onclick = () => { try { localStorage.setItem('recutRemoteNewSeen', String(n[0].id)); } catch (_) {} card.hidden = true; bar.hidden = true; };
 }
 Object.keys(PAGES).forEach(n => { $('n' + n).onclick = () => show(n === page && n === 'Set' ? 'Home' : n); });
 
@@ -735,13 +776,11 @@ function renderHome() {
     pz.appendChild(rs); box.appendChild(pz);
   }
   if (!recs.length) {
-    if (S.hasPreview) box.appendChild(liveView('ה-HDMI', false));
-    const now = el('div', 'now');
+    const now = el('div', 'now'), pic = S.hasPreview ? liveView('ה-HDMI', false) : null;
     now.appendChild(el('div', 't', 'לא מקליט'));
     now.appendChild(el('div', 's', S.vod ? 'סדרה מ-VOD: ' + S.vod : (S.hasPreview ? 'מה שעל המסך עכשיו' : 'אין מקור פתוח במחשב')));
     // which channel is on and what's on it (Elior 8.12, design ב): record the programme to its end, or with no set end
     const I = S.hasPreview ? S.ch : null;
-    if (I) now.appendChild(chCard(I));
     const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
     if (I && I.known && I.now) {
       const until = I.now.end + (I.padA || 0) * 60e3;
@@ -757,6 +796,9 @@ function renderHome() {
       go.onclick = () => cmd('recNow', { open: true });
       now.appendChild(go);
     }
+    // the buttons first, then the picture and the channel (Elior 8.12: they were below the fold)
+    if (pic) { pic.style.marginTop = '14px'; now.appendChild(pic); }
+    if (I) now.appendChild(chCard(I));
     box.appendChild(now);
   }
   const tiles = $('tiles'); tiles.innerHTML = '';
@@ -847,14 +889,14 @@ function recBtn(c, p) {
   const b = el('button', 'rec'); const when = hhmm(p.start);
   const ch = { id: c.id, name: c.name, num: c.num }, P = { title: p.title, start: p.start, end: p.end };
   const again = () => setTimeout(renderCards, 600);
-  if (p.end <= now) { b.textContent = '↺'; b.setAttribute('aria-label', 'הקלט מהצפייה החוזרת את ' + p.title + ' משעה ' + when); b.onclick = () => cmd('catch', { ch, p: P }).then(again); return b; }
+  if (p.end <= now) { b.textContent = '↺ חוזר'; b.setAttribute('aria-label', 'הקלט מהצפייה החוזרת את ' + p.title + ' משעה ' + when); b.onclick = () => cmd('catch', { ch, p: P }).then(again); return b; }
   if (sch) {
-    b.setAttribute('aria-pressed', 'true'); b.innerHTML = '<span class="dot"></span>';
+    b.setAttribute('aria-pressed', 'true'); b.innerHTML = '<span class="dot" aria-hidden="true"></span>'; b.appendChild(el('span', '', sch.status === 'recording' ? 'מקליט' : 'מתוזמן'));
     b.setAttribute('aria-label', (sch.status === 'recording' ? 'מקליט עכשיו: ' : 'מתוזמן: ') + p.title + ' - לחץ כדי לבטל');
     b.onclick = () => { if (sch.status === 'pending') cmd('cancel', { id: sch.id }).then(again); };
     return b;
   }
-  b.innerHTML = '<span class="dot"></span>'; b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = '<span class="dot" aria-hidden="true"></span>'; b.appendChild(el('span', '', 'הקלט')); b.setAttribute('aria-pressed', 'false');
   b.setAttribute('aria-label', 'הקלט את ' + p.title + ' בשעה ' + when);
   b.onclick = () => cmd('record', { ch, p: P }).then(again);
   return b;
@@ -879,7 +921,7 @@ function renderCards() {
     shown++;
     const card = el('div', 'gc');
     const hd = el('div', 'hd'); hd.appendChild(el('span', '', c.num + ' · ' + c.name));
-    const fav = el('button', '', '★'); const isF = favs.includes(c.id);
+    const isF = favs.includes(c.id), fav = el('button'); fav.innerHTML = '<span class="st" aria-hidden="true">' + (isF ? '★' : '☆') + '</span>'; fav.appendChild(el('span', '', isF ? 'מועדף' : 'למועדפים'));
     fav.setAttribute('aria-pressed', String(isF)); fav.setAttribute('aria-label', (isF ? 'הסר מהמועדפים: ' : 'הוסף למועדפים: ') + c.name);
     fav.onclick = () => { const f = gFavs(); const i = f.indexOf(c.id); if (i < 0) f.push(c.id); else f.splice(i, 1); try { localStorage.setItem('recutRemoteFav', JSON.stringify(f)); } catch (_) {} renderCards(); };
     hd.appendChild(fav); card.appendChild(hd);
@@ -957,14 +999,14 @@ function renderGuide() {
     const P = { title: p.title, start: p.start, end: p.end };
     const again = () => setTimeout(renderGuide, 500);
     if (past) {
-      if (cat && cat.status === 'pending') { const b = el('button', '', 'בטל'); b.setAttribute('aria-label', 'בטל צפייה חוזרת של ' + p.title); b.onclick = () => cmd('cancel', { id: cat.id }).then(again); acts.appendChild(b); }
-      else if (!cat) { const b = iconBtn('replay', 'צפייה חוזרת', '', 'הקלט מהצפייה החוזרת את ' + p.title + ' משעה ' + hhmm(p.start)); b.onclick = () => cmd('catch', { ch, p: P }).then(again); acts.appendChild(b); }
+      if (cat && cat.status === 'pending') { const b = iconBtn('x', '', 'on', 'בטל צפייה חוזרת של ' + p.title); b.onclick = () => cmd('cancel', { id: cat.id }).then(again); acts.appendChild(b); }
+      else if (!cat) { const b = iconBtn('replay', '', '', 'הקלט מהצפייה החוזרת את ' + p.title + ' משעה ' + hhmm(p.start)); b.onclick = () => cmd('catch', { ch, p: P }).then(again); acts.appendChild(b); }
     } else {
-      if (sch && sch.status === 'pending') { const b = el('button', '', 'בטל'); b.setAttribute('aria-label', 'בטל הקלטה של ' + p.title); b.onclick = () => cmd('cancel', { id: sch.id }).then(again); acts.appendChild(b); }
-      else if (!sch) { const b = el('button', 'primary'); b.innerHTML = '<span class="dot"></span>'; b.appendChild(el('span', '', isNow ? 'מעכשיו' : 'הקלט')); b.setAttribute('aria-label', 'הקלט את ' + p.title + ' בשעה ' + hhmm(p.start)); b.onclick = () => cmd('record', { ch, p: P }).then(again); acts.appendChild(b); }
-      const b2 = iconBtn('repeat', rule ? 'כל הסדרה ✓' : 'כל הסדרה', '', rule ? 'הפסק להקליט את כל הסדרה ' + p.title : 'הקלט את כל הפרקים של ' + p.title);
+      const b2 = iconBtn('repeat', '', rule ? 'on' : '', rule ? 'הפסק להקליט את כל הסדרה ' + p.title : 'הקלט את כל הפרקים של ' + p.title);
       b2.setAttribute('aria-pressed', String(rule));
       b2.onclick = () => cmd('series', { ch, title: p.title }).then(again); acts.appendChild(b2);
+      if (sch && sch.status === 'pending') { const b = el('button', 'on'); b.innerHTML = '<span class="dot" aria-hidden="true"></span>'; b.setAttribute('aria-label', 'מתוזמן: ' + p.title + ' - לחץ כדי לבטל'); b.setAttribute('aria-pressed', 'true'); b.onclick = () => cmd('cancel', { id: sch.id }).then(again); acts.appendChild(b); }
+      else if (!sch) { const b = el('button'); b.innerHTML = '<span class="dot" aria-hidden="true"></span>'; b.setAttribute('aria-label', (isNow ? 'הקלט מעכשיו את ' : 'הקלט את ') + p.title + ' בשעה ' + hhmm(p.start)); b.setAttribute('aria-pressed', 'false'); b.onclick = () => cmd('record', { ch, p: P }).then(again); acts.appendChild(b); }
     }
     row.appendChild(acts); box.appendChild(row);
     if (isNow) nowRow = row;
@@ -1052,7 +1094,7 @@ async function vdSeasonWeb(s, sn) {
   VD.eps = r.ok ? r.eps : []; VD.web = new Map(VD.eps.map(e => [e.e, e.runtime])); $('vdChk').textContent = VD.eps.length ? VD.eps.length + ' פרקים בעונה ' + sn.n + ' ב-FREE TV' : 'אין פרקים בעונה הזאת'; vdEps();
 }
 $('vdWeb').onclick = () => { vdWebLive = true; vdWebFind(false); };
-$('vdQ').addEventListener('input', () => { if (!vdWebLive) return; clearTimeout(vdWebT); vdWebT = setTimeout(() => vdWebFind(true), 400); });
+$('vdQ').addEventListener('input', () => { if (!vdWebLive) { if (!$('vdQ').value.trim()) $('vdStat').textContent = ''; return; } clearTimeout(vdWebT); vdWebT = setTimeout(() => vdWebFind(true), 400); });
 $('vdForm').addEventListener('submit', () => { vdWebLive = false; ++vdWebSeq; });
 $('vdSvc').onchange = () => { if (!VD.hit) return; const movie = VD.hit.media === 'movie'; vdCall('svcSet', { title: VD.hit.title, v: $('vdSvc').value, series: !movie }); if (movie) vdFilmTag(); else { VD.epSvc = {}; vdEps(); } };
 // where each episode / the film is (Elior 7.12, design א): a tag per episode - STING+ / FREE TV / not found; a tap switches that one
@@ -1247,36 +1289,39 @@ async function loadLib() {
   other.forEach(f => ordered.push(f));
   for (const f of ordered) {
     if (f instanceof Element) { ul.appendChild(f); continue; }
-    // design ב (Elior 8.12): a small still beside the name, the name 2 lines at most (the full one in title / for the screen reader), the buttons full width under them
-    const li = el('li'); li.style.display = 'block'; const row = el('div'); row.style.cssText = 'display:flex;gap:12px;align-items:flex-start'; const d = el('div'); d.style.cssText = 'min-width:0;flex:1';
+    // Elior 8.12: the whole row plays (still + name), ⋯ opens download / upload / delete
+    const li = el('li'); const row = el('div', 'lrow');
+    const pb = el('button', 'lplay'); const d = el('div'); d.style.cssText = 'min-width:0;flex:1';
     const th = document.createElement('img'); th.className = 'lthumb'; th.loading = 'lazy'; th.decoding = 'async'; th.alt = ''; th.src = '/api/thumb?id=' + f.id + '&t=' + encodeURIComponent(token);
-    th.onerror = () => { th.style.visibility = 'hidden'; }; row.appendChild(th);
+    th.onerror = () => { th.style.visibility = 'hidden'; }; pb.appendChild(th);
     const base = f.name.split('/').pop().replace(/\.[^.]+$/, '');
     const nm = f.E ? base.replace(/^.*? - עונה \d+ (פרק \d+)/, '$1') : base;
     const t = el('div', 't'); const tn = el('span', 'lname', nm); tn.title = f.name; t.appendChild(tn);
     if (f.raw) t.appendChild(el('span', 'tag', 'גולמי'));
     if (f.drive) t.appendChild(el('span', 'tag' + (f.drive === 'done' ? ' gr' : f.drive === 'failed' ? ' rd' : ''), DRV[f.drive] || ''));
-    d.appendChild(t); d.appendChild(el('div', 'm num', dayLabel(f.mtime) + ' ' + hhmm(f.mtime) + ' · ' + size(f.size)));
-    const acts = el('div'); acts.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
-    const play = iconBtn('play', 'נגן', 'primary', 'נגן את ' + f.name);
+    const meta = el('div', 'm num', dayLabel(f.mtime) + ' ' + hhmm(f.mtime) + ' · ' + size(f.size));
+    d.appendChild(t); d.appendChild(meta); pb.appendChild(d);
     const posKey = 'recutPos:' + f.name + ':' + f.size, pos = +(localStorage.getItem(posKey) || 0);
-    if (pos > 30) d.querySelector('.m').textContent += ' · נעצר ב-' + Math.floor(pos / 60) + ':' + String(Math.floor(pos % 60)).padStart(2, '0');
-    play.onclick = () => {
+    if (pos > 30) meta.textContent += ' · נעצר ב-' + Math.floor(pos / 60) + ':' + String(Math.floor(pos % 60)).padStart(2, '0');
+    pb.setAttribute('aria-label', 'נגן את ' + nm + (f.E ? ' של ' + base.split(' - עונה')[0] : '') + ', ' + meta.textContent);
+    pb.onclick = () => {
       const v = $('vid'); v.src = '/api/video?id=' + f.id + '&t=' + encodeURIComponent(token); $('vidName').textContent = f.name; $('player').hidden = false; window.scrollTo(0, 0);
       // continue where you stopped (saved every few seconds, cleared at the end)
       v.dataset.pk = posKey;
       v.onloadedmetadata = () => { const at = +(localStorage.getItem(posKey) || 0); if (at > 30 && at < v.duration - 20) v.currentTime = at; };
       v.play().catch(() => {});
     };
-    acts.appendChild(play);
-    const dlb = iconBtn('download', 'הורד', '', 'הורד לטלפון את ' + f.name);
-    dlb.onclick = () => { const a = document.createElement('a'); a.href = '/api/video?id=' + f.id + '&dl=1&t=' + encodeURIComponent(token); a.download = f.name.split('/').pop(); document.body.appendChild(a); a.click(); a.remove(); toast('ההורדה התחילה - הקובץ יגיע ל"קבצים" / "הורדות"'); };
-    acts.appendChild(dlb);
-    if (r.driveOn && f.drive !== 'done' && f.drive !== 'uploading' && f.drive !== 'queued') { const up = iconBtn('upload', 'העלה', '', 'העלה ל-Drive את ' + f.name); up.onclick = () => cmd('libUpload', { name: f.name }).then(() => setTimeout(loadLib, 800)); acts.appendChild(up); }
-    const del = iconBtn('trash', 'מחק', '', 'מחק את ' + f.name);
-    del.onclick = async () => { if (await ask('למחוק את "' + f.name + '" מהמחשב?' + (f.drive === 'done' ? ' העותק ב-Drive נשאר.' : ' אין ממנו עותק ב-Drive.'), 'מחק')) cmd('libDelete', { name: f.name }).then(() => setTimeout(loadLib, 500)); };
-    acts.appendChild(del);
-    row.appendChild(d); li.appendChild(row); li.appendChild(acts); ul.appendChild(li);
+    const more = iconBtn('dots', '', 'lmore', 'עוד פעולות: ' + nm); more.setAttribute('aria-haspopup', 'dialog');
+    more.onclick = () => {
+      const dlg = $('libSheet'), box = $('libSheetB'); $('libSheetT').textContent = f.name.split('/').pop(); box.innerHTML = '';
+      const add = (ic, txt, fn) => { const b = iconBtn(ic, txt); b.onclick = () => { dlg.close(); fn(); }; box.appendChild(b); return b; };
+      add('download', 'הורד לטלפון', () => { const a = document.createElement('a'); a.href = '/api/video?id=' + f.id + '&dl=1&t=' + encodeURIComponent(token); a.download = f.name.split('/').pop(); document.body.appendChild(a); a.click(); a.remove(); toast('ההורדה התחילה - הקובץ יגיע ל"קבצים" / "הורדות"'); });
+      if (r.driveOn && f.drive !== 'done' && f.drive !== 'uploading' && f.drive !== 'queued') add('upload', 'העלה ל-Drive', () => cmd('libUpload', { name: f.name }).then(() => setTimeout(loadLib, 800)));
+      add('trash', 'מחק מהמחשב', async () => { if (await ask('למחוק את "' + f.name + '" מהמחשב?' + (f.drive === 'done' ? ' העותק ב-Drive נשאר.' : ' אין ממנו עותק ב-Drive.'), 'מחק')) cmd('libDelete', { name: f.name }).then(() => setTimeout(loadLib, 500)); });
+      const c = el('button', 'primary', 'סגור'); c.onclick = () => dlg.close(); box.appendChild(c);
+      dlg.onclose = () => more.focus(); dlg.showModal(); box.firstChild.focus();
+    };
+    row.append(pb, more); li.appendChild(row); ul.appendChild(li);
   }
 }
 $('vidClose').onclick = () => { const v = $('vid'); v.pause(); v.removeAttribute('src'); v.load(); $('player').hidden = true; };
