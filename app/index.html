@@ -6496,7 +6496,7 @@ if (NATIVE_APP) (() => {
       const rows = Math.round((tk.b.cy - fk.b.cy) / 102), cols = Math.round((tk.b.cx - fk.b.cx) / 100);
       return [...Array(Math.abs(rows)).fill(rows > 0 ? 'down' : 'up'), ...Array(Math.abs(cols)).fill(cols > 0 ? 'right' : 'left')];
     };
-    let chars = [...String(text)].filter(ch => keyFor(u, ch)); // not on this keyboard (punctuation): skipped
+    let chars = [...String(text).split(' ').filter(w => [...w].some(ch => keyFor(u, ch))).join(' ')].filter(ch => keyFor(u, ch)); // not on this keyboard (punctuation, Latin): skipped, and a word left empty takes its space with it (8.12 live: "בול Z קאי" → a double space, ⌫ for 4 min)
     let base = boxText(u);
     const goal = base == null ? null : base + chars.join('');
     let i = 0, fixes = 0, spaceAt = -1, lastOk = null, rescues = 0;
@@ -6753,12 +6753,22 @@ if (NATIVE_APP) (() => {
     if (run) out.push(run);
     return out;
   };
-  const nameMatch = (cand, title, alt) => {
-    const B = nameToks(cand), T = nameToks(title), A = new Set([...T, ...nameToks(alt || '')]);
-    if (!B.length || !T.length) return false;
-    if (U.loose(cand) === U.loose(title)) return true;
-    return B.filter(x => A.has(x)).length / Math.max(B.length, T.length) >= 0.75;
+  // Elior 8.12: STING+ writes "דרגון בול Kai", TMDB "דרגון בול Z קאי" - a Latin word and a Hebrew one are the same word when their
+  // consonants are (c/k/q = כ/ק, v/w/b = ב, f/p = פ, ch/kh = ח; vowels, א ה ע h dropped - ו / י are already gone in U.loose)
+  const SKEL_HE = { 'ב': 'b', 'ג': 'g', 'ד': 'd', 'ז': 'z', 'ח': 'x', 'ט': 't', 'כ': 'k', 'ך': 'k', 'ל': 'l', 'מ': 'm', 'ם': 'm', 'נ': 'n', 'ן': 'n', 'ס': 's', 'פ': 'p', 'ף': 'p', 'צ': 'c', 'ץ': 'c', 'ק': 'k', 'ר': 'r', 'ש': 's', 'ת': 't' };
+  const skel = w => /[a-z]/.test(w) ? w.replace(/ch|kh/g, 'x').replace(/ts|tz/g, 'c').replace(/sh/g, 's').replace(/ph/g, 'p').replace(/[cq]/g, 'k').replace(/[vw]/g, 'b').replace(/f/g, 'p').replace(/[aeiouyh]/g, '').replace(/(.)\1+/g, '$1')
+    : [...w].map(c => SKEL_HE[c] || '').join('').replace(/(.)\1+/g, '$1');
+  const tokEq = (a, b) => a === b || (/[a-z]/.test(a) !== /[a-z]/.test(b) && a.length > 1 && b.length > 1 && skel(a).length > 0 && skel(a) === skel(b));
+  const nameScore = (cand, title, alt) => {
+    const B = nameToks(cand), T = nameToks(title), A = [...T, ...nameToks(alt || '')];
+    if (!B.length || !T.length) return 0;
+    if (U.loose(cand) === U.loose(title)) return 1;
+    return B.filter(x => A.some(y => tokEq(x, y))).length / Math.max(B.length, T.length);
   };
+  const nameMatch = (cand, title, alt) => nameScore(cand, title, alt) >= 0.75;
+  // the title's last word is in the candidate (a tie-break: "דרגון בול Z" and "דרגון בול Kai" both score 3/4 against "דרגון בול Z קאי")
+  const lastIn = (cand, title) => { const T = nameToks(title), B = nameToks(cand); return !!T.length && B.some(x => tokEq(x, T[T.length - 1])); };
+  window.__recutNameScore = { nameScore, lastIn };
   const stingMap = () => { try { return JSON.parse(localStorage.getItem('recutStingNames') || '{}'); } catch (_) { return {}; } };
   const stingName = t => String(stingMap()[U.loose(t)] || '').replace(/\s*\([^()]*\)\s*$/, '').trim(); // never with "(מדובב)" - no brackets on STING+'s keyboard
   const rememberSting = (t, sp) => { if (!sp || sp.trim() === String(t || '').trim()) return; /* also ברוטו for בורוטו (same loosely) - typed right the next time */ const m = stingMap(); m[U.loose(t)] = sp; try { localStorage.setItem('recutStingNames', JSON.stringify(m)); } catch (_) {} };
@@ -6803,7 +6813,16 @@ if (NATIVE_APP) (() => {
     note('פותח את החיפוש של STING+…');
     if (!(await uiOpenSearch(host))) return { ok: false, err: 'לא הגעתי למסך החיפוש' };
     if (!(await uiClearSearch(host))) return { ok: false, err: 'לא הצלחתי לנקות את החיפוש הקודם' };
-    note('מקליד "' + title + '"…');
+    // Elior 8.12: STING+'s keyboard has no Latin letters - a name with a Latin word ("Kai", "Z") is typed up to it, and the free-text
+    // search of that part finds the show in its VOD row by words (Kai = קאי); not for a guide airing (its CatchUp row needs the whole name)
+    const hebOnly = w => /^[\u0590-\u05FF0-9'":,\-]+$/.test(w);
+    let typeText = title, byWords = false;
+    if (!opt.whole && !opt.air) {
+      const ws = title.split(/\s+/).filter(Boolean), k = ws.findIndex(w => !hebOnly(w));
+      const head = k < 0 ? '' : ws.slice(0, k).join(' ');
+      if (k >= 0 && U.loose(head).replace(/ /g, '').length >= 4) { typeText = head; byWords = true; }
+    }
+    note('מקליד "' + typeText + '"…');
     const want = U.norm(title);
     let wl = U.loose(title);
     // VOD (a season / a film) shows up under "<text> (טקסט חופשי)"; a guide airing under the plain suggestion (CatchUp row)
@@ -6816,8 +6835,8 @@ if (NATIVE_APP) (() => {
     const boxNow = uu => String(((uu.nodes.find(n => n.id === 'widget_search_text') || {}).text) || '').replace(/_+$/, '');
     const sugg = uu => { const bx = U.norm(boxNow(uu)); return uu.nodes.find(n => n.id === 'widget_suggestion_text' && !/טקסט חופשי/.test(n.text) && U.norm(showOf(n.text)).startsWith(bx) && nameMatch(showOf(n.text), title, opt.alt)); };
     // a spelling being tried (vodOnly): type it whole - a loose match would just switch back to the spelling that had no VOD (2.12 live)
-    const typed = await uiType(host, title, opt.vodOnly || opt.whole ? null : sugg);
-    let partial = '';
+    const typed = await uiType(host, typeText, opt.vodOnly || opt.whole ? null : sugg);
+    let partial = byWords ? typeText : '';
     if (!typed) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (לא הגעתי לאות "' + uiType.failed + '")' : '') };
     if (typed.hit && wantFree) {
       // STING+'s own spelling (ברוטו, not בורוטו): finish typing it, then take its free-text search (which has the VOD row)
@@ -6828,7 +6847,8 @@ if (NATIVE_APP) (() => {
       // Elior 2.12 live (trace): typing on after the suggestion showed is where STING+ moved the focus by itself and the keys
       // ended in the menu - the free-text search of what's typed so far already lists the title in its VOD row; the whole name
       // is typed only when it isn't there (opt.whole)
-      if (sp.startsWith(done) && sp.length > done.length && !opt.whole && U.loose(done).replace(/ /g, '').length >= Math.max(4, Math.ceil(U.loose(sp).replace(/ /g, '').length * 0.5))) { partial = done; // 3.12 live: "ב" alone (suggested after one letter) brought a page without the VOD row
+      if (byWords && !sp.startsWith(done)) { partial = done; note('מחפש לפי "' + done + '"…'); }
+      else if (sp.startsWith(done) && sp.length > done.length && !opt.whole && U.loose(done).replace(/ /g, '').length >= Math.max(4, Math.ceil(U.loose(sp).replace(/ /g, '').length * 0.5))) { partial = done; // 3.12 live: "ב" alone (suggested after one letter) brought a page without the VOD row
         note('מחפש לפי "' + done + '"…'); }
       else if (sp.startsWith(done) && sp.length > done.length) { note('משלים "' + sp + '"…'); if (!(await uiType(host, sp.slice(done.length)))) return { ok: false, err: 'ההקלדה נעצרה' + (uiType.failed ? ' (' + uiType.failed + ')' : '') }; }
       else if (!sp.startsWith(done)) { // typed "בו" but STING+ says "ברוטו": clear the box ("נקה") and type its own spelling (Elior 2.12)
@@ -6880,7 +6900,7 @@ if (NATIVE_APP) (() => {
     { const u0 = await uiRead(host);
       // Elior 2.12 live: "בורוטו" is the channel's CatchUp spelling, the VOD season is "ברוטו" - no VOD row under this spelling:
       // back to the search and try the spellings without one ו / י (each found spelling is remembered for the next time)
-      if (wantFree && !opt.noAlt && u0 && !u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) {
+      if (wantFree && !opt.noAlt && !byWords && u0 && !u0.nodes.some(n => n.id === 'widget_horizontal_container_title' && /^\s*VOD\s*$/i.test(n.text))) {
         const L = [...title], pos = L.map((c, i) => i > 0 && /[וי]/.test(c) ? i : -1).filter(i => i >= 0);
         const vars = [...new Set([...pos.map(i => L.filter((_, j) => j !== i).join('')), L.filter((c, j) => !pos.includes(j)).join('')])].filter(v => v !== title && v.length > 1).slice(0, 3);
         for (const v of vars) {
@@ -6902,7 +6922,11 @@ if (NATIVE_APP) (() => {
         // Elior 5.12 (live: "פוקימון אופקים" - STING+ has only "עונה 3", Recut asked for TMDB's season 1, walked left / right for
         // minutes, typed the name again and went to FREE TV): the seasons STING+ shows for this name are remembered and said
         const seasonsSeen = new Set();
-        const named = t => { const nmOk = U.loose(t.title) === wl || U.loose(t.title).startsWith(wl); if (nmOk) { const sm = /עונה\s*(\d+)/.exec(t.title + ' ' + t.info); if (sm) seasonsSeen.add(+sm[1]); } return nmOk && (!sRe || sRe.test(t.title + ' ' + t.info)); };
+        // searched by part of the name (a Latin word): the tile's name by words - all of them first, then most + the last word, then most
+        const tShow = t => String(t.title || '').replace(/\s+-\s+(עונה|פרק)\b.*$/, '').replace(/\s*\((?:מדובב|מתורגם)\)\s*$/, '').trim();
+        let wordsLv = 0;
+        const byName = t => !wordsLv ? (U.loose(t.title) === wl || U.loose(t.title).startsWith(wl)) : wordsLv === 1 ? nameScore(tShow(t), asked, opt.alt) >= 0.999 || nameScore(tShow(t), title, opt.alt) >= 0.999 : wordsLv === 2 ? (nameMatch(tShow(t), asked, opt.alt) && lastIn(tShow(t), asked)) : nameMatch(tShow(t), asked, opt.alt) || nameMatch(tShow(t), title, opt.alt);
+        const named = t => { const nmOk = byName(t); if (nmOk) { const sm = /עונה\s*(\d+)/.exec(t.title + ' ' + t.info); if (sm) seasonsSeen.add(+sm[1]); } return nmOk && (!sRe || sRe.test(t.title + ' ' + t.info)); };
         // Elior 2.12: dubbed / subtitled chosen per film - that version first; the other one only when it isn't there (noted)
         const dubRe = opt.dub === 'dub' ? /מדובב/ : opt.dub === 'sub' ? /מתורגם/ : null;
         let prefGone = !dubRe;
@@ -6917,6 +6941,9 @@ if (NATIVE_APP) (() => {
           const order = [...(!prefGone ? [x => base(x) && dubRe.test(x.title) && !x.paid, x => base(x) && dubRe.test(x.title)] : []), x => base(x) && !x.paid, base];
           let t = null;
           for (let j = 0; j < order.length && !t; j++) { t = await uiRowWalk(host, /^\s*VOD\s*$/i, order[j]); if (!t && j === 1 && !prefGone) prefGone = true; }
+          for (wordsLv = 1; byWords && !t && wordsLv <= 3; wordsLv++) for (let j = 0; j < order.length && !t; j++) t = await uiRowWalk(host, /^\s*VOD\s*$/i, order[j]);
+          if (byWords && t) { const sp = tShow(t); if (sp) { rememberSting(asked, sp); note('ב-STING+ זה "' + sp + '"'); } }
+          wordsLv = 0;
           if (!t && dubRe) prefGone = true;
           if (!t && S && seasonsSeen.size && !seasonsSeen.has(+S)) { const ss = [...seasonsSeen].sort((a, b) => a - b); return { ok: false, have: true, seasons: ss, err: 'ב-STING+ אין עונה ' + S + ' של "' + title + '" - יש שם ' + (ss.length > 1 ? 'עונות ' + ss.join(', ') : 'רק עונה ' + ss[0]) + '. בחר את העונה כמו שהיא כתובה ב-STING+.' }; }
           if (!t && partial && !tried.size) { note('"' + title + '" לא בתוצאות של "' + partial + '" - מקליד את כל השם…'); await uiKeys(['back'], host); await U.sleep(1500); return uiFindByName(host, asked, which, note, Object.assign({}, opt, { whole: true, asked })); }
@@ -10985,6 +11012,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 28, when: '8.12', items: ['STING+ ומילים באנגלית: שם כמו "דרגון בול Z קאי" (ב-STING+ "Kai") נמצא עכשיו - Recut מקליד רק את החלק העברי ומזהה את הסדרה בשורת VOD לפי המילים (Kai = קאי). האיות של STING+ נשמר לפעם הבאה.', 'תוקן: אות שאין במקלדת של STING+ (כמו Z) השאירה רווח כפול, וההקלדה נתקעה במחיקה והקלדה של אותה אות.'] },
     { id: 27, when: '8.12', items: ['האפליקציה בטלפון סודרה מחדש: בלוח כל תוכנית היא שורה אחת עם כפתורים בצד (פי 2 תוכניות במסך), כפתורי "עכשיו / הערב…" לא נחתכים, ולכפתור ההקלטה ולכוכב יש מילים.', 'חיפוש VOD, צפייה חוזרת לפי שם והתראה על תוכנית עברו ללשונית "סדרות". תיבת החיפוש ברוחב מלא והכפתורים מתחתיה.', 'בבית: "מה חדש" בשורה אחת שנפתחת בהקשה, וכפתורי ההקלטה מעל התמונה.', 'בספרייה: הקשה על הפרק מנגנת, הורדה / העלאה / מחיקה תחת ⋯. גודל קטן מוצג בקילו ולא "0 מגה".', 'בשלט: פס ברור כשאין סטרימר, שדה ההקלדה מתחת לחצים, והתוויות על התמונה לא עולות זו על זו.', 'ההגדרות בחלקים שנפתחים בהקשה, ומספרים עם כפתורי − / +.'] },
     { id: 26, when: '8.12', items: ['זיהוי הערוץ: כשהאפליקציה בטלוויזיה מראה תפריט או עמוד (לא ערוץ), כתוב "לא בצפייה בערוץ" ולא ניחוש. לוגו שנלמד בטעות ממסך כזה נמחק לבד, ולוגואים נלמדים רק מערוץ אמיתי'] },
     { id: 25, when: '8.12', items: ['שמירת פרק לא מעתיקה יותר את כל ההקלטה לתיקייה זמנית - חוסך מקום בגודל ההקלטה. תיקיות זמניות שנשארו מסגירה לא מסודרת נמחקות כש-Recut נפתח', 'בדיקת מקום לפני כל שמירה: כשאין מקום מופיעה הודעה בעברית כמה חסר, הפרק נשאר ברשימה עם "נסה שוב", ו-Recut שומר אותו לבד כשמתפנה מקום', 'התראות (גם לטלפון) בכל ירידה: 20, 10, 5 ו-2 ג\'יגה. בזמן הקלטה: אזהרה ב-3 ג\'יגה, וב-0.6 ג\'יגה ההקלטה נעצרת מסודר ומה שהוקלט נשמר', 'הגדרות ← מקום בדיסק: תיקייה חלופית - פרק שלא נכנס לתיקיית השמירה נשמר בה'] },
