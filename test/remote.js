@@ -57,6 +57,23 @@ app.whenReady().then(() => setTimeout(async () => {
   out.cancel = recIt ? JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'cancel', args: { id: recIt.id } })).body).ok : false;
   await wait(300);
   out.afterCancel = await js(`JSON.parse(localStorage.getItem('recutSched')).items.filter(i=>i.status==='pending'&&i.type!=='catchup').length`);
+  // which channel is on (Elior 8.12): the user's pick → the guide's programme; the logo learnt / matched on synthetic frames
+  out.setCh = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'setCh', args: { num: String(ch.num) } })).body).ok;
+  await wait(1500);
+  st = JSON.parse((await req('GET', '/api/state', token)).body);
+  out.chState = st.ch && st.ch.known && String(st.ch.num) === String(ch.num) && st.ch.by === 'manual' && !!(st.ch.now && st.ch.now.title) && st.chList.length > 0;
+  out.logo = await js(`(() => {
+    const L = window.__recutLogo, W = 1280, H = 720;
+    const frame = (seed, txt, x, y) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+      let r = seed * 9301 + 49297; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+      for (let i = 0; i < 120; i++) { g.fillStyle = 'hsl(' + Math.floor(rnd() * 360) + ',60%,' + Math.floor(20 + rnd() * 50) + '%)'; g.fillRect(rnd() * W, rnd() * H, 40 + rnd() * 300, 40 + rnd() * 200); }
+      if (txt) { g.fillStyle = '#fff'; g.font = 'bold 64px sans-serif'; g.fillText(txt, x, y); g.strokeStyle = '#fff'; g.lineWidth = 4; g.strokeRect(x - 10, y - 62, 110, 76); }
+      return L.sample(c, W, H); };
+    const a = L.learn([1, 2, 3, 4, 5].map(i => frame(i, '13', 1090, 80))), b = L.learn([6, 7, 8, 9, 10].map(i => frame(i, '12', 60, 80)));
+    const logos = { 13: a, 12: b };
+    const m1 = L.match(frame(21, '13', 1090, 80), logos), m2 = L.match(frame(22, '12', 60, 80), logos), m3 = L.match(frame(23, '', 0, 0), logos);
+    return [a && a.k, b && b.k, m1.num, m2.num, m3.num].join(',') + '|' + [m1.v, m2.v, m3.v].map(v => v.toFixed(2)).join(',');
+  })()`);
   // recording from the phone + the live picture
   out.recNow = JSON.parse((await req('POST', '/api/cmd', token, { cmd: 'recNow' })).body);
   await wait(4000);
@@ -214,7 +231,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
   const ok = /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
-    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
+    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.recNow.ok && /מקליט את/.test(out.recNow.msg || '') && out.setCh && out.chState && /^tr,tl,13,12,\|/.test(out.logo || '') && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
     out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 5 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');

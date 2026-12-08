@@ -342,6 +342,14 @@ html[data-theme=light] .btn:hover:not(:disabled){background:#f0f0f3;box-shadow:n
 html[data-theme=light] .btn.primary{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
 html[data-theme=light] .card{background:#ffffff}
 @media (prefers-reduced-motion: reduce){html[data-theme] *{transition:none!important;animation:none!important}}
+.chrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.chinfo{min-width:0;flex:1 1 260px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.chnum{background:var(--acc);color:var(--on-acc);border-radius:6px;padding:1px 8px;font-weight:600}
+.chname{color:var(--dim)}
+.chprog{flex-basis:100%;font-size:14px}
+.chacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn.chrec{background:#c62828;color:#fff;border-color:#c62828}
+.chpick{min-height:36px;max-width:220px}
 </style>
 </head>
 <body>
@@ -5260,18 +5268,176 @@ if (NATIVE_APP) (() => {
   function noteTune(num, chId) { LS.set('recutLastTune', { num: String(num), chId: chId || '', t: Date.now() }); }
   if (R.remote && R.remote.onTuned) R.remote.onTuned(num => noteTune(num));
   window.__recutNowAiring = () => nowAiring();
-  async function nowAiring() {
-    const lt = LS.get('recutLastTune', null);
-    if (!lt || Date.now() - lt.t > 12 * 3600e3) return null;
-    let chId = lt.chId;
-    if (!chId) {
-      chId = Object.keys(chNums).find(k => String(chNums[k]) === lt.num) || '';
-      if (!chId) { try { const all = await R.epg.channels(); const c = all.find(x => String(x.num) === lt.num); chId = c ? c.id : ''; } catch (_) {} }
+
+  /* ---------- which channel is on, whatever records (Elior 8.12, design ב): the channel Recut switched to, the
+     channel's logo in the capture card's picture (learnt every time the channel is known), or the user's own pick ---------- */
+  const LOGO = (() => {
+    const W = 48, H = 24, CORNERS = { tr: [0.76, 0.02, 0.22, 0.17], tl: [0.02, 0.02, 0.22, 0.17], br: [0.76, 0.81, 0.22, 0.17], bl: [0.02, 0.81, 0.22, 0.17] };
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    // a corner as edges (gradient of a small gray copy): a logo's edges stay put, the programme under it moves
+    function edges(src, sw, sh, k) {
+      const [x, y, w, h] = CORNERS[k];
+      cx.drawImage(src, x * sw, y * sh, w * sw, h * sh, 0, 0, W, H);
+      const d = cx.getImageData(0, 0, W, H).data, g = new Float32Array(W * H), e = new Float32Array(W * H);
+      for (let i = 0; i < W * H; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+      for (let yy = 1; yy < H - 1; yy++) for (let xx = 1; xx < W - 1; xx++) { const i = yy * W + xx, gx = g[i + 1] - g[i - 1], gy = g[i + W] - g[i - W]; e[i] = Math.min(255, Math.sqrt(gx * gx + gy * gy)); }
+      return e;
     }
-    if (!chId) return null;
-    let list = []; try { list = await R.epg.day(chId, ymd(new Date())); } catch (_) { return null; }
-    const now = Date.now(), p = list.find(x => x.start <= now && x.end > now);
-    return p ? Object.assign({ chId, num: lt.num }, p) : null;
+    const lum = (src, sw, sh) => { cx.drawImage(src, 0, 0, sw, sh, 0, 0, W, H); const d = cx.getImageData(0, 0, W, H).data; let l = 0; for (let i = 0; i < d.length; i += 4) l += d[i] + d[i + 1] + d[i + 2]; return l / (W * H * 3); };
+    const sample = (src, sw, sh) => { const o = {}; for (const k in CORNERS) o[k] = edges(src, sw, sh, k); o.lum = lum(src, sw, sh); return o; };
+    const cos = (a, b) => { let ab = 0, aa = 0, bb = 0; for (let i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; } return aa && bb ? ab / Math.sqrt(aa * bb) : 0; };
+    // the logo's corner = the one whose edges stay the same over the samples; the template keeps only the edges in all of them
+    function learn(samples) {
+      if (samples.length < 3) return null;
+      let best = null;
+      for (const k in CORNERS) {
+        const t = new Float32Array(W * H).fill(255);
+        for (const s of samples) for (let i = 0; i < t.length; i++) t[i] = Math.min(t[i], s[k][i]);
+        let en = 0; for (const v of t) en += v; en /= t.length;
+        let st = 0, n = 0; for (const s of samples) { st += cos(t, s[k]); n++; }
+        st /= n;
+        if (en > 4 && st > 0.45 && (!best || st * Math.sqrt(en) > best.score)) best = { k, t, score: st * Math.sqrt(en) };
+      }
+      return best ? { k: best.k, t: Array.from(best.t, v => Math.round(v)) } : null;
+    }
+    // the best matching learnt logo, if it stands out
+    function match(s, logos) {
+      const sc = [];
+      for (const num in logos) { const L = logos[num]; if (L && L.k && s[L.k]) sc.push({ num, v: cos(L.t, s[L.k]) }); }
+      sc.sort((a, b) => b.v - a.v);
+      if (!sc.length || sc[0].v < 0.55 || (sc[1] && sc[0].v - sc[1].v < 0.08)) return { num: null, v: sc[0] ? sc[0].v : 0, all: sc };
+      return { num: sc[0].num, v: sc[0].v, all: sc };
+    }
+    return { sample, learn, match, cos };
+  })();
+  window.__recutLogo = LOGO; // test/remote.js
+  let chAll = [], chAllAt = 0;
+  const chList = async () => { if (Date.now() - chAllAt > 3600e3 || !chAll.length) { try { chAll = (await R.epg.channels()).filter(c => c.num != null); chAllAt = Date.now(); } catch (_) {} } return chAll; };
+  // the newest of: Recut's own switch / the phone's tune (recutLastTune) and what the picture or the user said (recutChSeen)
+  function chNow() {
+    const lt = LS.get('recutLastTune', null), sn = LS.get('recutChSeen', null);
+    const a = lt && Date.now() - lt.t < 12 * 3600e3 ? { num: String(lt.num), chId: lt.chId || '', by: 'tune', t: lt.t } : null;
+    const b = sn && Date.now() - sn.t < 12 * 3600e3 ? { num: sn.num ? String(sn.num) : '', chId: sn.chId || '', by: sn.by, t: sn.t, unsure: !!sn.unsure } : null;
+    const c = !a ? b : !b ? a : (b.t >= a.t ? b : a);
+    return c && c.num ? c : null;
+  }
+  function setSeen(num, by, extra) { LS.set('recutChSeen', Object.assign({ num: num ? String(num) : '', chId: '', by, t: Date.now() }, extra || {})); chInfoSoon(); }
+  window.__recutSetCh = num => { setSeen(num, 'manual'); learnFor = null; return { ok: true, msg: 'ערוץ ' + num }; };
+  async function chIdOf(num, chId) {
+    if (chId) return chId;
+    const k = Object.keys(chNums).find(x => String(chNums[x]) === String(num)); if (k) return k;
+    const c = (await chList()).find(x => String(x.num) === String(num)); return c ? c.id : '';
+  }
+  // what's on now (and next) on the channel that's on
+  async function chProgs() {
+    const c = chNow(); if (!c) return null;
+    const chId = await chIdOf(c.num, c.chId); if (!chId) return { c, chId: '' };
+    let list = []; try { list = await R.epg.day(chId, ymd(new Date())); } catch (_) {}
+    const now = Date.now(), i = list.findIndex(x => x.start <= now && x.end > now);
+    let next = i >= 0 ? list[i + 1] : list.find(x => x.start > now);
+    if (i >= 0 && !next) { try { const l2 = await R.epg.day(chId, ymd(new Date(now + 86400e3))); next = l2.find(x => x.start >= list[i].end - 60e3); } catch (_) {} }
+    return { c, chId, p: i >= 0 ? list[i] : null, next: next || null };
+  }
+  async function nowAiring() {
+    const r = await chProgs();
+    return r && r.p ? Object.assign({ chId: r.chId, num: r.c.num }, r.p) : null;
+  }
+  let chInfo = null, chInfoT = 0;
+  async function chInfoNow() {
+    const r = await chProgs().catch(() => null);
+    if (!r) { chInfo = { known: false }; return chInfo; }
+    const ch = (await chList()).find(x => String(x.num) === String(r.c.num));
+    chInfo = { known: true, num: r.c.num, name: ch ? ch.name : '', by: r.c.by, unsure: !!r.c.unsure, padA: cfg.padA || 0,
+      now: r.p ? { title: r.p.title, start: r.p.start, end: r.p.end } : null, next: r.next ? { title: r.next.title, start: r.next.start } : null };
+    return chInfo;
+  }
+  function chInfoSoon() { clearTimeout(chInfoT); chInfoT = setTimeout(() => chInfoNow().then(() => { chPcRows(); if (window.__recutRemotePush) window.__recutRemotePush(); }).catch(() => {}), 200); }
+  window.__recutChInfo = () => chInfo;
+  window.__recutChList = () => chAll.slice(0, 150).map(c => ({ num: String(c.num), name: c.name }));
+  // record now from the capture card: to the end of what's on (+ the margin after, for the credits) or with no set end
+  async function recProgram(open, ctl0) {
+    let ctl = ctl0 || sources.find(x => x.kind === 'hdmi' && !x.recording());
+    if (!ctl) ctl = await freeCard();
+    const SR = window.__recutSeries ? window.__recutSeries() : null;
+    const d0 = new Date(), tt = String(d0.getHours()).padStart(2, '0') + ':' + String(d0.getMinutes()).padStart(2, '0');
+    const p = open ? null : await nowAiring();
+    const until = p ? p.end + cfg.padA * 60e3 : 0;
+    const busy = window.__recutSeriesBusy && window.__recutSeriesBusy();
+    const norm = t => String(t || '').replace(/[֑-ׇ]/g, '').replace(/["'״׳`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const p2 = p || (open ? await nowAiring() : null); // the name still comes from the guide when the end doesn't
+    const onAir = !p2 || norm(p2.title).includes(norm(SR && SR.title || '')) || norm(SR && SR.title || '-').includes(norm(p2.title));
+    const nm = SR && SR.id && SR.title && !busy && onAir ? nextName() : p2 ? p2.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
+    ctl.itemId = null;
+    await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
+    return { ok: true, msg: p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח לסוף ולקרדיטים)' : '') : 'מקליט - בלי סוף מתוכנן' + (open ? '' : ', כי לא ידוע מה משודר') };
+  }
+  window.__recutRecProgram = recProgram;
+  // the picture: every 6s from an open capture card - learn the logo of a known channel, spot a switch made with the remote
+  let learnFor = null, misses = 0, lastHit = '';
+  async function chWatch() {
+    const src = sources.find(x => x.kind === 'hdmi' && x.card && x.card.isConnected);
+    if (!src) return;
+    const v = src.card.querySelector('video'); if (!v || !v.videoWidth || !src.hasSignal()) return;
+    let s; try { s = LOGO.sample(v, v.videoWidth, v.videoHeight); } catch (_) { return; }
+    if (s.lum < 18) return; // black between programmes / a switch
+    const logos = LS.get('recutLogos', {}), c = chNow(), m = LOGO.match(s, logos);
+    if (m.num) {
+      misses = 0;
+      // seen twice in a row and not what Recut thinks is on: switched with the remote
+      if (m.num === lastHit && (!c || c.num !== m.num || c.unsure)) setSeen(m.num, 'logo');
+      lastHit = m.num;
+    } else {
+      lastHit = '';
+      // the known channel's own logo gone for 3+ minutes (an ad break hides it for a while): not sure any more
+      if (c && logos[c.num] && !c.unsure && ++misses >= 30) { setSeen(c.num, c.by, { unsure: true, chId: c.chId }); misses = 0; }
+    }
+    // learn the logo of a channel Recut knows for sure (its switch / the user's pick), over 5 samples 6s apart
+    if (c && !c.unsure && (c.by === 'tune' || c.by === 'manual') && (!logos[c.num] || c.by === 'manual')) {
+      if (!learnFor || learnFor.num !== c.num || learnFor.t !== c.t) learnFor = { num: c.num, t: c.t, s: [] };
+      if (Date.now() - c.t > 8000) learnFor.s.push(s);
+      if (learnFor.s.length >= 5) {
+        const L = LOGO.learn(learnFor.s);
+        if (L) { logos[c.num] = Object.assign(L, { at: Date.now() }); LS.set('recutLogos', logos); }
+        learnFor = { num: c.num, t: c.t, s: [], done: true };
+        if (c.by === 'manual') setSeen(c.num, 'logo'); // learnt - from now on it's the picture that says
+      }
+    }
+  }
+  setInterval(() => { chWatch().catch(() => {}); }, 6000);
+  setInterval(() => { chInfoNow().then(chPcRows).catch(() => {}); }, 10000);
+  setTimeout(() => { chList(); chInfoNow().then(chPcRows).catch(() => {}); }, 3000);
+  // the computer: a row on each capture card's picture card - the channel, what's on, and the two record buttons
+  function chPcRows() {
+    const I = chInfo || { known: false };
+    for (const src of sources) {
+      if (src.kind !== 'hdmi' || !src.card || !src.card.isConnected) continue;
+      let row = src.card.querySelector('.chrow');
+      if (!row) { row = el('div', 'row chrow'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'הערוץ שעל המסך'); const vw = src.card.querySelector('.vwrap'); vw.after(row); }
+      const rec = src.recording();
+      const key = JSON.stringify([I, rec, cfg.padA]); if (row.dataset.k === key) continue; row.dataset.k = key; row.innerHTML = '';
+      const info = el('div', 'chinfo'); info.setAttribute('role', 'status');
+      const BY = { tune: 'לפי ההחלפה של Recut', logo: 'זוהה לפי הלוגו', manual: 'נבחר ידנית' };
+      if (I.known) {
+        const b = el('span', 'chnum', I.num); b.setAttribute('aria-hidden', 'true'); info.appendChild(b);
+        info.appendChild(el('span', 'chname', (I.name || 'ערוץ ' + I.num) + ' · ' + (I.unsure ? 'לא בטוח - הלוגו לא נראה כבר כמה דקות' : BY[I.by] || '')));
+        if (I.now) info.appendChild(el('div', 'chprog', 'עכשיו: ' + I.now.title + ' · ' + hhmm(I.now.start) + '-' + hhmm(I.now.end) + (I.next ? ' · אחר כך: ' + I.next.title : '')));
+        else info.appendChild(el('div', 'chprog', 'אין בלוח מה משודר עכשיו בערוץ הזה'));
+      } else info.appendChild(el('span', 'chname', 'ערוץ לא מזוהה - בחר אותו, ו-Recut ילמד את הלוגו שלו'));
+      row.appendChild(info);
+      const acts = el('div', 'chacts');
+      if (!rec && I.known && I.now) {
+        const go = el('button', 'btn chrec', '● הקלט את התוכנית עד ' + hhmm(I.now.end + (cfg.padA || 0) * 60e3));
+        go.setAttribute('aria-label', 'הקלט את ' + I.now.title + ' עד ' + hhmm(I.now.end + (cfg.padA || 0) * 60e3) + (cfg.padA ? ', כולל ' + cfg.padA + ' דקות אחרי הסוף לקרדיטים' : ''));
+        go.onclick = () => recProgram(false, src).catch(e => showErr(e.message || String(e)));
+        acts.appendChild(go);
+      }
+      const sel = el('select', 'chpick'); sel.setAttribute('aria-label', 'בחר את הערוץ שעל המסך');
+      sel.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: I.known ? 'ערוץ אחר…' : 'בחר ערוץ…' }));
+      for (const c of chAll.slice(0, 150)) sel.appendChild(Object.assign(document.createElement('option'), { value: String(c.num), textContent: c.num + ' · ' + c.name }));
+      sel.onchange = () => { if (sel.value) window.__recutSetCh(sel.value); };
+      acts.appendChild(sel); row.appendChild(acts);
+    }
   }
 
   /* ---------- catch-up: record a programme that already aired, from the TV app's replay ---------- */
@@ -9620,7 +9786,7 @@ if (NATIVE_APP) (() => {
     const live = ['pending', 'starting', 'recording'];
     const slim = i => ({ id: i.id, title: i.title, type: i.type || 'tv', byName: !!i.byName, which: i.which || '', ch: i.ch, chId: i.chId, start: i.start, end: i.end, air: i.air, airEnd: i.airEnd, status: i.status, note: i.note || '', rule: !!i.ruleId, wk: (() => { try { return wkKind(i); } catch (_) { return 'tv'; } })(), clash: !!(i.webClash && i.status === 'pending') });
     return {
-      ok: true, rec,
+      ok: true, rec, ch: window.__recutChInfo ? window.__recutChInfo() : null, chList: window.__recutChList ? window.__recutChList() : [], // which channel is on (Elior 8.12)
       items: store.items.filter(i => live.includes(i.status)).sort((a, b) => a.start - b.start).slice(0, 60).map(slim),
       recent: store.items.filter(i => ['done', 'failed', 'missed'].includes(i.status) && now - (i.end || i.start) < 2 * 86400e3).sort((a, b) => b.end - a.end).slice(0, 5).map(slim),
       rules: store.rules.map(r => ({ chId: r.chId, title: r.title })), health: healthNow, news: (window.__recutNews || []).slice(0, 4),
@@ -9659,20 +9825,9 @@ if (NATIVE_APP) (() => {
           if (vod && list.some(x => x === vod.ctl)) { vod.stopped = true; vod.userStop = true; }
           list.forEach(x => x.stop()); res.msg = list.length ? 'ההקלטה נעצרה' : 'לא היה מה לעצור';
         } else if (c === 'recNow') {
-          let ctl = sources.find(x => x.kind === 'hdmi' && !x.recording());
-          if (!ctl) ctl = await freeCard();
-          // the episode from the series card, or a readable name with the time
-          const SR = window.__recutSeries ? window.__recutSeries() : null;
-          const d0 = new Date(), tt = String(d0.getHours()).padStart(2, '0') + ':' + String(d0.getMinutes()).padStart(2, '0');
-          // what's airing now on the channel Recut last switched to: stop at its end + the margin
-          const p = await nowAiring();
-          const until = p ? p.end + cfg.padA * 60e3 : 0;
-          const busy = window.__recutSeriesBusy && window.__recutSeriesBusy();
-          const onAir = !p || norm(p.title).includes(norm(SR && SR.title || '')) || norm(SR && SR.title || '-').includes(norm(p.title));
-          const nm = SR && SR.id && SR.title && !busy && onAir ? nextName() : p ? p.title : 'הקלטה ' + d0.getDate() + '.' + (d0.getMonth() + 1) + ' ' + tt.replace(':', '.');
-          ctl.itemId = null;
-          await ctl.start(Object.assign({ name: nm }, until ? { stopAfter: Math.round((until - Date.now()) / 1000) } : {}));
-          res.msg = p ? 'מקליט את "' + p.title + '" עד ' + hhmm(until) + (cfg.padA ? ' (כולל ' + cfg.padA + ' דק\' מרווח)' : '') : 'מקליט - בלי סוף מתוכנן, כי לא ידוע מה משודר';
+          res = await recProgram(!!a.open); // to the end of what's on (+ margin), or open-ended
+        } else if (c === 'setCh') {
+          res = window.__recutSetCh(String(a.num || ''));
         } else if (c === 'cancel') {
           const r2 = cancelQueued(a.id);
           if (!r2.ok) res = { ok: false, err: r2.err === 'כבר לא בתור' ? 'כבר לא ממתין' : r2.err }; else res.msg = r2.msg.startsWith('בוטל') ? 'בוטל' : r2.msg;
@@ -10717,6 +10872,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 24, when: '8.12', items: ['Recut יודע איזה ערוץ על המסך גם כשלא מקליטים: לפי הערוץ שהוא החליף אליו, או לפי הלוגו בפינה (הוא לומד את הלוגו של כל ערוץ שהוא רואה). ערוץ שהוא עוד לא מכיר - בוחרים אותו פעם אחת', 'בטלפון ובמחשב: הערוץ, מה משודר ומה אחר כך, וכפתור "הקלט את התוכנית עד…" (כולל המרווח אחרי הסוף לקרדיטים) לצד "הקלט בלי סוף מתוכנן"'] },
     { id: 23, when: '8.12', items: ['בדיקת הסוף לא חותכת יותר קרדיטים שהם לוגואים לבנים על רקע שחור ("הדרך של נועה" ב-FREE TV) - החיתוך רק בשחור האמיתי לפני העמוד של האפליקציה. אותו דבר בבדיקת ההתחלה'] },
     { id: 22, when: '8.12', items: ['בטלפון, בספרייה: פרקים שנשמרו בתיקיות של הסדרה ("בורוטו/עונה 1/פרק 4") מקובצים שוב לפי סדרה ועונה, עם הפרקים החסרים (קודם כולם נפלו ל"קבצים אחרים")', 'שם ארוך של קובץ תופס עד שתי שורות ליד תמונה קטנה, והכפתורים ברוחב מלא מתחת. קורא המסך מקריא את השם המלא'] },
     { id: 21, when: '7.12 (15)', items: ['סרט שלא הוקלט: לחיצה נוספת על הכפתור מנסה שוב (קודם היא ענתה "כבר בתור" ולא עשתה כלום)'] },

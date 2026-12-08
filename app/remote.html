@@ -83,6 +83,12 @@ details.mrd>.in{padding:0 14px 14px}
 .live .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--t3);font-size:.875rem}
 .tally{position:absolute;top:10px;inset-inline-start:10px;background:rgba(15,15,16,.72);border-radius:6px;padding:2px 10px;font-size:.8125rem;display:flex;gap:8px;align-items:center}
 .now{margin:12px 0 16px}
+.chcard{background:var(--raised);border-radius:12px;padding:12px;margin-top:12px}
+.chtop{display:flex;align-items:center;gap:8px;color:var(--t2)}
+.chn{background:#2b5fd9;color:#fff;border-radius:6px;padding:2px 8px;font-weight:500}
+.chnow{font-size:1.15rem;margin-top:6px}
+.chbar{height:4px;background:rgba(127,127,127,.35);border-radius:2px;margin-top:8px;overflow:hidden}.chbar i{display:block;height:4px;background:#4cc2ff}
+.chsel{width:100%;min-height:44px;margin-top:10px}
 .now .t{font-size:1.0625rem}
 .clock{font-size:1.75rem;font-weight:400;font-variant-numeric:tabular-nums;direction:ltr;text-align:end;margin:4px 0 12px;white-space:nowrap}
 .status{display:flex;flex-direction:column;border-top:1px solid var(--line);margin-top:20px}
@@ -624,6 +630,32 @@ async function refresh() {
 }
 // key = the recording's label on the computer: every recording shows its own picture ('' = the main preview)
 const frameUrls = {};
+// the channel card under the picture - rebuilt only when what it shows changes, so the channel list stays open while choosing
+let chCardEl = null, chCardKey = '';
+function chCard(I) {
+  const key = JSON.stringify([I, (S.chList || []).length]);
+  if (chCardEl && chCardKey === key) return chCardEl;
+  const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const c = el('div', 'chcard'); c.setAttribute('role', 'group'); c.setAttribute('aria-label', 'הערוץ שעל המסך');
+  const BY = { tune: 'לפי ההחלפה של Recut', logo: 'זוהה לפי הלוגו', manual: 'נבחר ידנית' };
+  const top = el('div', 'chtop');
+  if (I.known) {
+    const n = el('span', 'chn', I.num); n.setAttribute('aria-hidden', 'true'); top.appendChild(n);
+    top.appendChild(el('span', '', (I.name || 'ערוץ ' + I.num) + ' · ' + (I.unsure ? 'לא בטוח - הלוגו לא נראה כבר כמה דקות' : BY[I.by] || '')));
+    c.appendChild(top);
+    if (I.now) {
+      c.appendChild(el('div', 'chnow', 'עכשיו: ' + I.now.title));
+      c.appendChild(el('div', 's', hm(I.now.start) + '-' + hm(I.now.end) + (I.next ? ' · אחר כך: ' + I.next.title : '')));
+      const pr = el('div', 'chbar'); pr.setAttribute('aria-hidden', 'true'); const f = el('i'); f.style.width = Math.max(0, Math.min(100, (Date.now() - I.now.start) / (I.now.end - I.now.start) * 100)) + '%'; pr.appendChild(f); c.appendChild(pr);
+    } else c.appendChild(el('div', 's', 'אין בלוח מה משודר עכשיו בערוץ הזה'));
+  } else { top.appendChild(el('span', '', 'ערוץ לא מזוהה')); c.appendChild(top); c.appendChild(el('div', 's', 'בחר את הערוץ, ו-Recut ילמד את הלוגו שלו ויזהה אותו מעכשיו לבד')); }
+  const sel = el('select', 'chsel'); sel.setAttribute('aria-label', 'בחר את הערוץ שעל המסך');
+  sel.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: I.known ? 'ערוץ אחר…' : 'בחר ערוץ…' }));
+  for (const ch of S.chList || []) sel.appendChild(Object.assign(document.createElement('option'), { value: ch.num, textContent: ch.num + ' · ' + ch.name }));
+  sel.onchange = () => { if (sel.value) cmd('setCh', { num: sel.value }); };
+  c.appendChild(sel);
+  chCardEl = c; chCardKey = key; return c;
+}
 function liveView(label, recording, key) {
   const b = el('div', 'live'); key = key || ''; const fu = frameUrls[key];
   b.setAttribute('role', 'img'); b.setAttribute('aria-label', 'תמונה חיה מ' + label);
@@ -706,10 +738,24 @@ function renderHome() {
     const now = el('div', 'now');
     now.appendChild(el('div', 't', 'לא מקליט'));
     now.appendChild(el('div', 's', S.vod ? 'סדרה מ-VOD: ' + S.vod : (S.hasPreview ? 'מה שעל המסך עכשיו' : 'אין מקור פתוח במחשב')));
-    const go = el('button', 'recpill'); go.innerHTML = '<span class="rd" aria-hidden="true"></span><span>הקלט עכשיו</span>'; go.style.marginTop = '12px';
-    go.setAttribute('aria-label', 'התחל להקליט עכשיו מכרטיס הלכידה');
-    go.onclick = () => cmd('recNow');
-    now.appendChild(go);
+    // which channel is on and what's on it (Elior 8.12, design ב): record the programme to its end, or with no set end
+    const I = S.hasPreview ? S.ch : null;
+    if (I) now.appendChild(chCard(I));
+    const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    if (I && I.known && I.now) {
+      const until = I.now.end + (I.padA || 0) * 60e3;
+      const go = el('button', 'recpill'); go.innerHTML = '<span class="rd" aria-hidden="true"></span>'; go.appendChild(el('span', '', 'הקלט את התוכנית עד ' + hm(until))); go.style.marginTop = '12px';
+      go.setAttribute('aria-label', 'הקלט את ' + I.now.title + ' עד ' + hm(until) + (I.padA ? ', כולל ' + I.padA + ' דקות אחרי הסוף לקרדיטים' : ''));
+      go.onclick = () => cmd('recNow');
+      const op = el('button', 'wide', 'הקלט בלי סוף מתוכנן'); op.style.marginTop = '10px';
+      op.onclick = () => cmd('recNow', { open: true });
+      now.appendChild(go); now.appendChild(op);
+    } else {
+      const go = el('button', 'recpill'); go.innerHTML = '<span class="rd" aria-hidden="true"></span><span>הקלט עכשיו</span>'; go.style.marginTop = '12px';
+      go.setAttribute('aria-label', 'התחל להקליט עכשיו מכרטיס הלכידה, בלי סוף מתוכנן');
+      go.onclick = () => cmd('recNow', { open: true });
+      now.appendChild(go);
+    }
     box.appendChild(now);
   }
   const tiles = $('tiles'); tiles.innerHTML = '';
