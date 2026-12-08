@@ -175,7 +175,7 @@ app.whenReady().then(() => setTimeout(async () => {
   { const FFX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
     const mk = n => { const f = path.join(DRV, n); require('child_process').execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10:d=4', '-c:v', 'libx264', f]); return f; };
     const a = mk('ep1.mp4'), b = mk('ep4.mp4');
-    await js(`window.__recutTest.fakeLib = [{ name: 'בורוטו/עונה 1/בורוטו - עונה 1 פרק 1.mp4', path: ${JSON.stringify(a)}, size: 1, mtime: Date.now() }, { name: 'בורוטו/עונה 1/בורוטו - עונה 1 פרק 4.mp4', path: ${JSON.stringify(b)}, size: 1, mtime: Date.now() }, { name: 'אחר.mp4', path: ${JSON.stringify(vidPath)}, size: 1, mtime: Date.now() }]`);
+    await js(`window.__recutTest.fakeLib = [{ name: 'בורוטו/עונה 1/בורוטו - עונה 1 פרק 1.mp4', path: ${JSON.stringify(a)}, size: 1, mtime: Date.now() }, { name: 'בורוטו/עונה 1/פרק 4 - מילים.mp4', path: ${JSON.stringify(b)}, size: 1, mtime: Date.now() }, { name: 'אחר.mp4', path: ${JSON.stringify(vidPath)}, size: 1, mtime: Date.now() }]`);
     await w2.webContents.executeJavaScript(`document.getElementById('nLib') && document.getElementById('nLib').click()`); await wait(400);
     await w2.webContents.executeJavaScript(`loadLib()`); await wait(3000);
     out.phoneLibG = await w2.webContents.executeJavaScript(`[...document.querySelectorAll('#libList .lgrp')].map(x => x.textContent).join(' / ') + ' | ' + [...document.querySelectorAll('#libList .lthumb')].filter(i => i.naturalWidth > 0).length`);
