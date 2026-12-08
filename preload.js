@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('recut', {
   native: true,
   caps: () => ipcRenderer.invoke('ff:caps'),
   put: (name, chunk, append) => ipcRenderer.invoke('ff:put', name, chunk, append),
+  link: (name, src, size) => ipcRenderer.invoke('ff:link', name, src, size),
+  workFree: () => ipcRenderer.invoke('ff:free'),
   size: name => ipcRenderer.invoke('ff:size', name),
   read: (name, off, len) => ipcRenderer.invoke('ff:read', name, off, len),
   del: name => ipcRenderer.invoke('ff:del', name),
@@ -39,6 +41,8 @@ contextBridge.exposeInMainWorld('recut', {
   rec: { open: (p, base, ext) => ipcRenderer.invoke('rec:open', p, base, ext), write: (id, buf) => ipcRenderer.invoke('rec:write', id, buf), close: id => ipcRenderer.invoke('rec:close', id) },
   wd: { good: w => ipcRenderer.invoke('wd:good', w), canary: r => ipcRenderer.invoke('wd:canary', r), openDir: () => ipcRenderer.invoke('wd:openDir'), beat: b => ipcRenderer.invoke('wd:beat', b), log: (what, o) => ipcRenderer.invoke('wd:log', what, o), info: () => ipcRenderer.invoke('wd:info'), armPick: () => ipcRenderer.invoke('wd:armPick'), swapRecover: (p, skip) => ipcRenderer.invoke('fs:swapRecover', p, skip) },
   locateDir: (name, probes) => ipcRenderer.invoke('fs:locateDir', name, probes),
+  pickDir: () => ipcRenderer.invoke('fs:pickDir'),
+  mkdirp: (root, sub) => ipcRenderer.invoke('fs:mkdirp', root, sub),
   pathOf: file => { try { return webUtils.getPathForFile(file) || ''; } catch (_) { return ''; } },
   bg: {
     settings: s => ipcRenderer.invoke('bg:settings', s),
