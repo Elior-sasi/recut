@@ -648,6 +648,7 @@ function chCard(I) {
       c.appendChild(el('div', 's', hm(I.now.start) + '-' + hm(I.now.end) + (I.next ? ' · אחר כך: ' + I.next.title : '')));
       const pr = el('div', 'chbar'); pr.setAttribute('aria-hidden', 'true'); const f = el('i'); f.style.width = Math.max(0, Math.min(100, (Date.now() - I.now.start) / (I.now.end - I.now.start) * 100)) + '%'; pr.appendChild(f); c.appendChild(pr);
     } else c.appendChild(el('div', 's', 'אין בלוח מה משודר עכשיו בערוץ הזה'));
+  } else if (I.page) { top.appendChild(el('span', '', 'לא בצפייה בערוץ')); c.appendChild(top); c.appendChild(el('div', 's', 'האפליקציה בטלוויזיה מראה תפריט או עמוד'));
   } else { top.appendChild(el('span', '', 'ערוץ לא מזוהה')); c.appendChild(top); c.appendChild(el('div', 's', 'בחר את הערוץ, ו-Recut ילמד את הלוגו שלו ויזהה אותו מעכשיו לבד')); }
   const sel = el('select', 'chsel'); sel.setAttribute('aria-label', 'בחר את הערוץ שעל המסך');
   sel.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: I.known ? 'ערוץ אחר…' : 'בחר ערוץ…' }));

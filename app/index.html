@@ -5405,6 +5405,7 @@ if (NATIVE_APP) (() => {
   }
   let chInfo = null, chInfoT = 0;
   async function chInfoNow() {
+    if (chPage) { chInfo = { known: false, page: true }; return chInfo; }
     const r = await chProgs().catch(() => null);
     if (!r) { chInfo = { known: false }; return chInfo; }
     const ch = (await chList()).find(x => String(x.num) === String(r.c.num));
@@ -5434,6 +5435,20 @@ if (NATIVE_APP) (() => {
   }
   window.__recutRecProgram = recProgram;
   // the picture: every 6s from an open capture card - learn the logo of a known channel, spot a switch made with the remote
+  // the TV app showing a menu / a page, not a channel (Elior 8.12: STING+'s home menu was taken for "0 · yes+ Love" by a logo
+  // learnt off such a screen): read over ADB, at most every 20s, only when it matters
+  let pageAt = 0, pageNow = false, chPage = false, pageLook = 0;
+  const PAGE_IDS = /widget_(main_hub_menu_item_text|horizontal_container|search|actionmenu|suggestion)|oneLineTitle|actionButton|keshetEpisode|lb_search_text_editor/;
+  async function tvOnPage() {
+    if (!window.__recutAdbOn || !R.tv || !R.tv.ui || typeof uiRead !== 'function') return false;
+    if (Date.now() - pageAt < 20000) return pageNow;
+    pageAt = Date.now();
+    const u = await uiRead(undefined).catch(() => null);
+    pageNow = !!(u && u.nodes.some(n => PAGE_IDS.test(n.id || '')));
+    return pageNow;
+  }
+  window.__recutChPage = () => chPage;
+  window.__recutTvOnPage = () => { pageAt = 0; return tvOnPage(); }; // test/remote.js
   let learnFor = null, misses = 0, lastHit = '';
   async function chWatch() {
     const src = sources.find(x => x.kind === 'hdmi' && x.card && x.card.isConnected);
@@ -5442,6 +5457,17 @@ if (NATIVE_APP) (() => {
     let s; try { s = LOGO.sample(v, v.videoWidth, v.videoHeight); } catch (_) { return; }
     if (s.lum < 18) return; // black between programmes / a switch
     const logos = LS.get('recutLogos', {}), c = chNow(), m = LOGO.match(s, logos);
+    const wantsLearn = c && !c.unsure && (c.by === 'tune' || c.by === 'manual') && (!logos[c.num] || c.by === 'manual');
+    if (m.num || wantsLearn || Date.now() - pageLook > 60000) {
+      pageLook = Date.now();
+      const pg = await tvOnPage();
+      if (pg !== chPage) { chPage = pg; chInfoSoon(); }
+      if (pg) {
+        // a logo that "matched" a menu / page was learnt off one - forget it; nothing is learnt or guessed here
+        if (m.num && logos[m.num]) { delete logos[m.num]; LS.set('recutLogos', logos); }
+        lastHit = ''; learnFor = null; return;
+      }
+    }
     if (m.num) {
       misses = 0;
       // seen twice in a row and not what Recut thinks is on: switched with the remote
@@ -5483,7 +5509,7 @@ if (NATIVE_APP) (() => {
         info.appendChild(el('span', 'chname', (I.name || 'ערוץ ' + I.num) + ' · ' + (I.unsure ? 'לא בטוח - הלוגו לא נראה כבר כמה דקות' : BY[I.by] || '')));
         if (I.now) info.appendChild(el('div', 'chprog', 'עכשיו: ' + I.now.title + ' · ' + hhmm(I.now.start) + '-' + hhmm(I.now.end) + (I.next ? ' · אחר כך: ' + I.next.title : '')));
         else info.appendChild(el('div', 'chprog', 'אין בלוח מה משודר עכשיו בערוץ הזה'));
-      } else info.appendChild(el('span', 'chname', 'ערוץ לא מזוהה - בחר אותו, ו-Recut ילמד את הלוגו שלו'));
+      } else info.appendChild(el('span', 'chname', I.page ? 'לא בצפייה בערוץ - האפליקציה בטלוויזיה מראה תפריט או עמוד' : 'ערוץ לא מזוהה - בחר אותו, ו-Recut ילמד את הלוגו שלו'));
       row.appendChild(info);
       const acts = el('div', 'chacts');
       if (!rec && I.known && I.now) {
@@ -10959,6 +10985,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 26, when: '8.12', items: ['זיהוי הערוץ: כשהאפליקציה בטלוויזיה מראה תפריט או עמוד (לא ערוץ), כתוב "לא בצפייה בערוץ" ולא ניחוש. לוגו שנלמד בטעות ממסך כזה נמחק לבד, ולוגואים נלמדים רק מערוץ אמיתי'] },
     { id: 25, when: '8.12', items: ['שמירת פרק לא מעתיקה יותר את כל ההקלטה לתיקייה זמנית - חוסך מקום בגודל ההקלטה. תיקיות זמניות שנשארו מסגירה לא מסודרת נמחקות כש-Recut נפתח', 'בדיקת מקום לפני כל שמירה: כשאין מקום מופיעה הודעה בעברית כמה חסר, הפרק נשאר ברשימה עם "נסה שוב", ו-Recut שומר אותו לבד כשמתפנה מקום', 'התראות (גם לטלפון) בכל ירידה: 20, 10, 5 ו-2 ג\'יגה. בזמן הקלטה: אזהרה ב-3 ג\'יגה, וב-0.6 ג\'יגה ההקלטה נעצרת מסודר ומה שהוקלט נשמר', 'הגדרות ← מקום בדיסק: תיקייה חלופית - פרק שלא נכנס לתיקיית השמירה נשמר בה'] },
     { id: 24, when: '8.12', items: ['Recut יודע איזה ערוץ על המסך גם כשלא מקליטים: לפי הערוץ שהוא החליף אליו, או לפי הלוגו בפינה (הוא לומד את הלוגו של כל ערוץ שהוא רואה). ערוץ שהוא עוד לא מכיר - בוחרים אותו פעם אחת', 'בטלפון ובמחשב: הערוץ, מה משודר ומה אחר כך, וכפתור "הקלט את התוכנית עד…" (כולל המרווח אחרי הסוף לקרדיטים) לצד "הקלט בלי סוף מתוכנן"'] },
     { id: 23, when: '8.12', items: ['בדיקת הסוף לא חותכת יותר קרדיטים שהם לוגואים לבנים על רקע שחור ("הדרך של נועה" ב-FREE TV) - החיתוך רק בשחור האמיתי לפני העמוד של האפליקציה. אותו דבר בבדיקת ההתחלה'] },
