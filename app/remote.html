@@ -14,7 +14,13 @@
 <title>Recut</title>
 <!-- design direction from unslop by Damir Sokolovsky (@heydamir), CC BY 4.0 -->
 <style>
-.vdres{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.vdres button{width:100%;padding:4px;border-radius:10px;background:var(--raised);border:1px solid var(--line);text-align:start;color:inherit;font:inherit}.vdres img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;display:block;background:var(--line)}.vdres .n{display:block;font-size:.9em;margin-top:4px}.vdres .y{display:block;font-size:.8em;opacity:.75}
+.vdres{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(9.5em,100%),1fr));gap:10px}
+/* Elior 9.12: the global button style (inline-flex, a row) laid the poster beside the words - each result is a column now; 2 across, 1 with big text */
+#vdRes button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;width:100%;height:100%;min-height:0;padding:6px;border-radius:12px;background:var(--raised);border:1px solid var(--line);text-align:start;color:inherit;font:inherit;white-space:normal}
+#vdRes img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;display:block;background:var(--line);flex:none}
+#vdRes img.wide{aspect-ratio:16/9}
+#vdRes .n{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:.9375rem;font-weight:600;line-height:1.3;margin-top:6px}
+#vdRes .y{display:block;font-size:.8125rem;color:var(--t2);margin-top:2px}
 .vdchips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.vdchips button{min-height:44px;padding:0 14px;border-radius:10px;background:var(--raised);border:1px solid var(--line);color:inherit;font:inherit}.vdchips button[aria-pressed=true]{outline:2px solid #6ea8ff}
 .svt{font:inherit;font-size:14px;min-height:44px;padding:4px 12px;border-radius:999px;border:1px solid;background:transparent;white-space:nowrap}.svt.s{color:#c4bfff;border-color:#7f77dd}.svt.w{color:#7fe0bd;border-color:#1d9e75}.svt.n{color:var(--dim);border-color:var(--line)}@media (prefers-color-scheme: light){.svt.s{color:#3c3489}.svt.w{color:#085041}}#vdFTag[hidden],#vdSplit:empty{display:none}
 .vdeps{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;max-height:50vh;overflow:auto}.vdeps li{display:flex;align-items:center;gap:10px;padding:10px;border-bottom:1px solid var(--line);min-height:48px}.vdeps li:last-child{border-bottom:0}.vdeps input{width:24px;height:24px;flex:0 0 auto}.vdeps label{flex:1}.vdeps .st{font-size:.8em}.vdeps .ok{color:#8fd19e}.vdeps .no{color:#e0a35c}
@@ -1065,14 +1071,14 @@ async function vdWebFind(live) {
   for (const s of ser) {
     const li = el('li'), b = el('button'); b.type = 'button';
     b.setAttribute('aria-label', s.title + ', סדרה, באתר של FREE TV');
-    const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (s.img) im.src = s.img; b.appendChild(im);
+    const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; im.onload = () => { if (im.naturalWidth > im.naturalHeight) im.classList.add('wide'); }; if (s.img) im.src = s.img; b.appendChild(im);
     b.appendChild(el('span', 'n', s.title)); b.appendChild(el('span', 'y', 'סדרה · FREE TV'));
     b.onclick = () => vdOpenWeb(s); li.appendChild(b); $('vdRes').appendChild(li);
   }
   for (const f of r.list) {
     const li = el('li'), b = el('button'); b.type = 'button';
     b.setAttribute('aria-label', f.title + (f.year ? ', ' + f.year : '') + (f.min ? ', ' + f.min + ' דקות' : '') + ', באתר של FREE TV');
-    const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; if (f.img) im.src = f.img; b.appendChild(im);
+    const im = document.createElement('img'); im.alt = ''; im.loading = 'lazy'; im.onload = () => { if (im.naturalWidth > im.naturalHeight) im.classList.add('wide'); }; if (f.img) im.src = f.img; b.appendChild(im);
     b.appendChild(el('span', 'n', f.title)); b.appendChild(el('span', 'y', 'סרט' + (f.year ? ' · ' + f.year : '') + (f.min ? ' · ' + f.min + ' דק\'' : '')));
     b.onclick = async () => { vdWebLive = false; ++vdWebSeq; $('vdStat').textContent = ''; await vdOpen({ media: 'movie', title: f.title, year: f.year, key: '', poster: f.img, web: true }); VD.runtime = VD.movieMin = f.min || null; if (f.min) $('vdMeta').textContent += ' · ' + f.min + ' דקות'; $('vdSvc').value = 'web'; };
     li.appendChild(b); $('vdRes').appendChild(li);
