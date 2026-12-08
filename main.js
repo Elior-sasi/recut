@@ -234,6 +234,10 @@ function setupIpc() {
   });
   // the end of a saved episode (Elior 2.12: 57/64 ended with ~3s of STING+'s show page): black breaks in the last 30s
   // (every frame, 64x36) + a PNG of the picture after the last break, for OCR in the page
+  // a black frame = nothing lit in it (Elior 8.12: "הדרך של נועה" - FREE TV's credits are white logos on black; at 64x36 with
+  // the default 98% they counted as black, the credits and the black before FREE TV's page became one black, and the end
+  // check cut at the credits' start). 320x180 and 99.95%: a logo of ~30 pixels there keeps the frame from being black
+  const BLACKF = 'scale=320:180,blackdetect=d=0.08:pix_th=0.10:pic_th=0.9995';
   ipcMain.handle('ff:tail', async (_e, file) => {
     try {
       if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
@@ -242,7 +246,7 @@ function setupIpc() {
       const dm = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(pr); const dur = dm ? +dm[1] * 3600 + +dm[2] * 60 + +dm[3] : 0;
       if (!dur) return { ok: false, err: 'no duration' };
       const from = Math.max(0, dur - 30);
-      const v = await run(['-ss', String(from), '-an', '-i', file, '-vf', 'scale=64:36,blackdetect=d=0.08:pix_th=0.10', '-f', 'null', '-']);
+      const v = await run(['-ss', String(from), '-an', '-i', file, '-vf', BLACKF, '-f', 'null', '-']);
       const blacks = [];
       for (const m of v.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) blacks.push({ s: from + +m[1], e: from + +m[2] });
       const last = blacks.filter(b => b.e < dur - 0.5).pop();
@@ -332,7 +336,7 @@ function setupIpc() {
     try {
       if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
       const run = (args, bin) => new Promise(res => { let out = ''; const p = spawn(bin || FF, bin ? args : ['-hide_banner', '-nostdin', ...args], { windowsHide: true }); p.stdout.on('data', d => { out += d.toString(); }); p.stderr.on('data', d => { if (!bin) { out += d.toString(); if (out.length > 2e6) out = out.slice(-1e6); } }); p.on('error', () => res('')); p.on('close', () => res(out)); });
-      const v = await run(['-t', '90', '-an', '-i', file, '-vf', 'scale=64:36,blackdetect=d=0.08:pix_th=0.10', '-f', 'null', '-']);
+      const v = await run(['-t', '90', '-an', '-i', file, '-vf', BLACKF, '-f', 'null', '-']);
       const blacks = []; for (const m of v.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)) blacks.push({ s: +m[1], e: +m[2] });
       const k = await run(['-skip_frame', 'nokey', '-t', '95', '-an', '-i', file, '-map', '0:v:0', '-vf', 'showinfo', '-f', 'null', '-']); // ffprobe isn't shipped
       const keys = [...k.matchAll(/pts_time:([\d.]+)/g)].map(m => +m[1]).filter(x => isFinite(x)).sort((a, b) => a - b);
