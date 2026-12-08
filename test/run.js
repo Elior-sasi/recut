@@ -169,6 +169,12 @@ app.whenReady().then(() => setTimeout(async () => {
   try { fs.unlinkSync(TL); } catch (_) {}
   console.log('TAIL', tail);
   if (tail !== '82|75|6|true|true,true,false|true|75') bad.push('tail ' + tail);
+  // disk space (Elior 8.12): a recording on disk goes to the engine as a hard link (no copy); a wrong size is refused; ENOSPC → Hebrew
+  const LK = path.join(require('os').tmpdir(), 'recut-link-' + Date.now() + '.bin'); fs.writeFileSync(LK, Buffer.alloc(1234, 7));
+  const lk = await win.webContents.executeJavaScript(`(async () => { const a = await window.recut.link('lk.bin', ${JSON.stringify(LK)}, 1234), b = await window.recut.link('lk2.bin', ${JSON.stringify(LK)}, 99), n = await window.recut.size('lk.bin'), f = await window.recut.workFree(); await window.recut.del('lk.bin'); return [a, b, n, f > 0].join('|'); })()`).catch(e => 'ERR ' + e.message);
+  try { fs.unlinkSync(LK); } catch (_) {}
+  console.log('LINK', lk);
+  if (lk !== 'true|false|1234|true') bad.push('link ' + lk);
   // credits = white logos on black (Elior 8.12, "הדרך של נועה" on FREE TV): they stay - the cut is the real black before the page
   const TC = path.join(require('os').tmpdir(), 'recut-cred-' + Date.now() + '.mp4');
   execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=20', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=10,drawbox=x=150:y=80:w=24:h=10:color=white:t=fill', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=0.6', '-f', 'lavfi', '-i', 'color=0x3060a0:s=320x180:r=25:d=6', '-filter_complex', '[0][1][2][3]concat=n=4:v=1:a=0', '-c:v', 'libx264', '-g', '25', TC]);

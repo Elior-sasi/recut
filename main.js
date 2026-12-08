@@ -47,6 +47,18 @@ const safe = n => {
   return path.join(WORK, b);
 };
 function cleanup() { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch (_) {} }
+// workspaces left by a Recut that didn't close normally (a crash, an update, power) - Elior 8.12: one from 3.12 held 2.1GB
+// on a full disk. Only Recut's own "recut-XXXXXX" folders, never this run's; 20s after start
+setTimeout(() => {
+  try {
+    const T = os.tmpdir();
+    for (const n of fs.readdirSync(T)) {
+      if (!/^recut-[A-Za-z0-9]{6}$/.test(n)) continue;
+      const d = path.join(T, n); if (d === WORK) continue;
+      try { if (fs.statSync(d).isDirectory()) fs.rmSync(d, { recursive: true, force: true }); } catch (_) {}
+    }
+  } catch (_) {}
+}, 20000).unref();
 
 /* ---------- encoder capability probe ---------- */
 let capsPromise = null;
@@ -105,6 +117,18 @@ function setupIpc() {
       if (fs.existsSync(f)) fs.unlinkSync(f);
       return { ok: true };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
+  // a second folder for when the save disk is full (Elior 8.12): picked by path, so Recut knows its drive and free space
+  ipcMain.handle('fs:pickDir', async e => {
+    const { dialog, BrowserWindow: BW } = require('electron');
+    const r = await dialog.showOpenDialog(BW.fromWebContents(e.sender), { title: 'תיקייה חלופית לשמירה כשהדיסק מלא', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0];
+  });
+  ipcMain.handle('fs:mkdirp', (_e, root, sub) => {
+    try {
+      const d = path.join(String(root), ...String(sub || '').split('/').filter(Boolean).map(x => x.replace(/[\\:*?"<>|]/g, '_')));
+      fs.mkdirSync(d, { recursive: true }); return d;
+    } catch (_) { return ''; }
   });
   ipcMain.handle('fs:locateDir', (_e, name, probes) => {
     const ok = d => { try { return (probes || []).length > 0 && probes.every(p => { const st = fs.statSync(path.join(d, p.rel)); return st.isFile() && (!p.size || st.size === p.size); }); } catch (_) { return false; } };
@@ -174,6 +198,18 @@ function setupIpc() {
   ipcMain.handle('rec:close', (_e, id) => { const r = recFiles.get(id); if (!r) return { ok: false }; recFiles.delete(id); try { fs.fsyncSync(r.fd); } catch (_) {} try { fs.closeSync(r.fd); } catch (_) {} return { ok: true, size: r.size, name: path.basename(r.full) }; });
   ipcMain.handle('fs:regrant', e => e.sender.executeJavaScript('window.__recutRegrant ? window.__recutRegrant() : "none"', true).catch(err => 'err ' + (err && err.message)));
   ipcMain.handle('ff:caps', () => (capsPromise = capsPromise || probeCaps()));
+  // a recording that is already a file on disk goes to the engine as a hard link - no copy, no extra space (Elior 8.12:
+  // saving copied a multi-GB recording into the workspace and the disk ran out). Same size required, so a wrong guess of
+  // the path never feeds the engine another file; another drive / a cloud placeholder → false and the page copies
+  ipcMain.handle('ff:link', (_e, name, src, size) => {
+    try {
+      const st = fs.statSync(String(src || ''));
+      if (!st.isFile() || st.size !== size) return false;
+      const p = safe(name); try { fs.unlinkSync(p); } catch (_) {}
+      fs.linkSync(src, p); return true;
+    } catch (_) { return false; }
+  });
+  ipcMain.handle('ff:free', () => { try { const st = fs.statfsSync(WORK); return st.bavail * st.bsize; } catch (_) { return null; } });
   ipcMain.handle('ff:put', (_e, name, chunk, append) => {
     const p = safe(name);
     if (append) fs.appendFileSync(p, Buffer.from(chunk)); else fs.writeFileSync(p, Buffer.from(chunk));

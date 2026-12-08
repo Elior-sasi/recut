@@ -784,6 +784,8 @@ html[data-theme=light] .card{background:#ffffff}
       <div class="tvnote" id="dkFree" role="status"></div>
       <label class="tvchk"><input type="checkbox" id="sRawAuto"> למחוק אוטומטית הקלטה גולמית <input type="number" id="sRawDays" min="0" max="60" style="width:64px" aria-label="אחרי כמה ימים"> ימים אחרי ששמרת ממנה פרקים</label>
       <div class="tvrow"><label>להתריע כשנשארים פחות מ- <input type="number" id="sLowGb" min="1" max="2000" style="width:80px" aria-label="סף התראה בג'יגה"> GB פנויים</label></div>
+      <div class="tvrow"><button class="btn" id="altPick">📁 תיקייה חלופית כשהדיסק מלא…</button><button class="btn" id="altClear" hidden>הסר</button></div>
+      <div class="tvnote" id="altStat" role="status" aria-live="polite"></div>
       <div class="tvrow"><button class="btn" id="dupFind">חפש פרקים כפולים</button></div>
       <div id="dupStat" class="tvnote" role="status" aria-live="polite"></div><ul id="dupList" style="list-style:none;margin:0;padding:0"></ul>
       <div class="tvrow"><button class="btn" id="dkShow">הצג הקלטות גולמיות</button><button class="btn" id="dkCleanUsed">מחק את כל מה שכבר נשמר ממנו</button></div>
@@ -1266,6 +1268,15 @@ async function saveOut(blob, name, dirOk, ask, onPath) {
       if (v === 'cancel') return 'cancel';
       if (v === 'keep') name = alt;
     } else name = alt;
+    // the save folder's disk can't take it: the second folder (settings → מקום בדיסק) if it can, else a clear message
+    if (NATIVE && window.recut && window.recut.bg && window.recut.bg.diskFree) {
+      const sp = await savePath().catch(() => ''), mf = sp ? await window.recut.bg.diskFree(sp).catch(() => null) : null;
+      if (mf != null && mf < blob.size + 300e6) {
+        const ad = localStorage.getItem('recutAltDir') || '', af = ad ? await window.recut.bg.diskFree(ad).catch(() => null) : null;
+        if (ad && af != null && af > blob.size + 300e6 && /\.(mp4|webm)$/i.test(name)) return saveAlt(blob, full, name, sub, ad, onPath);
+        throw noSpaceErr(blob.size + 300e6, mf, 'בתיקיית השמירה');
+      }
+    }
     lastSavedName = name;
     const fh = await dir.getFileHandle(name, { create: true });
     const w = await fh.createWritable();
@@ -1277,6 +1288,23 @@ async function saveOut(blob, name, dirOk, ask, onPath) {
   return (await saveBlobDialog(blob, name)) ? 'dialog' : 'cancel';
 }
 
+async function saveAlt(blob, full, name, sub, root, onPath) {
+  const R = window.recut, d = await R.mkdirp(root, sub);
+  if (!d) throw new Error('לא הצלחתי ליצור תיקייה בתיקייה החלופית');
+  const m = /^(.*)\.(\w+)$/.exec(name);
+  const o = await R.rec.open(d, m[1], m[2].toLowerCase());
+  if (!o || !o.ok) throw new Error('לא הצלחתי לכתוב לתיקייה החלופית' + (o && o.err ? ': ' + o.err : ''));
+  try {
+    for (let off = 0; off < blob.size; off += 32e6) {
+      if (!await R.rec.write(o.id, new Uint8Array(await blob.slice(off, off + 32e6).arrayBuffer()))) throw new Error('הכתיבה לתיקייה החלופית נכשלה');
+    }
+  } finally { await R.rec.close(o.id); }
+  lastSavedName = o.name;
+  try { const ep = parseEpName(full); if (ep) window.__recutHaveAdd && window.__recutHaveAdd(ep); } catch (_) {}
+  try { if (window.__recutAfterSave) window.__recutAfterSave({ altPath: o.path }, sub ? full : o.name, sub, null, onPath); } catch (_) {}
+  try { window.__recutNotify && window.__recutNotify('Recut - נשמר בתיקייה החלופית', 'הדיסק של תיקיית השמירה כמעט מלא, אז "' + o.name + '" נשמר ב-' + d); } catch (_) {}
+  return 'folder';
+}
 /* ---------- ffmpeg (loaded on first export) ---------- */
 let ffmpeg = null, ffmpegLoading = null, curProgFill = null, curProgText = null, curProgStart = 0, lastFFLog = '';
 const FF_CDNS = [
@@ -1443,7 +1471,25 @@ function makeNativeClient() {
     deleteFile: path => R.del(path)
   };
 }
+/* ---------- disk space (Elior 8.12: saves failed with "ff:put … ENOSPC" - the recording was copied into the workspace on a full disk) ---------- */
+const GBs = b => (Math.max(0, b) / 1e9).toFixed(1);
+function noSpaceErr(need, free, where) {
+  const e = new Error('אין מספיק מקום ' + (where || 'בדיסק') + ': חסרים ' + GBs(need - free) + ' ג\'יגה (פנויים ' + GBs(free) + '). פנה מקום - השמירה תנסה שוב לבד');
+  e.noSpace = true; e.need = need; return e;
+}
+function spaceMsg(e) {
+  if (e && e.noSpace) return e.message;
+  if (/ENOSPC|no space left/i.test(String(e && e.message || e))) return 'הדיסק התמלא באמצע השמירה. פנה מקום - השמירה תנסה שוב לבד';
+  return '';
+}
 async function ffPut(ff, name, blob) {
+  // a recording that is a file on disk: linked, not copied (no extra space); a copy only when it fits
+  if (ff.native && blob && blob.size > 64e6 && window.recut && window.recut.link) {
+    let src = ''; try { src = await diskPathOf(blob, blob.name || ''); } catch (_) {}
+    if (src && await window.recut.link(name, src, blob.size).catch(() => false)) return;
+    const free = await window.recut.workFree().catch(() => null);
+    if (free != null && free < blob.size + 512e6) throw noSpaceErr(blob.size + 512e6, free);
+  }
   if (ff.writeBlob) return ff.writeBlob(name, blob);
   return ff.writeFile(name, new Uint8Array(await blob.arrayBuffer()));
 }
@@ -2020,6 +2066,13 @@ function addToQueue(name, job, secs) {
   qRefresh(); qPersist();
   qpanel.classList.add('open');
 }
+// episodes that failed for lack of space are saved again by themselves once there is room (checked every minute)
+setInterval(async () => {
+  const btn = document.getElementById('qsaveall'); if (!btn || btn.disabled || !window.recut || !window.recut.workFree) return;
+  const wait = queue.filter(i => i.status === 'error' && i.noSpace); if (!wait.length) return;
+  const free = await window.recut.workFree().catch(() => null); if (free == null) return;
+  if (free > Math.max(...wait.map(i => i.noSpace))) { qstatusEl.textContent = 'התפנה מקום בדיסק - ממשיך לשמור'; btn.click(); }
+}, 60000);
 document.getElementById('qsaveall').onclick = async () => {
   const btn = document.getElementById('qsaveall');
   const items = queue.filter(i => i.status === 'pending' || i.status === 'error');
@@ -2036,6 +2089,10 @@ document.getElementById('qsaveall').onclick = async () => {
     item.status = 'encoding';
     try {
       curProgFill = bar; curProgText = pc; curProgStart = performance.now();
+      if (NATIVE && window.recut.workFree) { // the episode is made in the workspace and then copied to the folder: room for both
+        const wf = await window.recut.workFree().catch(() => null), need = (item.secs || 0) * 0.8e6 * 2 + 300e6;
+        if (wf != null && wf < need) throw noSpaceErr(need, wf);
+      }
       const out = await processTrim(item.job, { status: m => { st.textContent = m; } });
       if (outDir && dirOk) {
         st.textContent = 'שומר...';
@@ -2056,7 +2113,7 @@ document.getElementById('qsaveall').onclick = async () => {
         });
         rawUsed(item.job.blob);
         if (!/Drive/.test(st.textContent)) st.textContent = savedTxt;
-        item.status = 'done'; bar.style.width = '100%'; done++;
+        item.status = 'done'; item.noSpace = 0; bar.style.width = '100%'; done++; { const rb = item.el.querySelector('.qretry'); if (rb) rb.remove(); }
       } else {
         // no fixed folder: offer a per-episode Save-As button (needs a fresh click)
         item.out = out;
@@ -2071,8 +2128,11 @@ document.getElementById('qsaveall').onclick = async () => {
         item.status = 'done'; bar.style.width = '100%'; done++;
       }
     } catch (e) {
-      st.textContent = '❌ ' + (fsGoneMsg(e) || e.message || e);
+      const sm = spaceMsg(e);
+      st.textContent = '❌ ' + (sm || fsGoneMsg(e) || e.message || e);
       item.status = 'error';
+      item.noSpace = sm ? (e.need || (item.job.blob ? item.job.blob.size : 0) + 1e9) : 0; // tried again by itself once there's room
+      if (!item.el.querySelector('.qretry')) { const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'btn qretry'; rb.style.cssText = 'margin-top:6px;min-height:36px'; rb.textContent = 'נסה שוב'; rb.setAttribute('aria-label', 'נסה שוב לשמור את ' + item.name); rb.onclick = () => { rb.remove(); document.getElementById('qsaveall').click(); }; item.el.appendChild(rb); }
     } finally { curProgFill = null; curProgText = null; qPersist(); }
   }
   try { window.recut && window.recut.bg.busy && window.recut.bg.busy(false); } catch (_) {}
@@ -9882,6 +9942,17 @@ if (NATIVE_APP) (() => {
     return [...groups.values()].filter(g => g.length > 1).map(g => g.sort((a, b) => a.t - b.t));
   }
   window.__recutFindDups = findDups;
+  // the second folder (Elior 8.12): a finished episode goes there when the save folder's disk can't take it
+  const altShow = async () => {
+    const d = localStorage.getItem('recutAltDir') || '';
+    $('altClear').hidden = !d;
+    if (!d) { $('altStat').textContent = 'אין תיקייה חלופית. כשהדיסק מלא, פרק שלא נכנס יחכה ברשימת השמירה עד שיתפנה מקום.'; return; }
+    const f = R.bg && R.bg.diskFree ? await R.bg.diskFree(d).catch(() => null) : null;
+    $('altStat').textContent = 'תיקייה חלופית: ' + d + (f != null ? ' · פנויים ' + GBs(f) + ' ג\'יגה' : '') + '. פרק שלא נכנס לתיקיית השמירה יישמר כאן (ומשם ל-Drive כרגיל).';
+  };
+  $('altPick').onclick = async () => { if (!R.pickDir) return; const d = await R.pickDir(); if (d) { localStorage.setItem('recutAltDir', d); } altShow(); };
+  $('altClear').onclick = () => { localStorage.removeItem('recutAltDir'); altShow(); };
+  setTimeout(altShow, 1500);
   if ($('dupFind')) $('dupFind').onclick = async () => {
     const st = $('dupStat'), ul = $('dupList'); ul.textContent = '';
     if (!outDir || !(await dirReady().catch(() => false))) { st.textContent = 'לא נבחרה תיקיית שמירה'; return; }
@@ -9935,13 +10006,29 @@ if (NATIVE_APP) (() => {
     const free = await R.bg.diskFree(p); if (free == null) return;
     if (!$('paneSet').hidden) renderDisk(free);
     const day = new Date().toDateString();
-    if (free < cfg.lowGb * 1e9 && LS.get('recutLowWarn', '') !== day) {
-      LS.set('recutLowWarn', day);
+    // a warning at each step down (Elior 8.12: one warning a day at 20GB said nothing more on the way to a full disk) - to the phone too
+    const lvl = [cfg.lowGb, 10, 5, 2].filter((v, i, A) => v > 0 && A.indexOf(v) === i).sort((x, y) => x - y).find(v => free < v * 1e9);
+    if (lvl && LS.get('recutLowWarn', '') !== day + ':' + lvl) {
+      LS.set('recutLowWarn', day + ':' + lvl);
       const used = raws.filter(r => r.used), sz = used.reduce((t, r) => t + (r.size || 0), 0);
       notify('Recut - הדיסק מתמלא', 'נשארו ' + gbs(free) + '.' + (used.length ? ' אפשר לפנות ' + gbs(sz) + ' מ-' + used.length + ' הקלטות גולמיות שכבר שמרת מהן פרקים (📺 ← הגדרות ← מקום בדיסק).' : ''));
     }
   }
-  setInterval(diskTick, 10 * 60e3); setTimeout(diskTick, 60e3);
+  setInterval(diskTick, 2 * 60e3); setTimeout(diskTick, 60e3);
+  // while recording: warn when the disk is getting full, and stop in order before it is (what was recorded stays)
+  let recDiskWarn = 0;
+  setInterval(async () => {
+    const recs = sources.filter(x => x.recording && x.recording()); if (!recs.length) { recDiskWarn = 0; return; }
+    const p = window.__recutDiskPath; if (!p || !R.bg.diskFree) return;
+    const free = await R.bg.diskFree(p).catch(() => null); if (free == null) return;
+    if (free < 0.6e9) {
+      for (const x of recs) { try { x.stop(); } catch (_) {} }
+      notify('Recut - ההקלטה נעצרה: הדיסק מלא', 'נשארו ' + gbs(free) + ' בדיסק, אז עצרתי את ההקלטה לפני שהקובץ ייפגם. מה שהוקלט נשמר. פנה מקום כדי להקליט שוב.');
+    } else if (free < 3e9 && Date.now() - recDiskWarn > 15 * 60e3) {
+      recDiskWarn = Date.now();
+      notify('Recut - הדיסק מתמלא בזמן הקלטה', 'נשארו ' + gbs(free) + ' - בערך ' + Math.max(1, Math.round((free - 0.6e9) / 0.6e6 / 60)) + ' דקות הקלטה. ב-0.6 ג\'יגה ההקלטה תיעצר לבד.');
+    }
+  }, 30000);
   async function renderDisk(free) {
     await pruneRaws();
     const p = window.__recutDiskPath;
@@ -10337,7 +10424,7 @@ if (NATIVE_APP) (() => {
     try { await afterSave(...a); } catch (e) { notify('Recut - השליחה ל-Drive נכשלה', (a[1] || '') + ': ' + (e && e.message || e)); }
   };
   const afterSave = async (fh, name, sub, dir, onPath) => {
-    let p = ''; try { const f = await fh.getFile(); p = await diskPathOf(f, (sub ? sub + '/' : '') + f.name); } catch (_) {}
+    let p = fh && fh.altPath || ''; if (!p) try { const f = await fh.getFile(); p = await diskPathOf(f, (sub ? sub + '/' : '') + f.name); } catch (_) {}
     if (!p) { if (R.drive && cfg.drive) throw new Error('לא מצאתי את מיקום הקובץ במחשב'); return; }
     try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
     if (!window.__recutDiskPath) window.__recutDiskPath = p;
@@ -10872,6 +10959,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 25, when: '8.12', items: ['שמירת פרק לא מעתיקה יותר את כל ההקלטה לתיקייה זמנית - חוסך מקום בגודל ההקלטה. תיקיות זמניות שנשארו מסגירה לא מסודרת נמחקות כש-Recut נפתח', 'בדיקת מקום לפני כל שמירה: כשאין מקום מופיעה הודעה בעברית כמה חסר, הפרק נשאר ברשימה עם "נסה שוב", ו-Recut שומר אותו לבד כשמתפנה מקום', 'התראות (גם לטלפון) בכל ירידה: 20, 10, 5 ו-2 ג\'יגה. בזמן הקלטה: אזהרה ב-3 ג\'יגה, וב-0.6 ג\'יגה ההקלטה נעצרת מסודר ומה שהוקלט נשמר', 'הגדרות ← מקום בדיסק: תיקייה חלופית - פרק שלא נכנס לתיקיית השמירה נשמר בה'] },
     { id: 24, when: '8.12', items: ['Recut יודע איזה ערוץ על המסך גם כשלא מקליטים: לפי הערוץ שהוא החליף אליו, או לפי הלוגו בפינה (הוא לומד את הלוגו של כל ערוץ שהוא רואה). ערוץ שהוא עוד לא מכיר - בוחרים אותו פעם אחת', 'בטלפון ובמחשב: הערוץ, מה משודר ומה אחר כך, וכפתור "הקלט את התוכנית עד…" (כולל המרווח אחרי הסוף לקרדיטים) לצד "הקלט בלי סוף מתוכנן"'] },
     { id: 23, when: '8.12', items: ['בדיקת הסוף לא חותכת יותר קרדיטים שהם לוגואים לבנים על רקע שחור ("הדרך של נועה" ב-FREE TV) - החיתוך רק בשחור האמיתי לפני העמוד של האפליקציה. אותו דבר בבדיקת ההתחלה'] },
     { id: 22, when: '8.12', items: ['בטלפון, בספרייה: פרקים שנשמרו בתיקיות של הסדרה ("בורוטו/עונה 1/פרק 4") מקובצים שוב לפי סדרה ועונה, עם הפרקים החסרים (קודם כולם נפלו ל"קבצים אחרים")', 'שם ארוך של קובץ תופס עד שתי שורות ליד תמונה קטנה, והכפתורים ברוחב מלא מתחת. קורא המסך מקריא את השם המלא'] },
