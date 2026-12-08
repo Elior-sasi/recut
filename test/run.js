@@ -169,6 +169,13 @@ app.whenReady().then(() => setTimeout(async () => {
   try { fs.unlinkSync(TL); } catch (_) {}
   console.log('TAIL', tail);
   if (tail !== '82|75|6|true|true,true,false|true|75') bad.push('tail ' + tail);
+  // credits = white logos on black (Elior 8.12, "הדרך של נועה" on FREE TV): they stay - the cut is the real black before the page
+  const TC = path.join(require('os').tmpdir(), 'recut-cred-' + Date.now() + '.mp4');
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=20', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=10,drawbox=x=150:y=80:w=24:h=10:color=white:t=fill', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25:d=0.6', '-f', 'lavfi', '-i', 'color=0x3060a0:s=320x180:r=25:d=6', '-filter_complex', '[0][1][2][3]concat=n=4:v=1:a=0', '-c:v', 'libx264', '-g', '25', TC]);
+  const cred = await win.webContents.executeJavaScript(`(async () => { const r = await window.recut.tail(${JSON.stringify(TC)}); const b = (r.blacks || []).pop() || {}; return [Math.round(r.dur), Math.round(b.s), Math.round(r.dur - b.e)].join('|'); })()`).catch(e => 'ERR ' + e.message);
+  try { fs.unlinkSync(TC); } catch (_) {}
+  console.log('CREDITS', cred);
+  if (cred !== '37|30|6') bad.push('credits ' + cred);
   // a broadcast recorded in two pieces (the capture card dropped out): joined into one file, stream copy
   const J = path.join(require('os').tmpdir(), 'recut-join-' + Date.now());
   for (const k of ['a', 'b']) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', J + k + '.mp4']);
