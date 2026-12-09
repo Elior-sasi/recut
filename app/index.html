@@ -9870,7 +9870,7 @@ if (NATIVE_APP) (() => {
   const recSeen = new Map();
   // anything that an update restart would interrupt
   window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || webAny() || navigating > 0 || window.__recutVodHold() || !!(pendingNext && Date.now() - (pendingNext.at || 0) < 2 * 3600e3)
-    || (window.__recutFinalizing && window.__recutFinalizing()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
+    || (window.__recutFinalizing && window.__recutFinalizing()) || (window.__recutAfterBusy && window.__recutAfterBusy()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
     || queue.some(q => q.status === 'encoding' || q.status === 'pending'); // 1.12: an update installed between a split and its save and 57 / 64 were never saved
   // what happens next and when (Elior: "ספירה לאחור בין דברים")
@@ -10512,11 +10512,14 @@ if (NATIVE_APP) (() => {
   // until it's done (Elior 9.12: Recut died while writing a 2-hour film's tags - the film never got its tags, check, upload,
   // and its raw stayed). The next start runs the unfinished ones again (`afterResume`, files saved in the last 3 days)
   const PEND = { all: () => LS.get('recutAfterPend', []), set: v => LS.set('recutAfterPend', v.slice(-40)) };
+  // the self-update waits for these too (Elior 9.12: "אינאזומה 11" 6 was saved at 18:36, the update installed at 18:37 - its
+  // tags, check, Drive upload and the raw's deletion never ran)
+  let afterBusy = 0; window.__recutAfterBusy = () => afterBusy > 0;
   const afterSave = async (fh, name, sub, dir, onPath) => {
     let p = fh && fh.altPath || ''; if (!p) try { const f = await fh.getFile(); p = await diskPathOf(f, (sub ? sub + '/' : '') + f.name); } catch (_) {}
     if (!p) { if (R.drive && cfg.drive) throw new Error('לא מצאתי את מיקום הקובץ במחשב'); return; }
     PEND.set(PEND.all().filter(x => x.p !== p).concat([{ p, name, sub: sub || '', t: (fh && fh.pendT) || Date.now() }]));
-    try { return await afterSaveAt(p, name, sub, dir, onPath); } finally { PEND.set(PEND.all().filter(x => x.p !== p)); }
+    afterBusy++; try { return await afterSaveAt(p, name, sub, dir, onPath); } finally { afterBusy--; PEND.set(PEND.all().filter(x => x.p !== p)); }
   };
   async function afterResume() {
     const list = PEND.all().filter(x => Date.now() - x.t < 3 * 864e5); PEND.set(list);
@@ -11065,6 +11068,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 37, when: '9.12', items: ['העדכון האוטומטי מחכה עכשיו גם לסיום מה שקורה אחרי שמירה (תגים, בדיקה, העלאה ל-Drive). פרק 6 של "אינאזומה 11" נשמר דקה לפני עדכון, ולא הועלה ל-Drive.'] },
     { id: 36, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו (או הקלטת) מתחיל עכשיו מההתחלה - Recut מוחק קודם את "המשך בצפייה" שלו באתר. זה מה שתקע את "עולם המשאלות": הנגן חיכה בנקודת העצירה הקודמת, שהייתה בסוף הסרט, והעמוד הראה רק את הטריילר.'] },
     { id: 35, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו חלקית - Recut מחפש באתר "מההתחלה" / "המשך צפייה" ומנסה שוב 3 פעמים. אם עדיין לא מתנגן, נשמר צילום של העמוד לבדיקה.'] },
     { id: 34, when: '9.12', items: ['FREE TV בתוך Recut: "✂️ להסיר שוליים שחורים" עובד עכשיו גם בסדרות מהאתר - כל פרק נשמר בלי הפס השחור (קידוד מלא של התמונה).'] },
