@@ -5787,11 +5787,16 @@ if (NATIVE_APP) (() => {
         const minDur = o.slot ? 20 : o.dur ? Math.max(20, o.dur * 0.8) : 300;
         const ready = "new Promise(r=>{let n=0;const f=()=>{const v=" + WEB_V + ";if(v&&v.duration>" + minDur + "&&v.readyState>=2)return r(v.duration);if(++n>N)return r(0);setTimeout(f,500)};f()})";
         let dur = await C.ev(ready.replace('N', '50'));
-        if (!dur) { // the page didn't start it by itself: its watch button
-          await C.ev("(()=>{const b=[...document.querySelectorAll('button')].find(x=>/צפייה/.test(x.innerText));if(b)b.click();return !!b})()");
-          dur = await C.ev(ready.replace('N', '60'));
+        // the page didn't start it by itself (Elior 9.12, "עולם המשאלות" - recorded before, so the site keeps where it stopped;
+        // the page showed the trailer and the film never played): a "from the start" choice first, else its watch / continue button
+        const PRESS = "(re=>{const els=[...document.querySelectorAll('button,a,[role=button]')].filter(x=>x.offsetParent!==null&&!x.closest('.ui-player-preview'));const t=x=>((x.innerText||'')+' '+(x.getAttribute('aria-label')||'')).trim();const b=els.find(x=>/מההתחלה|מהתחלה|התחל מחדש|START_OVER/i.test(t(x)))||els.find(x=>re.test(t(x)));if(b){b.click();return t(b).slice(0,60)}return ''})(/צפייה|צפה|המשך|נגן|PLAY/i)";
+        let pressed = [];
+        for (let k = 0; !dur && k < 3; k++) { const p = await C.ev(PRESS).catch(() => ''); if (p) pressed.push(p); dur = await C.ev(ready.replace('N', '30')); }
+        if (!dur) {
+          const info = await C.ev("(async()=>{const vs=[...document.querySelectorAll('video')].map(v=>({cls:v.className,dur:v.duration,t:v.currentTime,paused:v.paused,ready:v.readyState,w:v.videoWidth}));const btns=[...document.querySelectorAll('button,a,[role=button]')].filter(x=>x.offsetParent!==null).map(x=>((x.innerText||'')+' | '+(x.getAttribute('aria-label')||'')).trim().slice(0,80)).filter(x=>x!=='|').slice(0,60);const dlg=[...document.querySelectorAll('[role=dialog],[class*=modal],[class*=popup]')].filter(x=>x.offsetParent!==null).map(x=>x.className+' :: '+(x.innerText||'').slice(0,300));let bm=null;try{const r=await fetch('/api/subscribers/bookmarks?type=WATCHED&platform=BROWSER',{credentials:'include'});bm=r.ok?JSON.stringify(await r.json()).slice(0,4000):r.status}catch(e){bm=String(e)}return {url:location.href,title:document.title,vs,btns,dlg,bm}})()").catch(e => ({ err: String(e) }));
+          const at = await R.web.diag?.(C.n, Object.assign({ want: o.url, minDur, pressed }, info)).catch(() => '');
+          return resolve({ ok: false, err: 'לא התחיל להתנגן באתר' + (at ? ' (נשמר צילום של העמוד לבדיקה)' : '') });
         }
-        if (!dur) return resolve({ ok: false, err: 'לא התחיל להתנגן באתר' });
         if (o.slot && (!isFinite(dur) || dur > o.dur * 2.5)) dur = o.dur; // catch-up (Elior 6.12): the guide's slot when the player's length isn't the programme's
         if (o.aborted()) return resolve({ ok: false, err: 'בוטל', aborted: true, bumped: !!(o.bumped && o.bumped()) });
         // held at 00:00 (8.12 live: the site played on by itself - the recording began with the film already running), the picture alone on the whole window
@@ -11051,6 +11056,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 35, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו חלקית - Recut מחפש באתר "מההתחלה" / "המשך צפייה" ומנסה שוב 3 פעמים. אם עדיין לא מתנגן, נשמר צילום של העמוד לבדיקה.'] },
     { id: 34, when: '9.12', items: ['FREE TV בתוך Recut: "✂️ להסיר שוליים שחורים" עובד עכשיו גם בסדרות מהאתר - כל פרק נשמר בלי הפס השחור (קידוד מלא של התמונה).'] },
     { id: 33, when: '9.12', items: ['אם Recut נסגר פתאום הוא עולה שוב מעצמו (עד 3 פעמים בחצי שעה), גם כשלא הייתה הקלטה, ומשלים מה שנקטע: תגים, בדיקה, העלאה ל-Drive ומחיקת המקור.', 'קבצים חלקיים שנשארו ("…tagging.mp4" וכו\') נמחקים לבד כש-Recut עולה.', 'כתיבת השם והפוסטר לתוך סרט ארוך כבר לא נתקעת.', 'אחרי סגירה פתאומית Recut רושם ביומן מה Windows אמר עליה (לבירור הסיבה).'] },
     { id: 32, when: '9.12', items: ['בטלפון, בכרטיס VOD: שם הפרק כבר לא נמחץ למילה בכל שורה - תגית השירות (STING+ / FREE TV) עברה מתחת לשם. "להקליט מ-" ברוחב מלא, השעה והדקות לא נחתכות עם טקסט מוגדל, ופוסטר חסר לא מראה טקסט שבור.', 'בהגדרות בטלפון: כותרת ארוכה לא נדבקת לחץ, וכפתור FREE TV לא נשבר לשתי שורות.'] },

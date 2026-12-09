@@ -76,6 +76,18 @@ function setup(arm) {
   ipcMain.handle('web:eval', (_e, code, n) => win(n).webContents.executeJavaScript(String(code), true));
   ipcMain.handle('web:nav', async (_e, url, n) => { const w = win(n); if (!/^https:\/\/web\.freetv\.tv\//.test(String(url))) throw new Error('כתובת לא צפויה'); try { await w.loadURL(String(url)); } catch (_) {} return true; });
   ipcMain.handle('web:close', (_e, n) => close(n));
+  // a recording that didn't start (Elior 9.12, "עולם המשאלות": the page showed a trailer, the film never played): a picture of the
+  // window + what the page held go to userData/web-diag/<time>.png/.json - the next live failure shows what the site put there
+  ipcMain.handle('web:diag', async (_e, n, info) => {
+    try {
+      const fs = require('fs'), path = require('path'), { app } = require('electron');
+      const dir = path.join(app.getPath('userData'), 'web-diag'); fs.mkdirSync(dir, { recursive: true });
+      const base = path.join(dir, 'web-' + new Date().toISOString().replace(/[:.]/g, '-'));
+      fs.writeFileSync(base + '.json', JSON.stringify(info || {}, null, 1));
+      if (alive(n)) { const img = await win(n).webContents.capturePage(); fs.writeFileSync(base + '.png', img.toPNG()); }
+      return base;
+    } catch (e) { return ''; }
+  });
   // the site's public answers (search, seasons) without opening a window - with the signed-in session's cookies
   ipcMain.handle('web:api', async (_e, p) => {
     p = String(p || '');
