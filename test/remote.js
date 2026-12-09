@@ -74,6 +74,12 @@ app.whenReady().then(() => setTimeout(async () => {
     const m1 = L.match(frame(21, '13', 1090, 80), logos), m2 = L.match(frame(22, '12', 60, 80), logos), m3 = L.match(frame(23, '', 0, 0), logos);
     return [a && a.k, b && b.k, m1.num, m2.num, m3.num].join(',') + '|' + [m1.v, m2.v, m3.v].map(v => v.toFixed(2)).join(',');
   })()`);
+  // channel logos have their own key (9.12: they sat in 'recutLogos' beside the programmes' logos) - moved out once
+  out.logoMove = await js(`(() => { const sv = localStorage.getItem('recutLogos'), sc = localStorage.getItem('recutChLogos');
+    localStorage.setItem('recutLogos', JSON.stringify({ 3: { k: 'tr', t: [1, 2] }, 'בורוטו': { name: 'בורוטו', mask: [1], at: 1 } })); localStorage.removeItem('recutChLogos');
+    const n = window.__recutChLogoMove(), a = Object.keys(JSON.parse(localStorage.getItem('recutLogos'))).join(), b = Object.keys(JSON.parse(localStorage.getItem('recutChLogos'))).join();
+    if (sv == null) localStorage.removeItem('recutLogos'); else localStorage.setItem('recutLogos', sv); if (sc == null) localStorage.removeItem('recutChLogos'); else localStorage.setItem('recutChLogos', sc);
+    return n + '|' + a + '|' + b; })()`);
   // the TV app on a menu / page is not a channel (8.12: STING+'s home menu was taken for a channel by a logo)
   out.onPage = await js(`(async () => { const a0 = window.__recutAdbOn, s0 = window.__recutUiSim; window.__recutAdbOn = true;
     window.__recutUiSim = { ui: () => ({ ok: true, nodes: [{ id: 'widget_main_hub_menu_item_text', text: 'ראשי', bounds: '[0,0][10,10]' }] }) };
@@ -219,6 +225,22 @@ app.whenReady().then(() => setTimeout(async () => {
   await w2.webContents.executeJavaScript(`document.getElementById('nSer').click()`); await wait(2500);
   out.phoneSer = await w2.webContents.executeJavaScript(`[...document.querySelectorAll('#serMr h2,#serMr h3,#serMr summary,#serMr .lbl')].map(h => h.textContent).join('|')`);
   if (process.env.SHOT) fs.writeFileSync(path.join(__dirname, 'remote-ser.png'), (await w2.webContents.capturePage()).toPNG());
+  // the VOD card's episode list (Elior 9.12: the service tag beside the name squeezed it to a word per line; big text ran off the screen)
+  out.vdLayout = await w2.webContents.executeJavaScript(`(async () => {
+    const real = window.fetch, J = o => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+    const eps = [1, 2, 3].map(e => ({ e, name: 'סון גוהאן נגד הענק הירוק במלחמה ארוכה', runtime: 22 }));
+    window.fetch = async (u, o) => { if (String(u).includes('/api/cmd')) { const c = JSON.parse(o.body).cmd;
+      if (c === 'vpTitle') return J({ ok: true, runtime: 22, seasons: [{ n: 1 }] }); if (c === 'vpSeason') return J({ ok: true, eps }); if (c === 'webAvail') return J({ ok: true, known: true, eps: [[1, 22]] }); if (c === 'svcOf') return J({ ok: true, v: '' }); }
+      return real(u, o); };
+    const res = [];
+    for (const fs of ['', '150%']) {
+      document.documentElement.style.fontSize = fs;
+      await vdOpen({ title: 'דרגון בול Z קאי', key: 'tv:1', tmdb: 1, media: 'tv', year: 2009, poster: '' }); await new Promise(r => setTimeout(r, 600));
+      const lab = document.querySelector('#vdEps li label'), lh = parseFloat(getComputedStyle(lab).lineHeight) || 20;
+      const W = innerWidth, off = [...document.querySelectorAll('#vdCard *')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.left < -1 || q.right > W + 1); }).length;
+      res.push(Math.round(lab.getBoundingClientRect().height / lh) + ':' + off);
+    }
+    document.documentElement.style.fontSize = ''; window.fetch = real; return res.join('|'); })()`);
   await w2.webContents.executeJavaScript(`document.getElementById('nLib').click()`); await wait(1500);
   out.phoneLib = await w2.webContents.executeJavaScript(`document.querySelectorAll('#libList li').length`);
   out.phoneLibRow = await w2.webContents.executeJavaScript(`(async () => { const m = document.querySelector('#libList .lmore'); if (!m) return 'no ⋯'; m.click(); await new Promise(r => setTimeout(r, 200)); const d = document.getElementById('libSheet'); const t = d.open + ':' + d.querySelectorAll('button').length; d.close(); return t + ':' + document.querySelectorAll('#libList .lplay').length; })()`);
@@ -242,7 +264,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
   const ok = /^\d+(\.\d+)?\|true\|true\|true$/.test(out.phoneUx || '') && +String(out.phoneUx).split('|')[0] < 100 && /^true:[34]:[1-9]/.test(out.phoneLibRow || '') && /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
-    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.onPage === 'true|false' && out.recNow.ok && /מקליט את/.test(out.recNow.msg || '') && out.setCh && out.chState && /^tr,tl,13,12,\|/.test(out.logo || '') && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
+    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.onPage === 'true|false' && out.recNow.ok && /מקליט את/.test(out.recNow.msg || '') && out.setCh && out.chState && /^tr,tl,13,12,\|/.test(out.logo || '') && out.logoMove === '1|בורוטו|3' && /^[12]:0\|[1-3]:0$/.test(out.vdLayout || '') && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
     out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 5 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');
