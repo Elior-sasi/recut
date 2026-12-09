@@ -291,6 +291,7 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
       </div>
       <div id="vdSeasons" class="vdchips" role="group" aria-label="עונות"></div>
       <p id="vdChk" class="m" role="status" aria-live="polite" style="margin:6px 0"></p>
+      <div class="vdallrow"><button id="vdAll" type="button" aria-pressed="false">סמן את כל הפרקים</button><span id="vdCnt" class="m" aria-live="polite"></span></div>
       <ul id="vdEps" class="vdeps" aria-label="פרקים"></ul>
       <p id="vdSplit" style="margin:6px 0;color:var(--dim)" aria-live="polite"></p>
       <button type="button" id="vdFTag" class="svt" hidden style="margin:4px 0"></button>
@@ -301,7 +302,6 @@ body.fs .fsbar button{pointer-events:auto;background:rgba(35,35,37,.85);min-widt
         <button id="vdGo" class="primary" style="flex:1">הקלט</button>
         <button id="vdBoth" style="flex:1;white-space:nowrap">בדוק הכל</button>
         <button id="vdSting" style="flex:1;white-space:nowrap">בדוק ב-<bdi>STING+</bdi></button>
-        <button id="vdAll" type="button">סמן הכל</button>
         <button id="vdFollow" type="button" style="flex-basis:100%">⭐ עקוב - להקליט כל פרק חדש</button>
       </div>
       <div class="s" id="vdWhenL" style="margin:4px 0">או לתזמן ל-</div>
@@ -1207,7 +1207,11 @@ async function vdRedoAsk(eps) { // saved episodes among the ticked ones: record 
 const vdChosen = () => [...$('vdEps').querySelectorAll('input:checked')].map(c => +c.dataset.e).sort((a, b) => a - b);
 const vdLabel = eps => { const out = []; for (let i = 0; i < eps.length; i++) { let j = i; while (j + 1 < eps.length && eps[j + 1] === eps[j] + 1) j++; out.push(j > i ? eps[i] + '-' + eps[j] : String(eps[i])); i = j; } return out.join(', '); };
 const vdLen = eps => { const h = (VD.have || []).find(x => x.ep === eps[0]); return (h && h.min) || (VD.eps.find(x => x.e === eps[0]) || {}).runtime || VD.runtime || 45; };
-$('vdAll').onclick = () => { const all = [...$('vdEps').querySelectorAll('input:not(:disabled)')]; const on = all.some(c => !c.checked); all.forEach(c => { c.checked = on; }); };
+// "סמן הכל" sits above the list (Elior 10.12: at the bottom, under a long list and big text, he didn't find it) and says what it'll do
+const vdAllSync = () => { const all = [...$('vdEps').querySelectorAll('input:not(:disabled)')], n = all.filter(c => c.checked).length, full = all.length && n === all.length; $('vdAll').textContent = full ? 'נקה את הסימון' : 'סמן את כל הפרקים'; $('vdAll').setAttribute('aria-pressed', String(!!full)); $('vdCnt').textContent = all.length ? n + ' מתוך ' + all.length + ' מסומנים' : ''; };
+$('vdAll').onclick = () => { const all = [...$('vdEps').querySelectorAll('input:not(:disabled)')]; const on = all.some(c => !c.checked); all.forEach(c => { c.checked = on; }); vdAllSync(); };
+$('vdEps').addEventListener('change', vdAllSync);
+new MutationObserver(vdAllSync).observe($('vdEps'), { childList: true });
 $('vdBoth').onclick = async () => { // Elior 7.12: the site (quiet) + STING+ (moves the TV ~30s)
   const h = VD.hit; if (!h) return; const movie = h.media === 'movie';
   $('vdBoth').disabled = true; $('vdChk').textContent = 'בודק באתר של FREE TV…';
