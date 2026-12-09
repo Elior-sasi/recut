@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('recut', {
   prof: { get: k => ipcRenderer.invoke('prof:get', k), set: (k, v) => ipcRenderer.invoke('prof:set', k, v), dump: () => ipcRenderer.invoke('prof:dump'), load: o => ipcRenderer.invoke('prof:load', o) },
   replaceFile: (a, b) => ipcRenderer.invoke('fs:replace', a, b),
   delUploaded: p => ipcRenderer.invoke('fs:delUploaded', p),
+  exists: p => ipcRenderer.invoke('fs:exists', p),
   onLog: cb => { logCb = cb; },
   onProgress: cb => { progCb = cb; },
   version: () => ipcRenderer.invoke('app:version'),

@@ -59,6 +59,25 @@ setTimeout(() => {
     }
   } catch (_) {}
 }, 20000).unref();
+// half-written files of an in-place step (tags / start or end cut / loudness: "<name>.tagging.mp4", ".trim", ".loud") left by a
+// Recut that died in the middle (Elior 9.12: 3GB "סביב העולם בשמונים יום (2026).tagging.mp4") - the save folder and its
+// series sub-folders (2 levels), only files untouched for 10 minutes; 25s after start
+setTimeout(() => {
+  try {
+    let root = ''; try { root = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'outdir.json'), 'utf8')).path || ''; } catch (_) {}
+    if (!root || !fs.existsSync(root)) return;
+    const walk = (d, depth) => {
+      let ns = []; try { ns = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+      for (const e of ns) {
+        const f = path.join(d, e.name);
+        if (e.isDirectory()) { if (depth < 2) walk(f, depth + 1); continue; }
+        if (!/\.(tagging|trim|loud)\.(mp4|m4v|mov)$/i.test(e.name)) continue;
+        try { if (Date.now() - fs.statSync(f).mtimeMs > 10 * 60e3) fs.unlinkSync(f); } catch (_) {}
+      }
+    };
+    walk(root, 0);
+  } catch (_) {}
+}, 25000).unref();
 
 /* ---------- encoder capability probe ---------- */
 let capsPromise = null;
@@ -109,6 +128,7 @@ function setupIpc() {
   // so find the folder by its name + a few of its files (name and size), and remember it (userData/outdir.json)
   // "save to Drive" deletes the local copy after the upload - by path, inside the save folder only (2.12: files in the
   // series sub-folders stayed because the folder handle only knew the top folder)
+  ipcMain.handle('fs:exists', (_e, file) => { try { return /\.(mp4|m4v|mov|mkv|webm|ts|srt)$/i.test(String(file)) && fs.statSync(String(file)).isFile(); } catch (_) { return false; } }); // a save cut off by a crash: is the file still there
   ipcMain.handle('fs:delUploaded', (_e, file) => {
     try {
       let root = ''; try { root = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'outdir.json'), 'utf8')).path || ''; } catch (_) {}
@@ -251,13 +271,14 @@ function setupIpc() {
         if (buf && buf.length > 1000) fs.writeFileSync(cover, buf); else cover = '';
       }
       const tmp = file.replace(/(\.[^.]+)$/, '.tagging$1');
+      // stdio ignored (Elior 9.12): ffmpeg's progress lines filled the unread stderr pipe and could stop a 2-hour film's copy
       const args = ['-hide_banner', '-nostdin', '-y', '-i', file];
       if (cover) args.push('-i', cover, '-map', '0', '-map', '1', '-disposition:v:1', 'attached_pic');
       else args.push('-map', '0');
       args.push('-c', 'copy', '-map_metadata', '0');
       for (const [k, v] of Object.entries(tags || {})) if (v != null && v !== '') args.push('-metadata', k + '=' + String(v).slice(0, 300));
       args.push('-movflags', '+faststart', tmp);
-      const code = await new Promise(res => { const p = spawn(FF, args, { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      const code = await new Promise(res => { const p = spawn(FF, args, { windowsHide: true, stdio: 'ignore' }); p.on('error', () => res(1)); p.on('close', res); });
       if (cover) try { fs.unlinkSync(cover); } catch (_) {}
       if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * 0.9) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
       fs.renameSync(tmp, file);
@@ -316,7 +337,7 @@ function setupIpc() {
       const dir = path.dirname(out); if (!files.every(f => path.dirname(f) === dir) || fs.existsSync(out)) return { ok: false, err: 'bad' };
       const list = path.join(WORK, 'join-' + Date.now() + '.txt');
       fs.writeFileSync(list, files.map(f => "file '" + f.replace(/'/g, "'\\''") + "'").join('\n'));
-      const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0', '-c', 'copy', '-movflags', '+faststart', out], { windowsHide: true }); p.on('close', c => res(c)); p.on('error', () => res(1)); });
+      const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0', '-c', 'copy', '-movflags', '+faststart', out], { windowsHide: true, stdio: 'ignore' }); p.on('close', c => res(c)); p.on('error', () => res(1)); });
       try { fs.unlinkSync(list); } catch (_) {}
       const sum = files.reduce((a, f) => a + fs.statSync(f).size, 0);
       if (code !== 0 || !fs.existsSync(out) || fs.statSync(out).size < sum * 0.9) { try { fs.unlinkSync(out); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
@@ -456,9 +477,9 @@ function setupIpc() {
     try {
       if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 0.2 && t < 120)) return { ok: false, err: 'bad' };
       const tmp = file.replace(/(\.[^.]+)$/, '.trim$1');
-      const go = vargs => new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-ss', String(t), '-i', file, '-map', '0:v:0', '-map', '0:a?', ...vargs, '-c:a', 'copy', '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', tmp], { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      const go = vargs => new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-ss', String(t), '-i', file, '-map', '0:v:0', '-map', '0:a?', ...vargs, '-c:a', 'copy', '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', tmp], { windowsHide: true, stdio: 'ignore' }); p.on('error', () => res(1)); p.on('close', res); });
       let code;
-      if (!exact) code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-ss', String(t), '-i', file, '-map', '0', '-c', 'copy', '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', tmp], { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      if (!exact) code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-ss', String(t), '-i', file, '-map', '0', '-c', 'copy', '-map_metadata', '0', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', tmp], { windowsHide: true, stdio: 'ignore' }); p.on('error', () => res(1)); p.on('close', res); });
       else { code = await go(['-c:v', 'hevc_nvenc', '-preset', 'p5', '-cq', '21', '-tag:v', 'hvc1']); if (code !== 0) code = await go(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18']); }
       if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * (exact ? 0.3 : 0.7)) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
       fs.renameSync(tmp, file);
@@ -469,7 +490,7 @@ function setupIpc() {
     try {
       if (!/\.(mp4|m4v|mov|mkv)$/i.test(file) || !fs.existsSync(file) || !(t > 60)) return { ok: false, err: 'bad' };
       const tmp = file.replace(/(\.[^.]+)$/, '.trim$1');
-      const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-i', file, '-map', '0', '-c', 'copy', '-t', String(t), '-map_metadata', '0', '-movflags', '+faststart', tmp], { windowsHide: true }); p.on('error', () => res(1)); p.on('close', res); });
+      const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', '-i', file, '-map', '0', '-c', 'copy', '-t', String(t), '-map_metadata', '0', '-movflags', '+faststart', tmp], { windowsHide: true, stdio: 'ignore' }); p.on('error', () => res(1)); p.on('close', res); });
       if (code !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size < fs.statSync(file).size * 0.8) { try { fs.unlinkSync(tmp); } catch (_) {} return { ok: false, err: 'ffmpeg ' + code }; }
       fs.renameSync(tmp, file);
       return { ok: true };

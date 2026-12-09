@@ -10494,9 +10494,28 @@ if (NATIVE_APP) (() => {
     // never fail silently (1.12: two saved episodes never reached Drive and nothing said why)
     try { await afterSave(...a); } catch (e) { notify('Recut - השליחה ל-Drive נכשלה', (a[1] || '') + ': ' + (e && e.message || e)); }
   };
+  // what happens after a file is saved (tags, start / end cut, loudness, check, Drive) is kept in localStorage `recutAfterPend`
+  // until it's done (Elior 9.12: Recut died while writing a 2-hour film's tags - the film never got its tags, check, upload,
+  // and its raw stayed). The next start runs the unfinished ones again (`afterResume`, files saved in the last 3 days)
+  const PEND = { all: () => LS.get('recutAfterPend', []), set: v => LS.set('recutAfterPend', v.slice(-40)) };
   const afterSave = async (fh, name, sub, dir, onPath) => {
     let p = fh && fh.altPath || ''; if (!p) try { const f = await fh.getFile(); p = await diskPathOf(f, (sub ? sub + '/' : '') + f.name); } catch (_) {}
     if (!p) { if (R.drive && cfg.drive) throw new Error('לא מצאתי את מיקום הקובץ במחשב'); return; }
+    PEND.set(PEND.all().filter(x => x.p !== p).concat([{ p, name, sub: sub || '', t: (fh && fh.pendT) || Date.now() }]));
+    try { return await afterSaveAt(p, name, sub, dir, onPath); } finally { PEND.set(PEND.all().filter(x => x.p !== p)); }
+  };
+  async function afterResume() {
+    const list = PEND.all().filter(x => Date.now() - x.t < 3 * 864e5); PEND.set(list);
+    const done = [];
+    for (const x of list) {
+      if (!R.exists || !(await R.exists(x.p).catch(() => false))) { PEND.set(PEND.all().filter(y => y.p !== x.p)); continue; }
+      await window.__recutAfterSave({ altPath: x.p, pendT: x.t }, x.name, x.sub, null, null); done.push(x.name);
+    }
+    if (done.length) notify('Recut - השלמתי מה שנקטע', done.join(', ') + ': התגים, הבדיקה וההעלאה ל-Drive הושלמו אחרי ש-Recut נסגר באמצע.');
+  }
+  window.__recutAfterResume = afterResume;
+  if (NATIVE) setTimeout(() => afterResume().catch(() => {}), 45000);
+  const afterSaveAt = async (p, name, sub, dir, onPath) => {
     try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
     if (!window.__recutDiskPath) window.__recutDiskPath = p;
     // the episode's details + poster inside the MP4 (before it goes up to Drive); a subtitle file beside it is only uploaded
@@ -11033,6 +11052,7 @@ if (NATIVE_APP) (() => {
 (() => {
   const NEW = [
     { id: 34, when: '9.12', items: ['FREE TV בתוך Recut: "✂️ להסיר שוליים שחורים" עובד עכשיו גם בסדרות מהאתר - כל פרק נשמר בלי הפס השחור (קידוד מלא של התמונה).'] },
+    { id: 33, when: '9.12', items: ['אם Recut נסגר פתאום הוא עולה שוב מעצמו (עד 3 פעמים בחצי שעה), גם כשלא הייתה הקלטה, ומשלים מה שנקטע: תגים, בדיקה, העלאה ל-Drive ומחיקת המקור.', 'קבצים חלקיים שנשארו ("…tagging.mp4" וכו\') נמחקים לבד כש-Recut עולה.', 'כתיבת השם והפוסטר לתוך סרט ארוך כבר לא נתקעת.', 'אחרי סגירה פתאומית Recut רושם ביומן מה Windows אמר עליה (לבירור הסיבה).'] },
     { id: 32, when: '9.12', items: ['בטלפון, בכרטיס VOD: שם הפרק כבר לא נמחץ למילה בכל שורה - תגית השירות (STING+ / FREE TV) עברה מתחת לשם. "להקליט מ-" ברוחב מלא, השעה והדקות לא נחתכות עם טקסט מוגדל, ופוסטר חסר לא מראה טקסט שבור.', 'בהגדרות בטלפון: כותרת ארוכה לא נדבקת לחץ, וכפתור FREE TV לא נשבר לשתי שורות.'] },
     { id: 31, when: '9.12', items: ['תוקן: הלוגואים של הערוצים נשמרו באותו מקום כמו הלוגואים של התוכניות, ולכן ברשימת הלוגואים בהגדרות הופיעו שורות "undefined". עכשיו לכל אחד מקום משלו (המעבר קורה לבד).', 'כשהטלוויזיה נשארת על תפריט, Recut בודק אותה פעם ב-4 דקות במקום כל דקה (בלילה זה היו מאות קריאות).', 'בקשה להקליט פרק שוב מחדש תקפה 3 ימים.'] },
     { id: 30, when: '9.12', items: ['בטלפון, תוצאות החיפוש של VOD ו-FREE TV: התמונה מעל השם (לא עולה על הטקסט), 2 בשורה ו-1 עם טקסט מוגדל, ותמונה רחבה של האתר נשארת רחבה.'] },
