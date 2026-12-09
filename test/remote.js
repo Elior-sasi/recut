@@ -74,6 +74,12 @@ app.whenReady().then(() => setTimeout(async () => {
     const m1 = L.match(frame(21, '13', 1090, 80), logos), m2 = L.match(frame(22, '12', 60, 80), logos), m3 = L.match(frame(23, '', 0, 0), logos);
     return [a && a.k, b && b.k, m1.num, m2.num, m3.num].join(',') + '|' + [m1.v, m2.v, m3.v].map(v => v.toFixed(2)).join(',');
   })()`);
+  // channel logos have their own key (9.12: they sat in 'recutLogos' beside the programmes' logos) - moved out once
+  out.logoMove = await js(`(() => { const sv = localStorage.getItem('recutLogos'), sc = localStorage.getItem('recutChLogos');
+    localStorage.setItem('recutLogos', JSON.stringify({ 3: { k: 'tr', t: [1, 2] }, 'בורוטו': { name: 'בורוטו', mask: [1], at: 1 } })); localStorage.removeItem('recutChLogos');
+    const n = window.__recutChLogoMove(), a = Object.keys(JSON.parse(localStorage.getItem('recutLogos'))).join(), b = Object.keys(JSON.parse(localStorage.getItem('recutChLogos'))).join();
+    if (sv == null) localStorage.removeItem('recutLogos'); else localStorage.setItem('recutLogos', sv); if (sc == null) localStorage.removeItem('recutChLogos'); else localStorage.setItem('recutChLogos', sc);
+    return n + '|' + a + '|' + b; })()`);
   // the TV app on a menu / page is not a channel (8.12: STING+'s home menu was taken for a channel by a logo)
   out.onPage = await js(`(async () => { const a0 = window.__recutAdbOn, s0 = window.__recutUiSim; window.__recutAdbOn = true;
     window.__recutUiSim = { ui: () => ({ ok: true, nodes: [{ id: 'widget_main_hub_menu_item_text', text: 'ראשי', bounds: '[0,0][10,10]' }] }) };
@@ -242,7 +248,7 @@ app.whenReady().then(() => setTimeout(async () => {
   console.log('REMOTE', JSON.stringify(out));
   console.log('ERRS', JSON.stringify(errs));
   const ok = /^\d+(\.\d+)?\|true\|true\|true$/.test(out.phoneUx || '') && +String(out.phoneUx).split('|')[0] < 100 && /^true:[34]:[1-9]/.test(out.phoneLibRow || '') && /בורוטו · עונה 1.*פרקים: 1, 4.*חסרים: 2-3.*קבצים אחרים \| 2$/.test(out.phoneLibG || '') && /^(true|false):[1-9]/.test(out.phoneSet) && String(out.phoneSetPc) === out.phoneSet.split(":")[0] && /סדרות במעקב/.test(out.phoneSer) && out.page && out.noToken === 401 && out.badToken === 401 && out.manifest && out.manifestNoToken && out.state && out.guide &&
-    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.onPage === 'true|false' && out.recNow.ok && /מקליט את/.test(out.recNow.msg || '') && out.setCh && out.chState && /^tr,tl,13,12,\|/.test(out.logo || '') && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
+    out.record.ok && out.catch.ok && out.cancel && out.afterCancel === 0 && out.onPage === 'true|false' && out.recNow.ok && /מקליט את/.test(out.recNow.msg || '') && out.setCh && out.chState && /^tr,tl,13,12,\|/.test(out.logo || '') && out.logoMove === '1|בורוטו|3' && out.recState >= 1 && out.frame && out.frameOwn && out.frameNone && out.stop &&
     /מחובר/.test(out.phone) && out.phoneGuide > 5 && out.library && out.video && out.videoNoToken === 401 && out.videoBadId === 404 &&
     out.drive && out.driveState === 'done' && out.watchAdd && out.watchHits > 0 && out.raws === 1 && out.catchName && out.phoneLib === 5 && out.tvPic && out.fastFrame && out.fs && /^\d+x\d+$/.test(out.rtc) && out.quickBad === 401 && out.quickStop && out.quickResume && out.quickPause && out.vodNoName && out.uiTypeNoAdb && out.pairBad && out.pairOk && out.driveFolders && out.libSave === true && out.recover === 'ep.mp4|AAABBB' && out.busyFn && out.autoName === 'חדשות הערב|series' && out.oneDate && out.phonePaused && /אין הקלטת סדרה/.test(out.vodPauseNoRun) && out.overwrite === 'x (2).mp4|x.mp4|c|x (3).mp4|cancel' && !errs.length;
   console.log(ok ? 'REMOTETEST OK' : 'REMOTETEST FAILED');

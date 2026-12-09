@@ -5376,6 +5376,16 @@ if (NATIVE_APP) (() => {
     return { sample, learn, match, cos };
   })();
   window.__recutLogo = LOGO; // test/remote.js
+  const CHL = 'recutChLogos';
+  function chLogoMove() { // channel templates ({k, t}) out of the programme logos' key
+    try {
+      const old = LS.get('recutLogos', {}), mine = LS.get(CHL, {}); let moved = 0;
+      for (const k of Object.keys(old)) if (old[k] && old[k].k && old[k].t) { mine[k] = old[k]; delete old[k]; moved++; }
+      if (moved) { LS.set(CHL, mine); LS.set('recutLogos', old); }
+      return moved;
+    } catch (_) { return 0; }
+  }
+  chLogoMove(); window.__recutChLogoMove = chLogoMove; // test/remote.js
   let chAll = [], chAllAt = 0;
   const chList = async () => { if (Date.now() - chAllAt > 3600e3 || !chAll.length) { try { chAll = (await R.epg.channels()).filter(c => c.num != null); chAllAt = Date.now(); } catch (_) {} } return chAll; };
   // the newest of: Recut's own switch / the phone's tune (recutLastTune) and what the picture or the user said (recutChSeen)
@@ -5460,15 +5470,15 @@ if (NATIVE_APP) (() => {
     const v = src.card.querySelector('video'); if (!v || !v.videoWidth || !src.hasSignal()) return;
     let s; try { s = LOGO.sample(v, v.videoWidth, v.videoHeight); } catch (_) { return; }
     if (s.lum < 18) return; // black between programmes / a switch
-    const logos = LS.get('recutLogos', {}), c = chNow(), m = LOGO.match(s, logos);
+    const logos = LS.get(CHL, {}), c = chNow(), m = LOGO.match(s, logos);
     const wantsLearn = c && !c.unsure && (c.by === 'tune' || c.by === 'manual') && (!logos[c.num] || c.by === 'manual');
-    if (m.num || wantsLearn || Date.now() - pageLook > 60000) {
+    if (m.num || wantsLearn || Date.now() - pageLook > (chPage ? 240000 : 60000)) {
       pageLook = Date.now();
       const pg = await tvOnPage();
       if (pg !== chPage) { chPage = pg; chInfoSoon(); }
       if (pg) {
         // a logo that "matched" a menu / page was learnt off one - forget it; nothing is learnt or guessed here
-        if (m.num && logos[m.num]) { delete logos[m.num]; LS.set('recutLogos', logos); }
+        if (m.num && logos[m.num]) { delete logos[m.num]; LS.set(CHL, logos); }
         lastHit = ''; learnFor = null; return;
       }
     }
@@ -5488,7 +5498,7 @@ if (NATIVE_APP) (() => {
       if (Date.now() - c.t > 8000) learnFor.s.push(s);
       if (learnFor.s.length >= 5) {
         const L = LOGO.learn(learnFor.s);
-        if (L) { logos[c.num] = Object.assign(L, { at: Date.now() }); LS.set('recutLogos', logos); }
+        if (L) { logos[c.num] = Object.assign(L, { at: Date.now() }); LS.set(CHL, logos); }
         learnFor = { num: c.num, t: c.t, s: [], done: true };
         if (c.by === 'manual') setSeen(c.num, 'logo'); // learnt - from now on it's the picture that says
       }
@@ -8641,6 +8651,7 @@ if (NATIVE_APP) (() => {
     const ks = Object.keys(m);
     if (!ks.length) { const li = document.createElement('li'); li.textContent = 'עוד לא נלמדו לוגואים.'; ul.appendChild(li); return; }
     for (const k of ks) {
+      if (!m[k] || !m[k].name) continue; // not a programme's logo (a channel template from before 9.12 lived here too)
       const li = document.createElement('li');
       li.textContent = m[k].name + ' · ' + (m[k].mask ? 'נלמד' : 'תמונה - ייולמד בהקלטה הבאה') + ' · ' + new Date(m[k].at).toLocaleDateString('he-IL') + ' ';
       const b = document.createElement('button'); b.className = 'btn small'; b.textContent = 'מחק'; b.setAttribute('aria-label', 'למחוק את הלוגו שנלמד של ' + m[k].name);
@@ -10503,6 +10514,8 @@ if (NATIVE_APP) (() => {
       try { const r = await R.loud(p, -20); if (r && r.ok && !r.skip) { const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: true, why: 'עוצמת הקול יושרה (' + r.i.toFixed(1) + ' → ' + r.to + ' LUFS)' }); LS.set('recutChecks', lg.slice(-80)); } } catch (_) {}
     } // before the check, the Drive upload and the raw's deletion (a film "<title> (<year>)" too: STING+'s page after its end)
     let bk = ep && LS.get('recutBroken', {})[epKey(ep.show, ep.S, ep.E)];
+    // a wish to record it again lasts 3 days (9.12 log: "המלך שאמאן 1" from 7.12 was still waiting - a later save would still replace)
+    try { const w = LS.get('recutRedoWant', {}); let ch = false; for (const k of Object.keys(w)) if (Date.now() - w[k] > 3 * 864e5) { delete w[k]; ch = true; } if (ch) LS.set('recutRedoWant', w); } catch (_) {}
     const rw = ep && !bk && LS.get('recutRedoWant', {})[epKey(ep.show, ep.S, ep.E)];
     if (rw) { // asked to record it again: the new file came as "<name> (2)" beside the old one → it takes the old one's place if good
       const dropW = () => { const w = LS.get('recutRedoWant', {}); delete w[epKey(ep.show, ep.S, ep.E)]; LS.set('recutRedoWant', w); };
@@ -11016,6 +11029,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 31, when: '9.12', items: ['תוקן: הלוגואים של הערוצים נשמרו באותו מקום כמו הלוגואים של התוכניות, ולכן ברשימת הלוגואים בהגדרות הופיעו שורות "undefined". עכשיו לכל אחד מקום משלו (המעבר קורה לבד).', 'כשהטלוויזיה נשארת על תפריט, Recut בודק אותה פעם ב-4 דקות במקום כל דקה (בלילה זה היו מאות קריאות).', 'בקשה להקליט פרק שוב מחדש תקפה 3 ימים.'] },
     { id: 30, when: '9.12', items: ['בטלפון, תוצאות החיפוש של VOD ו-FREE TV: התמונה מעל השם (לא עולה על הטקסט), 2 בשורה ו-1 עם טקסט מוגדל, ותמונה רחבה של האתר נשארת רחבה.'] },
     { id: 29, when: '8.12', items: ['שמירה לתיקייה החלופית (כשאין מקום): אם הכתיבה או הסגירה של הקובץ נכשלות, הקובץ החלקי נמחק והשמירה מסומנת כנכשלה - המקור נשאר. לפני כן נבדק שהגודל בדיסק שווה לקובץ המיוצא.'] },
     { id: 28, when: '8.12', items: ['STING+ ומילים באנגלית: שם כמו "דרגון בול Z קאי" (ב-STING+ "Kai") נמצא עכשיו - Recut מקליד רק את החלק העברי ומזהה את הסדרה בשורת VOD לפי המילים (Kai = קאי). האיות של STING+ נשמר לפעם הבאה.', 'תוקן: אות שאין במקלדת של STING+ (כמו Z) השאירה רווח כפול, וההקלדה נתקעה במחיקה והקלדה של אותה אות.'] },
