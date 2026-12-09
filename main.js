@@ -733,7 +733,7 @@ function setupUpdates(win) {
   const check = () => updater.checkForUpdates().catch(() => {});
   ipcMain.handle('update:check', () => { check(); return true; });
   setTimeout(check, 8000);
-  setInterval(check, 20 * 60 * 1000); // a new version is found within ~20 minutes, no restart needed
+  setInterval(check, 2 * 60 * 1000); // a new version is found within ~2 minutes (Elior 10.12: 20 was too slow) - each check reads only the release feed + latest.yml
 }
 
 app.on('window-all-closed', () => { for (const p of procs.values()) { try { p.kill(); } catch (_) {} } cleanup(); app.quit(); });
