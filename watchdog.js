@@ -33,12 +33,31 @@ function create({ getWin, iconDir }) {
   const tell = (title, body) => { try { new Notification({ title, body, icon: path.join(iconDir, 'normal.png') }).show(); } catch (_) {} push(title, body); };
   const writeAlive = clean => { try { fs.writeFileSync(aliveFile, JSON.stringify({ pid: process.pid, t: Date.now(), clean: !!clean, rec: clean ? [] : ((beat && beat.rec) || []), ntfy: (beat && beat.ntfy) || '' })); } catch (_) {} };
 
+  // why the last run died, from Windows' own logs (Elior 9.12: no crash.log line, no minidump, no WER report): Application
+  // events about Recut (1000 crash / 1002 hang / 1026 .NET) and System events (41 power lost / 6008 unexpected shutdown /
+  // 1074 restart by a program) from 10 minutes before to 5 after → crash.log 'win-events'
+  function winEvents(at) {
+    if (process.platform !== 'win32' || TEST) return;
+    const q = (log, ids) => new Promise(res => {
+      const p = spawn('wevtutil', ['qe', log, '/q:*[System[(' + ids.map(i => 'EventID=' + i).join(' or ') + ') and TimeCreated[timediff(@SystemTime) <= ' + Math.round(Date.now() - at + 600e3) + ']]]', '/f:text', '/c:30', '/rd:true'], { windowsHide: true });
+      let out = ''; p.stdout.on('data', d => { out += d.toString(); if (out.length > 200e3) out = out.slice(0, 200e3); }); p.on('error', () => res('')); p.on('close', () => res(out));
+    });
+    Promise.all([q('Application', [1000, 1002, 1026]), q('System', [41, 6008, 1074])]).then(([a, sy]) => {
+      const pick = (txt, must) => txt.split(/\r?\n(?=Event\[\d+\])/).filter(e => {
+        const m = /Date:\s*(\S+)/.exec(e); const t = m ? Date.parse(m[1]) : NaN;
+        return (!must || must.test(e)) && (!isFinite(t) || (t > at - 600e3 && t < at + 300e3));
+      }).map(e => e.replace(/\s+/g, ' ').slice(0, 1200)).slice(0, 5);
+      log('win-events', { at: new Date(at).toISOString(), app: pick(a, /recut/i), system: pick(sy) });
+    }).catch(() => {});
+  }
   // the run before this one: did it end by itself?
   let prev = null; try { prev = JSON.parse(fs.readFileSync(aliveFile, 'utf8')); } catch (_) {}
   if (process.env.RECUT_EPG_MOCK && !process.env.RECUT_WD_HELPER) prev = null; // the self tests: a test run that was killed must not make the next one resume its recording
   if (prev && !prev.clean) {
     const rec = prev.rec || [];
     log('app-died', { at: new Date(prev.t).toISOString(), rec });
+    winEvents(prev.t);
+    if (!rec.length && Date.now() - prev.t < 30 * 60e3) setTimeout(() => tell('Recut נסגר פתאום וחזר לעבוד', 'הוא נסגר ב-' + new Date(prev.t).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + '. מה שהיה באמצע (שמירה, העלאה) ממשיך מעצמו.'), 15000);
     if (rec.length) {
       beat = { ntfy: prev.ntfy, rec: [] };
       pending = { whole: true, at: prev.t, reason: 'app-died', rec, fresh: Date.now() - prev.t < 10 * 60e3 };
@@ -188,7 +207,10 @@ function create({ getWin, iconDir }) {
   }, TEST ? 2000 : 5000);
   setInterval(() => { const rec = (beat && beat.rec) || []; if (rec.length) gpuRead(); }, 10e3);
 
-  // the whole app dying (not only the page): a helper process waits for that and, if a recording was running, starts Recut again
+  // the whole app dying (not only the page): a helper process waits for that and starts Recut again - always, not only when a
+  // recording was running (Elior 9.12: it vanished at 14:02 right after saving a 2-hour film, with no log, and stayed closed;
+  // the phone showed a black screen). At most 3 times in 30 minutes (userData/wd-restarts.json), so a start that dies at once
+  // doesn't loop
   const helper = () => {
     if (!app.isPackaged && !process.env.RECUT_WD_HELPER) return;
     try {
@@ -196,7 +218,9 @@ function create({ getWin, iconDir }) {
       fs.writeFileSync(js, `const fs=require('fs'),cp=require('child_process');const [pid,alive,exe]=[+process.argv[2],process.argv[3],process.argv[4]];const args=process.argv.slice(5);
 setInterval(()=>{let up=true;try{process.kill(pid,0)}catch(e){up=e.code==='EPERM'}if(up)return;
 let a=null;try{a=JSON.parse(fs.readFileSync(alive,'utf8'))}catch(_){}
-if(a&&a.pid===pid&&!a.clean&&a.rec&&a.rec.length){try{const env=Object.assign({},process.env);delete env.ELECTRON_RUN_AS_NODE;cp.spawn(exe,args,{detached:true,stdio:'ignore',env}).unref()}catch(_){}}
+let go=!!(a&&a.pid===pid&&!a.clean);const rf=require('path').join(require('path').dirname(alive),'wd-restarts.json');
+if(go){let ts=[];try{ts=JSON.parse(fs.readFileSync(rf,'utf8')).filter(t=>Date.now()-t<30*60e3)}catch(_){}if(ts.length>=3)go=false;else{ts.push(Date.now());try{fs.writeFileSync(rf,JSON.stringify(ts))}catch(_){}}}
+if(go){try{const env=Object.assign({},process.env);delete env.ELECTRON_RUN_AS_NODE;cp.spawn(exe,args,{detached:true,stdio:'ignore',env}).unref()}catch(_){}}
 process.exit(0)},3000);`);
       const env = Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' });
       const extra = app.isPackaged ? ['--recovered'] : process.argv.slice(1).concat('--recovered');
