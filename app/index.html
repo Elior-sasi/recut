@@ -5862,7 +5862,7 @@ if (NATIVE_APP) (() => {
             if (o.srt) { try { const cues = await C.ev("Object.values(window.__recutCues||{})"); const srt = toSrt(cues || [], e0 - s0); if (srt) await saveOut(new Blob(['\ufeff' + srt], { type: 'text/plain' }), o.out.replace(/\.mp4$/i, '.he.srt'), true); } catch (_) {} }
             // the raw "(מקור)" goes once the film is saved (and in Drive when Drive is on) - Elior 6.12, they piled up
             try { const raw = RAW_BY_BLOB.get(card.srcBlob) || card.clipRaw; if (raw && window.__recutRawDelReg) window.__recutRawDelReg(raw, ['web:' + o.out]); } catch (_) {}
-            addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: null, stretch: 0, mode: 'edit', precise: false, codec: recCodecPref() }, e0 - s0);
+            addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: o.crop ? { type: 'auto' } : null, stretch: 0, mode: 'edit', precise: false, codec: recCodecPref() }, e0 - s0);
             if (outDir) setTimeout(() => { const b = document.getElementById('qsaveall'); if (b) b.click(); }, 500); // saved by itself, like a series' episodes
             resolve({ ok: true, whole, sec: e0 - s0, warn: qwhy.join(', ') });
           }
@@ -6103,6 +6103,9 @@ if (NATIVE_APP) (() => {
   async function startWebSeries(P, item) {
     { const w = LS.get('recutWebShows', []), k = U.loose(P.name); if (!w.includes(k)) LS.set('recutWebShows', w.concat(k).slice(-200)); } // a broken episode is redone from here too
     const eps = (P.eps || []).slice(), run = { title: P.name, abort: false, series: true };
+    // black bars (Elior 9.12, "אינאזומה 11" from the site: a 58px black band on top): the series' "✂️ להסיר שוליים שחורים"
+    // choice (recutCropOf, like VOD runs) → each episode's save job gets crop auto (a crop = a full encode; no bars found = copy)
+    const crop = (() => { const m = LS.get('recutCropOf', {}), k = U.loose(P.name || ''); if (typeof P.crop === 'boolean') { if (P.crop) m[k] = 1; else delete m[k]; LS.set('recutCropOf', m); return P.crop; } return !!m[k]; })();
     const say = m => { vStat(m); if (item) { item.note = m.replace(/^[^א-ת0-9]+/, ''); save(); } };
     const n = webFree();
     const end = (msg, ok) => { try { localStorage.removeItem('recutWebRun'); } catch (_) {} webDone(n); $('vStop').disabled = true; say((ok ? '✅ ' : '⚠️ ') + msg); if (item) { item.status = ok ? 'done' : 'failed'; save(); } notify(ok ? 'Recut - הסדרה הוקלטה' : 'Recut - הקלטת הסדרה נעצרה', P.name + ': ' + msg); };
@@ -6128,7 +6131,7 @@ if (NATIVE_APP) (() => {
         const nm = P.name + ' - עונה ' + P.S + ' פרק ' + E + (epName && !/^(פרק|episode)\s*\d+$/i.test(epName) && epName !== P.name ? ' - ' + epName : '');
         run.name = nm; // what the phone's home shows for this window
         say('🌐 פרק ' + E + ' (' + Math.round(ep.dur / 60) + ' דק\') - פותח…');
-        const r = await webRecordPageR(C, { url: ep.url, dur: ep.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, note: m => say('⏺ פרק ' + E + ' · ' + m) });
+        const r = await webRecordPageR(C, { url: ep.url, dur: ep.dur, srt: cfg.webSrt !== false, raw: nm + ' (מקור)', out: sanitize(nm) + '.mp4', itemId: item ? item.id : '', aborted: () => run.abort, crop, note: m => say('⏺ פרק ' + E + ' · ' + m) });
         if (r.ok && r.whole) { saved++; done.push(E); epFromSet(P.name, P.S, E, 'web'); } else { bad.push(E + (r.err ? ' (' + r.err + ')' : ' (חלקי)')); if (r.aborted || run.abort) break; }
         await wsl(2500); // the clip card and the save list settle before the next page loads
       }
@@ -11048,6 +11051,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 34, when: '9.12', items: ['FREE TV בתוך Recut: "✂️ להסיר שוליים שחורים" עובד עכשיו גם בסדרות מהאתר - כל פרק נשמר בלי הפס השחור (קידוד מלא של התמונה).'] },
     { id: 33, when: '9.12', items: ['אם Recut נסגר פתאום הוא עולה שוב מעצמו (עד 3 פעמים בחצי שעה), גם כשלא הייתה הקלטה, ומשלים מה שנקטע: תגים, בדיקה, העלאה ל-Drive ומחיקת המקור.', 'קבצים חלקיים שנשארו ("…tagging.mp4" וכו\') נמחקים לבד כש-Recut עולה.', 'כתיבת השם והפוסטר לתוך סרט ארוך כבר לא נתקעת.', 'אחרי סגירה פתאומית Recut רושם ביומן מה Windows אמר עליה (לבירור הסיבה).'] },
     { id: 32, when: '9.12', items: ['בטלפון, בכרטיס VOD: שם הפרק כבר לא נמחץ למילה בכל שורה - תגית השירות (STING+ / FREE TV) עברה מתחת לשם. "להקליט מ-" ברוחב מלא, השעה והדקות לא נחתכות עם טקסט מוגדל, ופוסטר חסר לא מראה טקסט שבור.', 'בהגדרות בטלפון: כותרת ארוכה לא נדבקת לחץ, וכפתור FREE TV לא נשבר לשתי שורות.'] },
     { id: 31, when: '9.12', items: ['תוקן: הלוגואים של הערוצים נשמרו באותו מקום כמו הלוגואים של התוכניות, ולכן ברשימת הלוגואים בהגדרות הופיעו שורות "undefined". עכשיו לכל אחד מקום משלו (המעבר קורה לבד).', 'כשהטלוויזיה נשארת על תפריט, Recut בודק אותה פעם ב-4 דקות במקום כל דקה (בלילה זה היו מאות קריאות).', 'בקשה להקליט פרק שוב מחדש תקפה 3 ימים.'] },
