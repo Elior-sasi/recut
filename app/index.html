@@ -5786,7 +5786,7 @@ if (NATIVE_APP) (() => {
         // 4820s - its own resume point, which was the very end of the stream (the site says 93 min, the stream is ~80) - with
         // readyState 0, while the detail page's trailer played; "המשך בצפייה" never loaded it). The site's own "remove from
         // continue watching" call: DELETE /api/subscribers/bookmarks?type=WATCHED&itemId[]=<id>
-        const bmId = (/,(\d+)(?:[/?#]|$)/.exec(o.url) || [])[1];
+        const bmId = (/,(\d+)\/?(?:[?#].*)?$/.exec(o.url) || [])[1]; // the last ",<id>" - an episode's url has the category and the show's id before it (series,1830/…,3342651/…,S01E01,3342653)
         const dropBm = () => bmId ? C.ev("fetch('/api/subscribers/bookmarks?type=WATCHED&itemId[]=" + bmId + "&platform=BROWSER',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(e=>String(e))").catch(() => '') : Promise.resolve('');
         if (bmId) { if (!/^https:\/\/web\.freetv\.tv\//.test(await C.ev('location.href').catch(() => ''))) await C.nav('https://web.freetv.tv/'); await dropBm(); }
         await C.nav(o.url + '#autoplay');
