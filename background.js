@@ -28,7 +28,7 @@ function cleanOld(days = 30) {
       try { if (fs.statSync(p).mtimeMs < lim) { fs.unlinkSync(p); n++; } } catch (_) {}
     }
   };
-  for (const d of ['adb-diag', 'thumbs', path.join('Crashpad', 'reports'), path.join('Crashpad', 'completed')]) sweep(dataFile(d), 0);
+  for (const d of ['adb-diag', 'web-diag', 'thumbs', path.join('Crashpad', 'reports'), path.join('Crashpad', 'completed')]) sweep(dataFile(d), 0);
   for (const f of ['ui-trace.log.old', 'crash.log.old', 'health.log.old', 'epg-channels.json', 'epg-channels-v2.json']) try { const p = dataFile(f); if (fs.statSync(p).mtimeMs < lim) { fs.unlinkSync(p); n++; } } catch (_) {}
   return n;
 }

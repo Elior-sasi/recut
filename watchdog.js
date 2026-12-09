@@ -66,6 +66,9 @@ function create({ getWin, iconDir }) {
   writeAlive(false);
   app.on('before-quit', () => writeAlive(true));
   app.on('will-quit', () => writeAlive(true));
+  // Windows shutting down / signing out ends the app without will-quit: counted as a sudden exit, the helper started Recut
+  // again during the shutdown and the next boot said "נסגר פתאום" - 'session-end' marks it clean
+  app.on('browser-window-created', (_e, win) => { try { win.on('session-end', () => writeAlive(true)); } catch (_) {} });
 
   ipcMain.handle('wd:beat', (_e, b) => { beat = b || {}; beatAt = Date.now(); warned = false; });
   ipcMain.handle('wd:log', (_e, what, o) => { log(String(what || 'page').slice(0, 60), o && typeof o === 'object' ? o : { note: String(o || '').slice(0, 2000) }); });

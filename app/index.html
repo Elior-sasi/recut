@@ -5786,7 +5786,7 @@ if (NATIVE_APP) (() => {
         // 4820s - its own resume point, which was the very end of the stream (the site says 93 min, the stream is ~80) - with
         // readyState 0, while the detail page's trailer played; "המשך בצפייה" never loaded it). The site's own "remove from
         // continue watching" call: DELETE /api/subscribers/bookmarks?type=WATCHED&itemId[]=<id>
-        const bmId = (/,(\d+)(?:[/?#]|$)/.exec(o.url) || [])[1];
+        const bmId = (/,(\d+)\/?(?:[?#].*)?$/.exec(o.url) || [])[1]; // the url's LAST ",<id>" (9.12 review: the first match was the category - movie,2039/… - so the wrong bookmark was asked to go)
         const dropBm = () => bmId ? C.ev("fetch('/api/subscribers/bookmarks?type=WATCHED&itemId[]=" + bmId + "&platform=BROWSER',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(e=>String(e))").catch(() => '') : Promise.resolve('');
         if (bmId) { if (!/^https:\/\/web\.freetv\.tv\//.test(await C.ev('location.href').catch(() => ''))) await C.nav('https://web.freetv.tv/'); await dropBm(); }
         await C.nav(o.url + '#autoplay');
@@ -5796,7 +5796,7 @@ if (NATIVE_APP) (() => {
         let dur = await C.ev(ready.replace('N', '50'));
         // the page didn't start it by itself (Elior 9.12, "עולם המשאלות" - recorded before, so the site keeps where it stopped;
         // the page showed the trailer and the film never played): a "from the start" choice first, else its watch / continue button
-        const PRESS = "(re=>{const els=[...document.querySelectorAll('button,a,[role=button]')].filter(x=>x.offsetParent!==null&&!x.closest('.ui-player-preview'));const t=x=>((x.innerText||'')+' '+(x.getAttribute('aria-label')||'')).trim();const b=els.find(x=>/מההתחלה|מהתחלה|התחל מחדש|START_OVER/i.test(t(x)))||els.find(x=>re.test(t(x)));if(b){b.click();return t(b).slice(0,60)}return ''})(/צפייה|צפה|המשך|נגן|PLAY/i)";
+        const PRESS = "(re=>{const els=[...document.querySelectorAll('button,a,[role=button]')].filter(x=>x.offsetParent!==null&&!x.closest('.ui-player-preview')&&!/ARIA_LABEL_GO_TO/.test(x.getAttribute('aria-label')||''));const t=x=>((x.innerText||'')+' '+(x.getAttribute('aria-label')||'')).trim();const b=els.find(x=>/מההתחלה|מהתחלה|התחל מחדש|START_OVER/i.test(t(x)))||els.find(x=>re.test(t(x)));if(b){b.click();return t(b).slice(0,60)}return ''})(/צפייה|צפה|המשך|נגן|PLAY/i)";
         let pressed = [];
         // the player parked past the start with nothing loaded (a resume point at the stream's end): drop the bookmark again and reload once
         if (!dur && bmId && await C.ev("(()=>{const v=" + WEB_V + ";return !!(v&&v.currentTime>5&&v.readyState<2)})()").catch(() => false)) { pressed.push('bookmark:' + await dropBm()); await C.nav(o.url + '#autoplay'); dur = await C.ev(ready.replace('N', '50')); }
@@ -11068,7 +11068,9 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
-    { id: 40, when: '10.12', items: ['בטלפון, בכרטיס VOD: "סמן את כל הפרקים" עבר למעלה, מעל רשימת הפרקים, עם מונה כמה מסומנים.'] },
+    { id: 42, when: '10.12', items: ['בטלפון, בכרטיס VOD: "סמן את כל הפרקים" עבר למעלה, מעל רשימת הפרקים, עם מונה כמה מסומנים.'] },
+    { id: 41, when: '9.12', items: ['תיקון: מחיקת "המשך בצפייה" של FREE TV לפני הקלטה פנתה למספר הלא נכון (של הקטגוריה), אז לא עבדה. עכשיו היא פונה לסרט / לפרק עצמו.'] },
+    { id: 39, when: '9.12', items: ['בטלפון: הגדרות ← "גודל הטקסט באפליקציה בטלפון" - קטן מאוד / קטן / כמו באייפון / גדול. משנה רק את Recut בטלפון.'] },
     { id: 37, when: '9.12', items: ['העדכון האוטומטי מחכה עכשיו גם לסיום מה שקורה אחרי שמירה (תגים, בדיקה, העלאה ל-Drive). פרק 6 של "אינאזומה 11" נשמר דקה לפני עדכון, ולא הועלה ל-Drive.'] },
     { id: 36, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו (או הקלטת) מתחיל עכשיו מההתחלה - Recut מוחק קודם את "המשך בצפייה" שלו באתר. זה מה שתקע את "עולם המשאלות": הנגן חיכה בנקודת העצירה הקודמת, שהייתה בסוף הסרט, והעמוד הראה רק את הטריילר.'] },
     { id: 35, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו חלקית - Recut מחפש באתר "מההתחלה" / "המשך צפייה" ומנסה שוב 3 פעמים. אם עדיין לא מתנגן, נשמר צילום של העמוד לבדיקה.'] },
