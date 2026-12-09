@@ -5782,6 +5782,13 @@ if (NATIVE_APP) (() => {
   function webRecordPage(C, o) {
     return new Promise(async resolve => {
       try {
+        // where the site last stopped is dropped first (Elior 9.12, "עולם המשאלות": the diag showed the page's player parked at
+        // 4820s - its own resume point, which was the very end of the stream (the site says 93 min, the stream is ~80) - with
+        // readyState 0, while the detail page's trailer played; "המשך בצפייה" never loaded it). The site's own "remove from
+        // continue watching" call: DELETE /api/subscribers/bookmarks?type=WATCHED&itemId[]=<id>
+        const bmId = (/,(\d+)(?:[/?#]|$)/.exec(o.url) || [])[1];
+        const dropBm = () => bmId ? C.ev("fetch('/api/subscribers/bookmarks?type=WATCHED&itemId[]=" + bmId + "&platform=BROWSER',{method:'DELETE',credentials:'include'}).then(r=>r.status).catch(e=>String(e))").catch(() => '') : Promise.resolve('');
+        if (bmId) { if (!/^https:\/\/web\.freetv\.tv\//.test(await C.ev('location.href').catch(() => ''))) await C.nav('https://web.freetv.tv/'); await dropBm(); }
         await C.nav(o.url + '#autoplay');
         // the page's own video: about as long as the site says (8.12 live: a 4-minute clip never passed the old "over 5 minutes" test, which only meant "not the trailer")
         const minDur = o.slot ? 20 : o.dur ? Math.max(20, o.dur * 0.8) : 300;
@@ -5791,6 +5798,8 @@ if (NATIVE_APP) (() => {
         // the page showed the trailer and the film never played): a "from the start" choice first, else its watch / continue button
         const PRESS = "(re=>{const els=[...document.querySelectorAll('button,a,[role=button]')].filter(x=>x.offsetParent!==null&&!x.closest('.ui-player-preview'));const t=x=>((x.innerText||'')+' '+(x.getAttribute('aria-label')||'')).trim();const b=els.find(x=>/מההתחלה|מהתחלה|התחל מחדש|START_OVER/i.test(t(x)))||els.find(x=>re.test(t(x)));if(b){b.click();return t(b).slice(0,60)}return ''})(/צפייה|צפה|המשך|נגן|PLAY/i)";
         let pressed = [];
+        // the player parked past the start with nothing loaded (a resume point at the stream's end): drop the bookmark again and reload once
+        if (!dur && bmId && await C.ev("(()=>{const v=" + WEB_V + ";return !!(v&&v.currentTime>5&&v.readyState<2)})()").catch(() => false)) { pressed.push('bookmark:' + await dropBm()); await C.nav(o.url + '#autoplay'); dur = await C.ev(ready.replace('N', '50')); }
         for (let k = 0; !dur && k < 3; k++) { const p = await C.ev(PRESS).catch(() => ''); if (p) pressed.push(p); dur = await C.ev(ready.replace('N', '30')); }
         if (!dur) {
           const info = await C.ev("(async()=>{const vs=[...document.querySelectorAll('video')].map(v=>({cls:v.className,dur:v.duration,t:v.currentTime,paused:v.paused,ready:v.readyState,w:v.videoWidth}));const btns=[...document.querySelectorAll('button,a,[role=button]')].filter(x=>x.offsetParent!==null).map(x=>((x.innerText||'')+' | '+(x.getAttribute('aria-label')||'')).trim().slice(0,80)).filter(x=>x!=='|').slice(0,60);const dlg=[...document.querySelectorAll('[role=dialog],[class*=modal],[class*=popup]')].filter(x=>x.offsetParent!==null).map(x=>x.className+' :: '+(x.innerText||'').slice(0,300));let bm=null;try{const r=await fetch('/api/subscribers/bookmarks?type=WATCHED&platform=BROWSER',{credentials:'include'});bm=r.ok?JSON.stringify(await r.json()).slice(0,4000):r.status}catch(e){bm=String(e)}return {url:location.href,title:document.title,vs,btns,dlg,bm}})()").catch(e => ({ err: String(e) }));
@@ -11056,6 +11065,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 36, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו (או הקלטת) מתחיל עכשיו מההתחלה - Recut מוחק קודם את "המשך בצפייה" שלו באתר. זה מה שתקע את "עולם המשאלות": הנגן חיכה בנקודת העצירה הקודמת, שהייתה בסוף הסרט, והעמוד הראה רק את הטריילר.'] },
     { id: 35, when: '9.12', items: ['FREE TV בתוך Recut: סרט שכבר צפית בו חלקית - Recut מחפש באתר "מההתחלה" / "המשך צפייה" ומנסה שוב 3 פעמים. אם עדיין לא מתנגן, נשמר צילום של העמוד לבדיקה.'] },
     { id: 34, when: '9.12', items: ['FREE TV בתוך Recut: "✂️ להסיר שוליים שחורים" עובד עכשיו גם בסדרות מהאתר - כל פרק נשמר בלי הפס השחור (קידוד מלא של התמונה).'] },
     { id: 33, when: '9.12', items: ['אם Recut נסגר פתאום הוא עולה שוב מעצמו (עד 3 פעמים בחצי שעה), גם כשלא הייתה הקלטה, ומשלים מה שנקטע: תגים, בדיקה, העלאה ל-Drive ומחיקת המקור.', 'קבצים חלקיים שנשארו ("…tagging.mp4" וכו\') נמחקים לבד כש-Recut עולה.', 'כתיבת השם והפוסטר לתוך סרט ארוך כבר לא נתקעת.', 'אחרי סגירה פתאומית Recut רושם ביומן מה Windows אמר עליה (לבירור הסיבה).'] },
