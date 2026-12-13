@@ -2099,7 +2099,10 @@ document.getElementById('qsaveall').onclick = async () => {
     try {
       curProgFill = bar; curProgText = pc; curProgStart = performance.now();
       if (NATIVE && window.recut.workFree) { // the episode is made in the workspace and then copied to the folder: room for both
-        const wf = await window.recut.workFree().catch(() => null), need = (item.secs || 0) * 0.8e6 * 2 + 300e6;
+        const copyMode = (item.job.mode === 'edit' || item.job.mode === 'copy') && !item.job.crop && !item.job.vf, rawB = item.job.blob && item.job.blob.size || 0;
+        // a copy (FREE TV films / episodes = mode 'edit') is about the raw's own size - the old guess (0.8MB/s x2) asked 11GB for
+        // a 2.9GB film (Elior 13.12 "פיטר פן", 2GB free) - it's made in the workspace and then copied to the folder
+        const wf = await window.recut.workFree().catch(() => null), need = (copyMode && rawB ? rawB * 1.05 : (item.secs || 0) * 0.8e6 * 2) + 300e6;
         if (wf != null && wf < need) throw noSpaceErr(need, wf);
       }
       const out = await processTrim(item.job, { status: m => { st.textContent = m; } });
