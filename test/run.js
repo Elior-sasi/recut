@@ -182,6 +182,19 @@ app.whenReady().then(() => setTimeout(async () => {
   try { fs.unlinkSync(TC); } catch (_) {}
   console.log('CREDITS', cred);
   if (cred !== '37|30|6') bad.push('credits ' + cred);
+  // the channel's logo marks the episode (Elior 17.12): 5s black with a small moving dot (STING+'s circle), 300s of picture with a
+  // fixed logo in the top-left corner, 8s black + dot (the page / circle) → both ends cut where the logo starts / stops
+  const TG = path.join(require('os').tmpdir(), 'recut-logo-' + Date.now() + '.mp4');
+  const dot = 'color=black:s=320x180:r=25:d=%D,drawbox=x=150+20*sin(t*6):y=85:w=8:h=8:color=0x3070ff:t=fill';
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', dot.replace('%D', '5'), '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=300,drawbox=x=8:y=6:w=44:h=18:color=red:t=fill,drawbox=x=16:y=10:w=12:h=10:color=white:t=fill,drawbox=x=32:y=10:w=12:h=10:color=white:t=fill', '-f', 'lavfi', '-i', dot.replace('%D', '8'), '-filter_complex', '[0][1][2]concat=n=3:v=1:a=0', '-c:v', 'libx264', '-g', '25', TG]);
+  const logo = await win.webContents.executeJavaScript(`(async () => {
+    const r = await window.__recutLogoFix(${JSON.stringify(TG)}, 'בדיקה - עונה 1 פרק 1.mp4');
+    const t = await window.recut.tail(${JSON.stringify(TG)});
+    return [r ? r.length : 0, Math.round(t.dur)].join('|');
+  })()`).catch(e => 'ERR ' + e.message);
+  try { fs.unlinkSync(TG); } catch (_) {}
+  console.log('LOGO', logo);
+  if (logo !== '2|300') bad.push('logo cut ' + logo);
   // a broadcast recorded in two pieces (the capture card dropped out): joined into one file, stream copy
   const J = path.join(require('os').tmpdir(), 'recut-join-' + Date.now());
   for (const k of ['a', 'b']) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', J + k + '.mp4']);

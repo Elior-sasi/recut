@@ -394,6 +394,24 @@ function setupIpc() {
       return { ok: true, list };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
+  // small gray frames for the channel-logo cut (Elior 17.12: the red Junior logo is on the episode and the channel's opener,
+  // never on STING+'s pages / the black with the blue circle): {from, len, fps} = a stretch, {at:[t…]} = single frames.
+  // 160x90 gray, one byte a pixel, base64
+  ipcMain.handle('ff:gray', async (_e, file, o) => {
+    try {
+      if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
+      const W = 160, H = 90, vf = 'scale=' + W + ':' + H + ',format=gray';
+      const grab = (args, f) => new Promise(res => { const ch = []; const p = spawn(FF, ['-hide_banner', '-nostdin', '-v', 'error', ...args, '-an', '-vf', f || vf, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { windowsHide: true }); p.stdout.on('data', d => ch.push(d)); p.on('close', () => res(Buffer.concat(ch))); p.on('error', () => res(Buffer.alloc(0))); });
+      if (Array.isArray(o && o.at)) {
+        const frames = [];
+        for (const t of o.at.slice(0, 40)) { const b = await grab(['-ss', String(Math.max(0, +t || 0)), '-i', file, '-frames:v', '1']); if (b.length >= W * H) frames.push({ t: +t, d: b.subarray(0, W * H).toString('base64') }); }
+        return { ok: true, W, H, frames };
+      }
+      const from = Math.max(0, +o.from || 0), len = Math.min(180, +o.len || 60), fps = Math.min(10, +o.fps || 4);
+      const b = await grab(['-ss', String(from), '-t', String(len), '-i', file], 'fps=' + fps + ',' + vf);
+      return { ok: true, W, H, from, fps, data: b.toString('base64') };
+    } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
+  });
   // what Recut learned per series (fingerprints, opening / ending, cut corrections, usual sharpness): userData/profiles.json
   const PROF = path.join(app.getPath('userData'), 'profiles.json');
   let profs = null; const profLoad = () => { if (!profs) { try { profs = JSON.parse(fs.readFileSync(PROF, 'utf8')); } catch (_) { profs = {}; } } return profs; };
@@ -733,7 +751,7 @@ function setupUpdates(win) {
   const check = () => updater.checkForUpdates().catch(() => {});
   ipcMain.handle('update:check', () => { check(); return true; });
   setTimeout(check, 8000);
-  setInterval(check, 20 * 60 * 1000); // a new version is found within ~20 minutes, no restart needed
+  setInterval(check, 2 * 60 * 1000); // a new version is found within ~2 minutes (Elior 10.12: 20 was too slow) - each check reads only the release feed + latest.yml
 }
 
 app.on('window-all-closed', () => { for (const p of procs.values()) { try { p.kill(); } catch (_) {} } cleanup(); app.quit(); });
