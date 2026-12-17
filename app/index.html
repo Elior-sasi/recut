@@ -10218,6 +10218,87 @@ if (NATIVE_APP) (() => {
     } catch (_) { return null; }
   }
   window.__recutHeadFix = headFix;
+  /* ---------- the channel's logo marks the episode (Elior 17.12) ----------
+     Dragon Ball Super from STING+: the red Junior logo sits in a corner of the episode, its credits and the channel's opener,
+     never on STING+'s show page (~24s after every episode - more than tailFix's 20s, so it stayed in 11 of 12 files) or on the
+     black with STING+'s blue circle before the next one. The logo is learnt from the file itself (12 frames between 15% and
+     85%: the corner whose edges stay the same), then the episode = from the first frame with the logo after the page / circle
+     to the last frame with it before them. A cut only when the logo-less stretch is STING+'s / FREE TV's page (OCR) or dark. */
+  const LC = (() => {
+    const W = 160, H = 90, PW = 36, PH = 16;
+    const CORN = [[0, 0], [W - PW, 0], [0, H - PH], [W - PW, H - PH]];
+    const edges = (g, c) => { const [x0, y0] = CORN[c], e = new Float32Array((PW - 1) * (PH - 1)); let k = 0;
+      for (let y = 0; y < PH - 1; y++) for (let x = 0; x < PW - 1; x++) { const i = (y0 + y) * W + x0 + x; e[k++] = Math.abs(g[i + 1] - g[i]) + Math.abs(g[i + W] - g[i]); } return e; };
+    const cos = (a, b) => { let ab = 0, aa = 0, bb = 0; for (let i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; } return aa && bb ? ab / Math.sqrt(aa * bb) : 0; };
+    const luma = g => { let s = 0; for (let i = 0; i < g.length; i += 7) s += g[i]; return s / Math.ceil(g.length / 7); };
+    function learn(frames) { // frames: Uint8Array W*H each
+      if (frames.length < 6) return null;
+      let best = null;
+      for (let c = 0; c < 4; c++) {
+        const E = frames.map(f => edges(f, c)), n = E[0].length, T = new Float32Array(n), col = new Float32Array(E.length);
+        for (let i = 0; i < n; i++) { for (let j = 0; j < E.length; j++) col[j] = E[j][i]; T[i] = Array.from(col).sort((a, b) => a - b)[E.length >> 1]; }
+        let m = 0; for (let i = 0; i < n; i++) m += T[i]; m /= n;
+        if (m < 3) continue; // nothing stays there
+        const sc = E.map(e => cos(e, T)), good = sc.filter(x => x > 0.5).length / sc.length, stab = sc.reduce((a, b) => a + b, 0) / sc.length;
+        if (good >= 0.75 && stab >= 0.6 && (!best || stab > best.stab)) best = { c, T, stab };
+      }
+      return best;
+    }
+    const present = (f, L) => cos(edges(f, L.c), L.T) >= Math.max(0.4, L.stab * 0.7);
+    return { W, H, learn, present, luma };
+  })();
+  window.__recutLogoCut = LC; // test/run.js
+  const b64u8 = s => Uint8Array.from(atob(s || ''), c => c.charCodeAt(0));
+  async function logoFix(p, name) {
+    if (cfg.epTail === false || cfg.logoCut === false || !R.gray || !R.trimEnd || !R.trimStart) return null;
+    try {
+      const dur = (await R.tail(p).catch(() => null) || {}).dur || 0;
+      if (!dur || dur < 240) return null;
+      const at = []; for (let i = 0; i < 12; i++) at.push(+(dur * (0.15 + 0.7 * i / 11)).toFixed(2));
+      const sm = await R.gray(p, { at }); if (!sm || !sm.ok) return null;
+      const L = LC.learn(sm.frames.map(f => b64u8(f.d))); if (!L) return null;
+      const stretch = async (from, len) => { const r = await R.gray(p, { from, len, fps: 4 }); if (!r || !r.ok) return null; const b = b64u8(r.data), N = LC.W * LC.H, out = []; for (let o = 0, k = 0; o + N <= b.length; o += N, k++) { const g = b.subarray(o, o + N); out.push({ t: r.from + k / 4, on: LC.present(g, L), dark: LC.luma(g) < 30 }); } return out; };
+      const isPage = async t => { try { const st = await R.stills(p, t, 1, 1); const png = st && st.ok && st.list[0] && st.list[0].png; return png ? window.__recutStingPage(await R.ocr(png)) : false; } catch (_) { return false; } };
+      const ok = async run => run.length >= 6 && (run.filter(x => x.dark).length >= run.length * 0.6 || await isPage(run[run.length >> 1].t));
+      const log = LS.get('recutChecks', []), done = [];
+      // the end: the last frame with the logo, then up to 75s without it
+      const tl = await stretch(Math.max(0, dur - 100), 100);
+      if (tl && tl.length) {
+        let li = -1; for (let i = tl.length - 1; i >= 7; i--) if (tl[i].on && tl.slice(i - 7, i + 1).filter(x => x.on).length >= 6) { li = i; break; } // a lone match on the page doesn't count
+        const before = li >= 0 ? tl.slice(Math.max(0, li - 40), li + 1) : [];
+        const after = li >= 0 ? tl.slice(li + 1) : [];
+        if (li >= 0 && before.filter(x => x.on).length >= before.length * 0.5 && after.length && dur - tl[li].t <= 75 && await ok(after)) {
+          const cut = +(tl[li].t + 0.25).toFixed(2);
+          const res = await R.trimEnd(p, cut);
+          if (res && res.ok) done.push(Math.round(dur - cut) + ' שנ\' בסוף');
+        }
+      }
+      // the start: the last logo-less stretch that ends within the first 75s and is followed by the logo
+      const hd = await stretch(0, 90);
+      if (hd && hd.length) {
+        let start = -1;
+        for (let i = 1; i < hd.length - 8; i++) {
+          if (hd[i].t > 75) break;
+          if (!hd[i - 1].on && hd.slice(i, i + 10).filter(x => x.on).length >= 8) { // a run without the logo ends here
+            let j = i - 1; while (j > 0 && !hd[j - 1].on) j--;
+            if (await ok(hd.slice(j, i))) start = i;
+          }
+        }
+        if (start > 0) {
+          const t = hd[start].t, h = R.head ? await R.head(p).catch(() => null) : null;
+          const key = h && h.ok ? (h.keys || []).filter(k => k >= t - 1.5 && k <= t + 0.1).pop() : null;
+          const res = key != null ? await R.trimStart(p, key, false) : await R.trimStart(p, t, true);
+          if (res && res.ok) done.push(Math.round(key != null ? key : t) + ' שנ\' בהתחלה');
+        }
+      }
+      if (done.length) {
+        log.push({ name, t: Date.now(), ok: true, why: 'לפי הלוגו של הערוץ נחתכו ' + done.join(' ו-') }); LS.set('recutChecks', log.slice(-80));
+        notify('Recut - הפרק נחתך לפי הלוגו', name + ': ' + done.join(', '));
+      }
+      return done.length ? done : null;
+    } catch (_) { return null; }
+  }
+  window.__recutLogoFix = logoFix;
   /* ---------- round 2 (Elior 2.12): the right episode? whole? did it stall? did the picture drop? ----------
      one series profile per show (main profiles.json - survives updates): audio fingerprints of each saved episode (3 windows
      from the middle - recaps / previews at the edges don't count), its first 150s / last 90s (opening / ending), its usual
@@ -10546,6 +10627,7 @@ if (NATIVE_APP) (() => {
       { const si = siteInfo[norm(ep ? ep.show : mv ? mv[1] : '')]; if (si && si.lead) tags.description = si.lead; } // the site's description
       try { await R.tag(p, tags, poster); } catch (_) {}
     }
+    if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await logoFix(p, name); // the channel's logo first (Elior 17.12): STING+'s page after the episode / the circle before it
     if (ep) await headFix(p, name); // before the end check (Elior 3.12: an episode that began with the previous one's end + STING+'s pages)
     if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await tailFix(p, name);
     // the same loudness in every episode / film (Elior 6.12, setting loudNorm): STING+, FREE TV and the site come out at different levels
@@ -11068,6 +11150,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 45, when: '17.12', items: ['פרק שנשמר נחתך עכשיו לפי הלוגו של הערוץ (למשל הלוגו האדום של ג\'וניור): העמוד של STING+ אחרי הפרק והשחור עם העיגול הכחול לפניו יורדים, גם כשהעמוד ארוך מ-20 שניות.'] },
     { id: 42, when: '10.12', items: ['בטלפון, בכרטיס VOD: "סמן את כל הפרקים" עבר למעלה, מעל רשימת הפרקים, עם מונה כמה מסומנים.'] },
     { id: 41, when: '9.12', items: ['תיקון: מחיקת "המשך בצפייה" של FREE TV לפני הקלטה פנתה למספר הלא נכון (של הקטגוריה), אז לא עבדה. עכשיו היא פונה לסרט / לפרק עצמו.'] },
     { id: 39, when: '9.12', items: ['בטלפון: הגדרות ← "גודל הטקסט באפליקציה בטלפון" - קטן מאוד / קטן / כמו באייפון / גדול. משנה רק את Recut בטלפון.'] },
