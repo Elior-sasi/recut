@@ -1896,6 +1896,23 @@ async function swapMux(ff, job, vidName, vStart, say) {
 function swapNeedsFull(why) { const e = new Error(why); e.swapNeedsFull = true; return e; }
 window.__recutSwap = { ff: () => getFFmpeg(() => {}), sync: swapSync, coarse: swapCoarse, fine: swapFine, plan: swapPlan, probe: swapProbe, pcm: swapPcm };
 
+// Smart Cut can't join this recording: copy everything from the keyframe before the start and mark the exact start in
+// the MP4 (an edit list) - nothing is encoded, players start on the right frame (checked on an iPhone 17.12). Only for
+// pictures without B-frames (packets in display order), so the end is exact too: the copy stops at the last frame before it.
+const SMART_BAD = new WeakSet();
+async function editCopy(ff, job, inName, outName, say) {
+  try {
+    await ff.exec(['-ss', job.s.toFixed(3), '-i', inName, '-t', '20', '-an', '-map', '0:v:0', '-c', 'copy', '-f', 'framemd5', 'ec_pk.txt']);
+    const txt = await (ff.readBlob ? (await ff.readBlob('ec_pk.txt', 'text/plain')).text() : new TextDecoder().decode(await ff.readFile('ec_pk.txt')));
+    try { await ff.deleteFile('ec_pk.txt'); } catch (_) {}
+    const pk = txt.split('\n').filter(l => /^0,/.test(l)).map(l => l.split(',').map(x => x.trim()));
+    if (pk.length < 10 || pk.some(x => x[1] !== x[2])) return false; // B-frames (dts ≠ pts): a copied end could lose references
+    say('Smart Cut לא מתאים להקלטה הזו - שומר בהעתקה מדויקת, בלי קידוד...');
+    const len = (job.e - job.s).toFixed(3);
+    if (await ff.exec(['-ss', job.s.toFixed(3), '-i', inName, '-t', len, '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-movflags', '+faststart', outName])) return false;
+    return true;
+  } catch (_) { return false; }
+}
 async function processTrim(job, ui) {
   const say = (ui && ui.status) ? ui.status : (() => {});
   const ff = await getFFmpeg(say);
@@ -1985,9 +2002,13 @@ async function processTrim(job, ui) {
     // (an MP4 edit list), so nothing is encoded again and players begin on the film's first frame
     say('שומר בלי קידוד מחדש (העתקה מדויקת)...'); code = 0;
   } else if ((job.mode === 'smart' || job.mode === 'edit') && !job.vf) {
-    const okSmart = await smartCut(ff, job, inName, outName, say, srcCodec, srcColor);
+    // a recording whose Smart Cut failed once (17.12 live: the capture card's HEVC keeps its parameter sets only in the file's
+    // header, the x265 edges bring others, and an MP4 holds one set - the copied body didn't decode) goes straight to the copy
+    const known = job.blob && SMART_BAD.has(job.blob);
+    const okSmart = !known && await smartCut(ff, job, inName, outName, say, srcCodec, srcColor);
     if (okSmart) code = 0;
     else if (job.swap && !job.swap.allowFull) { try { await ff.deleteFile(inName); } catch (_) {} throw swapNeedsFull('החיתוך המדויק בלי קידוד (Smart Cut) לא הצליח בקובץ הזה'); } // never a full encode nobody was told about
+    else if (!job.swap && NATIVE && await editCopy(ff, job, inName, outName, say)) { if (job.blob) SMART_BAD.add(job.blob); code = 0; }
     else {
       say('Smart Cut לא זמין לקובץ/קטע הזה — עובר לקידוד מלא...');
       code = await ff.exec(preciseArgs);
@@ -11165,6 +11186,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 47, when: '17.12', items: ['פרקים מהקלטות כרטיס הלכידה נשמרים עכשיו בכמה שניות, בלי קידוד מחדש ובאיכות המקור (במקום כ-28 דקות לפרק). הפרק מתחיל בדיוק בפריים הנכון.'] },
     { id: 46, when: '17.12', items: ['כשפיצול הקלטת סדרה לפרקים נכשל - מקבלים עכשיו התראה עם הסיבה, וזה נרשם ביומן הסדרה.'] },
     { id: 45, when: '17.12', items: ['פרק שנשמר נחתך עכשיו לפי הלוגו של הערוץ (למשל הלוגו האדום של ג\'וניור): העמוד של STING+ אחרי הפרק והשחור עם העיגול הכחול לפניו יורדים, גם כשהעמוד ארוך מ-20 שניות.'] },
     { id: 44, when: '13.12', items: ['סרט או פרקים שמוכנים לשמירה בזמן ששמירה אחרת רצה - נשמרים עכשיו אחריה, ולא נשארים מחכים ברשימה.', 'אחרי הפעלה מחדש, מה שחיכה ברשימת השמירה נשמר לבד.'] },

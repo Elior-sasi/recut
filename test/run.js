@@ -79,6 +79,19 @@ app.whenReady().then(() => setTimeout(async () => {
     console.log('FRAMES', nA, nB, p42.toFixed(1), p41.toFixed(1), vd, ad, res.smart_segs && res.smart_segs.ms);
     if (nA !== 160 || nB !== 165 || !(p42 > 30 && p42 > p41 + 3) || !(Math.abs(vd - ad) < 0.1)) bad.push('smart frames ' + [nA, nB, p42, p41, vd, ad].join('/'));
   } catch (e) { bad.push('smart frames ' + e.message); }
+  // a recording Smart Cut can't join (other parameter sets than x265's edges - like the capture card's HEVC, 17.12) is saved
+  // by copy + an MP4 edit list: nothing encoded (more frames stored than shown), the first shown frame = source frame 39 (1.3s)
+  try {
+    const FPX = process.platform === 'win32' ? path.join(__dirname, 'ffprobe.exe') : 'ffprobe';
+    const FXX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
+    const f = path.join(__dirname, 'out_smart_rec_hevc.mp4');
+    const stored = +execFileSync(FPX, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', f]).toString().trim();
+    const shown = +execFileSync(FPX, ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', f]).toString().trim();
+    const o = require('child_process').spawnSync(FXX, ['-hide_banner', '-i', f, '-i', INH, '-filter_complex', '[0:v]trim=end_frame=1,setpts=PTS-STARTPTS[a];[1:v]trim=start_frame=39:end_frame=40,setpts=PTS-STARTPTS[b];[a][b]psnr', '-f', 'null', '-']);
+    const m = /average:([\d.]+|inf)/.exec(String(o.stderr)), p = m ? (m[1] === 'inf' ? 99 : +m[1]) : 0;
+    console.log('EDITCOPY', stored, shown, p);
+    if (!(stored > shown && shown === 222 && p > 60)) bad.push('edit copy ' + [stored, shown, p].join('/'));
+  } catch (e) { bad.push('edit copy ' + e.message); }
   for (const k of ['smart_h264', 'smart_rec_hevc']) {
     try {
       const f = path.join(__dirname, 'out_' + k + '.mp4');
