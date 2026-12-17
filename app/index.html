@@ -1147,7 +1147,7 @@ document.getElementById('pickDir').onclick = async () => {
     if (h) setTimeout(async () => {
       if (!(await dirReady())) return;
       await restoreClips().catch(() => 0);
-      if (await restoreQueue().catch(() => 0)) { try { qpanel.classList.add('open'); } catch (_) {} }
+      if (await restoreQueue().catch(() => 0)) { try { qpanel.classList.add('open'); } catch (_) {} setTimeout(() => qSaveSoon(), 5000); } // and saved by themselves, as they would have been (13.12)
     }, 1500);
   } catch (_) {}
 })();
@@ -2077,6 +2077,11 @@ setInterval(async () => {
   const free = await window.recut.workFree().catch(() => null); if (free == null) return;
   if (free > Math.max(...wait.map(i => i.noSpace))) { qstatusEl.textContent = 'התפנה מקום בדיסק - ממשיך לשמור'; btn.click(); }
 }, 60000);
+// a save asked for while a batch runs (a film / a series' next episodes ready meanwhile) used to be lost - a click on the
+// disabled button does nothing (Elior 13.12: "פיטר פן" waited in the list for hours) → remembered and run after the batch
+let qAgain = false;
+function qSaveSoon() { const b = document.getElementById('qsaveall'); if (!b) return; if (b.disabled) { qAgain = true; return; } b.click(); }
+window.__recutSaveSoon = qSaveSoon;
 document.getElementById('qsaveall').onclick = async () => {
   const btn = document.getElementById('qsaveall');
   const items = queue.filter(i => i.status === 'pending' || i.status === 'error');
@@ -2094,7 +2099,10 @@ document.getElementById('qsaveall').onclick = async () => {
     try {
       curProgFill = bar; curProgText = pc; curProgStart = performance.now();
       if (NATIVE && window.recut.workFree) { // the episode is made in the workspace and then copied to the folder: room for both
-        const wf = await window.recut.workFree().catch(() => null), need = (item.secs || 0) * 0.8e6 * 2 + 300e6;
+        const copyMode = (item.job.mode === 'edit' || item.job.mode === 'copy') && !item.job.crop && !item.job.vf, rawB = item.job.blob && item.job.blob.size || 0;
+        // a copy (FREE TV films / episodes = mode 'edit') is about the raw's own size - the old guess (0.8MB/s x2) asked 11GB for
+        // a 2.9GB film (Elior 13.12 "פיטר פן", 2GB free) - it's made in the workspace and then copied to the folder
+        const wf = await window.recut.workFree().catch(() => null), need = (copyMode && rawB ? rawB * 1.05 : (item.secs || 0) * 0.8e6 * 2) + 300e6;
         if (wf != null && wf < need) throw noSpaceErr(need, wf);
       }
       const out = await processTrim(item.job, { status: m => { st.textContent = m; } });
@@ -2136,13 +2144,14 @@ document.getElementById('qsaveall').onclick = async () => {
       st.textContent = '❌ ' + (sm || fsGoneMsg(e) || e.message || e);
       item.status = 'error';
       item.noSpace = sm ? (e.need || (item.job.blob ? item.job.blob.size : 0) + 1e9) : 0; // tried again by itself once there's room
-      if (!item.el.querySelector('.qretry')) { const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'btn qretry'; rb.style.cssText = 'margin-top:6px;min-height:36px'; rb.textContent = 'נסה שוב'; rb.setAttribute('aria-label', 'נסה שוב לשמור את ' + item.name); rb.onclick = () => { rb.remove(); document.getElementById('qsaveall').click(); }; item.el.appendChild(rb); }
+      if (!item.el.querySelector('.qretry')) { const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'btn qretry'; rb.style.cssText = 'margin-top:6px;min-height:36px'; rb.textContent = 'נסה שוב'; rb.setAttribute('aria-label', 'נסה שוב לשמור את ' + item.name); rb.onclick = () => { rb.remove(); qSaveSoon(); }; item.el.appendChild(rb); }
     } finally { curProgFill = null; curProgText = null; qPersist(); }
   }
   try { window.recut && window.recut.bg.busy && window.recut.bg.busy(false); } catch (_) {}
   qstatusEl.textContent = `נשמרו ${done} מתוך ${items.length}` + (outDir ? ` לתיקייה "${outDir.name}"` : '');
   notifyDone(`רשימת הפרקים הושלמה — נשמרו ${done} מתוך ${items.length}`);
   btn.disabled = false;
+  if (qAgain) { qAgain = false; setTimeout(qSaveSoon, 300); }
 };
 
 /* ---------- live VU meter (OBS-style level bar) ---------- */
@@ -5453,12 +5462,15 @@ if (NATIVE_APP) (() => {
   // learnt off such a screen): read over ADB, at most every 20s, only when it matters
   let pageAt = 0, pageNow = false, chPage = false, pageLook = 0;
   const PAGE_IDS = /widget_(main_hub_menu_item_text|horizontal_container|search|actionmenu|suggestion)|oneLineTitle|actionButton|keshetEpisode|lb_search_text_editor/;
+  let uiFails = 0;
   async function tvOnPage() {
     if (!window.__recutAdbOn || !R.tv || !R.tv.ui || typeof uiRead !== 'function') return false;
-    if (Date.now() - pageAt < 20000) return pageNow;
+    if (Date.now() - pageAt < (uiFails ? Math.min(30, 2 ** uiFails) * 60000 : 20000)) return pageNow;
     pageAt = Date.now();
     const u = await uiRead(undefined).catch(() => null);
-    pageNow = !!(u && u.nodes.some(n => PAGE_IDS.test(n.id || '')));
+    if (!u) { uiFails++; return pageNow; } // the streamer is off / not answering: keep what we knew (Elior 13.12 ui-trace: a failed read every minute)
+    uiFails = 0;
+    pageNow = u.nodes.some(n => PAGE_IDS.test(n.id || ''));
     return pageNow;
   }
   window.__recutChPage = () => chPage;
@@ -5472,7 +5484,7 @@ if (NATIVE_APP) (() => {
     if (s.lum < 18) return; // black between programmes / a switch
     const logos = LS.get(CHL, {}), c = chNow(), m = LOGO.match(s, logos);
     const wantsLearn = c && !c.unsure && (c.by === 'tune' || c.by === 'manual') && (!logos[c.num] || c.by === 'manual');
-    if (m.num || wantsLearn || Date.now() - pageLook > (chPage ? 240000 : 60000)) {
+    if (m.num || wantsLearn || Date.now() - pageLook > (uiFails ? Math.min(30, 2 ** uiFails) * 60000 : chPage ? 240000 : 60000)) {
       pageLook = Date.now();
       const pg = await tvOnPage();
       if (pg !== chPage) { chPage = pg; chInfoSoon(); }
@@ -5877,7 +5889,7 @@ if (NATIVE_APP) (() => {
             // the raw "(מקור)" goes once the film is saved (and in Drive when Drive is on) - Elior 6.12, they piled up
             try { const raw = RAW_BY_BLOB.get(card.srcBlob) || card.clipRaw; if (raw && window.__recutRawDelReg) window.__recutRawDelReg(raw, ['web:' + o.out]); } catch (_) {}
             addToQueue(o.out, { blob: card.srcBlob, inExt: card.srcExt, hasAudio: card.srcHasAudio, s: s0, e: e0, segs: null, fmt: 'mp4', vf: null, crop: o.crop ? { type: 'auto' } : null, stretch: 0, mode: 'edit', precise: false, codec: recCodecPref() }, e0 - s0);
-            if (outDir) setTimeout(() => { const b = document.getElementById('qsaveall'); if (b) b.click(); }, 500); // saved by itself, like a series' episodes
+            if (outDir) setTimeout(qSaveSoon, 500); // saved by itself, like a series' episodes
             resolve({ ok: true, whole, sec: e0 - s0, warn: qwhy.join(', ') });
           }
         });
@@ -9046,7 +9058,7 @@ if (NATIVE_APP) (() => {
     card.markParts(eps, nums.slice(0, eps.length).map(([, E2]) => 'פרק ' + E2));
     vStat('✅ ' + eps.length + ' פרקים מוכנים ברשימת הפרקים' + (opens ? ' (גבולות לפי שיר הפתיחה)' : '') + ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir ? ' - שומר אותם עכשיו לתיקייה' : ' - לחץ "שמור הכל" ברשימת הפרקים'));
     notify('Recut - הסדרה הוקלטה', v.name + ': ' + eps.length + ' פרקים');
-    if ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir) document.getElementById('qsaveall').click();
+    if ((v.autoSave != null ? v.autoSave : $('vAutoSave').checked) && outDir) qSaveSoon();
     nextRun(v);
   }
   const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
@@ -11151,6 +11163,7 @@ if (NATIVE_APP) (() => {
 (() => {
   const NEW = [
     { id: 45, when: '17.12', items: ['פרק שנשמר נחתך עכשיו לפי הלוגו של הערוץ (למשל הלוגו האדום של ג\'וניור): העמוד של STING+ אחרי הפרק והשחור עם העיגול הכחול לפניו יורדים, גם כשהעמוד ארוך מ-20 שניות.'] },
+    { id: 44, when: '13.12', items: ['סרט או פרקים שמוכנים לשמירה בזמן ששמירה אחרת רצה - נשמרים עכשיו אחריה, ולא נשארים מחכים ברשימה.', 'אחרי הפעלה מחדש, מה שחיכה ברשימת השמירה נשמר לבד.'] },
     { id: 43, when: '10.12', items: ['גרסה חדשה של Recut נמצאת עכשיו תוך כ-2 דקות (במקום עד 20), ומותקנת לבד כשהתוכנה פנויה.'] },
     { id: 42, when: '10.12', items: ['בטלפון, בכרטיס VOD: "סמן את כל הפרקים" עבר למעלה, מעל רשימת הפרקים, עם מונה כמה מסומנים.'] },
     { id: 41, when: '9.12', items: ['תיקון: מחיקת "המשך בצפייה" של FREE TV לפני הקלטה פנתה למספר הלא נכון (של הקטגוריה), אז לא עבדה. עכשיו היא פונה לסרט / לפרק עצמו.'] },
