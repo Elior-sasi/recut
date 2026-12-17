@@ -7466,7 +7466,9 @@ if (NATIVE_APP) (() => {
 
   /* ---------- series from VOD: record episode after episode, then split ---------- */
   let vod = null;
-  const vStat = t => { $('vStat').textContent = t; };
+  // a failed split used to say so only in the VOD form's status line (Elior 17.12: Dragon Ball Super 13-17 were never saved and
+  // nothing showed why) → every ⚠️ also goes to the series log + a notification
+  const vStat = t => { $('vStat').textContent = t; if (/^⚠️/.test(t)) { try { const L = LS.get('recutVodLog', []); L.push(new Date().toLocaleTimeString('he-IL') + ' ' + t); LS.set('recutVodLog', L.slice(-60)); } catch (_) {} try { notify('Recut - בעיה בהקלטת הסדרה', t.replace(/^⚠️\s*/, '')); } catch (_) {} } };
   // the card's sound map: a white line where an episode ended, the next one's number after it
   const smapMark = v => { try { const c = v.ctl && v.ctl.card; if (c && c.smapMark) c.smapMark('פרק ' + (v.E0 + v.live.length), Math.round(v.live[v.live.length - 1])); } catch (_) {} };
   const fmtEp = (S, E) => 'עונה ' + S + ' פרק ' + E;
@@ -8890,6 +8892,7 @@ if (NATIVE_APP) (() => {
   async function vodSplit(card) {
     vodHold = Date.now() + 45 * 60e3;
     try { return await vodSplitRun(card); }
+    catch (e) { vStat('⚠️ הפיצול לפרקים נכשל: ' + String(e && e.message || e).slice(0, 160) + ' - ההקלטה המלאה נשארה בעורך'); try { R.wd && R.wd.log && R.wd.log('vod-split-error', { err: String(e && e.stack || e).slice(0, 600) }); } catch (_) {} }
     finally { vodHold = Date.now() + 10 * 60e3; try { localStorage.removeItem('recutVodRun'); vodRunSig = ''; } catch (_) {} } // the next run's search starts 4s later and takes a few minutes
   }
   async function vodSplitRun(card) {
@@ -11162,6 +11165,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 46, when: '17.12', items: ['כשפיצול הקלטת סדרה לפרקים נכשל - מקבלים עכשיו התראה עם הסיבה, וזה נרשם ביומן הסדרה.'] },
     { id: 45, when: '17.12', items: ['פרק שנשמר נחתך עכשיו לפי הלוגו של הערוץ (למשל הלוגו האדום של ג\'וניור): העמוד של STING+ אחרי הפרק והשחור עם העיגול הכחול לפניו יורדים, גם כשהעמוד ארוך מ-20 שניות.'] },
     { id: 44, when: '13.12', items: ['סרט או פרקים שמוכנים לשמירה בזמן ששמירה אחרת רצה - נשמרים עכשיו אחריה, ולא נשארים מחכים ברשימה.', 'אחרי הפעלה מחדש, מה שחיכה ברשימת השמירה נשמר לבד.'] },
     { id: 43, when: '10.12', items: ['גרסה חדשה של Recut נמצאת עכשיו תוך כ-2 דקות (במקום עד 20), ומותקנת לבד כשהתוכנה פנויה.'] },
