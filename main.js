@@ -291,17 +291,39 @@ function setupIpc() {
     try {
       if (!fs.existsSync(file)) return { ok: false, err: 'missing' };
       const run = args => new Promise(res => { let out = ''; const p = spawn(FF, ['-hide_banner', '-nostdin', ...args], { windowsHide: true }); p.stderr.on('data', d => { out += d.toString(); if (out.length > 4e6) out = out.slice(-2e6); }); p.on('error', () => res('')); p.on('close', () => res(out)); });
-      const a = await run(['-vn', '-i', file, '-af', 'silencedetect=n=-55dB:d=5', '-f', 'null', '-']);
-      const v = await run(['-skip_frame', 'nokey', '-an', '-i', file, '-vf', 'scale=64:36,blackdetect=d=5:pix_th=0.10', '-f', 'null', '-']);
+      // integrity report inputs: silence runs, one RMS/peak level a second
+      // (audio jumps), and black runs. Keyframes keep this cheap in background.
+      const a = await run(['-i', file, '-filter_complex',
+        '[0:a:0]asplit=2[loudin][silin];' +
+        '[loudin]aresample=8000,asetnsamples=n=8000:p=0,astats=metadata=1:reset=1,' +
+        'ametadata=print:key=lavfi.astats.Overall.RMS_level,' +
+        'ametadata=print:key=lavfi.astats.Overall.Peak_level[loud];' +
+        '[silin]silencedetect=n=-55dB:d=3[sil]',
+        '-map', '[loud]', '-map', '[sil]', '-f', 'null', '-']);
+      const v = await run(['-skip_frame', 'nokey', '-an', '-i', file, '-vf', 'scale=64:36,blackdetect=d=2:pix_th=0.10', '-f', 'null', '-']);
       const dm = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(a || v); const dur = dm ? +dm[1] * 3600 + +dm[2] * 60 + +dm[3] : 0;
       let sil = 0, silMax = 0, open = null;
+      const silences = [];
       for (const m of a.matchAll(/silence_(start|end): ([\d.]+)(?: \| silence_duration: ([\d.]+))?/g)) {
-        if (m[1] === 'start') open = +m[2]; else { const d = +m[3]; sil += d; silMax = Math.max(silMax, d); open = null; }
+        if (m[1] === 'start') open = +m[2];
+        else { const d = +m[3]; sil += d; silMax = Math.max(silMax, d); if (open != null) silences.push({ s: open, e: +m[2] }); open = null; }
       }
-      if (open != null && dur) { const d = dur - open; sil += d; silMax = Math.max(silMax, d); }
-      let blk = 0; for (const m of v.matchAll(/black_duration:([\d.]+)/g)) blk += +m[1];
+      if (open != null && dur) { const d = dur - open; sil += d; silMax = Math.max(silMax, d); silences.push({ s: open, e: dur }); }
+      const blacks = [];
+      let blk = 0;
+      for (const m of v.matchAll(/black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)/g)) {
+        blacks.push({ s: +m[1], e: +m[2] }); blk += +m[3];
+      }
+      const levels = []; let levelT = null, peak = null;
+      for (const line of a.split(/\r?\n/)) {
+        let m = /pts_time:([\d.]+)/.exec(line); if (m && /ametadata/.test(line)) levelT = +m[1];
+        m = /lavfi\.astats\.Overall\.RMS_level=(-?[\d.]+|-inf)/.exec(line);
+        if (m && levelT != null) levels.push({ t: levelT, db: m[1] === '-inf' ? -90 : +m[1] });
+        m = /lavfi\.astats\.Overall\.Peak_level=(-?[\d.]+|-inf)/.exec(line);
+        if (m && m[1] !== '-inf') peak = peak == null ? +m[1] : Math.max(peak, +m[1]);
+      }
       const hasAudio = /Stream #.*Audio/.test(a);
-      return { ok: true, dur, sil, silMax, blk, hasAudio };
+      return { ok: true, dur, sil, silMax, blk, hasAudio, silences, blacks, levels, peak };
     } catch (e) { return { ok: false, err: String(e && e.message || e) }; }
   });
   // the end of a saved episode (Elior 2.12: 57/64 ended with ~3s of STING+'s show page): black breaks in the last 30s
