@@ -8984,9 +8984,15 @@ if (NATIVE_APP) (() => {
           starts.push(bestB != null ? bestB : Math.max(0, target));
         }
         if (starts.length >= eps.length) {
-          const lastEnd = eps[eps.length - 1][1];
+          const lastEnd = eps[eps.length - 1][1], ends0 = eps.map(e => e[1]);
           eps.length = 0;
-          for (let i = 0; i < Math.min(Nlim, starts.length); i++) eps.push([starts[i], i + 1 < starts.length ? starts[i + 1] : lastEnd]);
+          // the end stays the break found at the episode's own end (Elior 18.12: with the song's starts as ends, every
+          // episode but a run's last carried STING+'s page + the next episode's first seconds - ~30s); the next start only
+          // when that break isn't inside this episode
+          for (let i = 0; i < Math.min(Nlim, starts.length); i++) {
+            const nx = i + 1 < starts.length ? starts[i + 1] : lastEnd, own = ends0[i];
+            eps.push([starts[i], own != null && own > starts[i] + L * 0.6 && own <= nx + 1 ? Math.min(own, nx) : nx]);
+          }
         }
       }
       if (v.cutEnd) {
@@ -10307,6 +10313,21 @@ if (NATIVE_APP) (() => {
           const cut = +(tl[li].t + 0.25).toFixed(2);
           const res = await R.trimEnd(p, cut);
           if (res && res.ok) done.push(Math.round(dur - cut) + ' שנ\' בסוף');
+        } else if (li >= 0 && dur - tl[li].t < 1) {
+          // the logo is on at the very end: the next episode's first seconds (Elior 18.12: credits → STING+'s page ~25s →
+          // the next episode's opener with the logo) - cut where the logo went before the page, if the page part is there
+          for (let i = tl.length - 1; i > 8; i--) {
+            if (tl[i].on || !tl[i - 1].on) continue; // i = the first frame of a logo-less run
+            let j = i; while (j < tl.length && !tl[j].on) j++;
+            const run = tl.slice(i, j), tailOn = tl.length - j;
+            const prevOn = tl.slice(Math.max(0, i - 40), i).filter(x => x.on).length >= Math.min(40, i) * 0.5;
+            if (j < tl.length && tailOn <= 25 * 4 && dur - tl[i].t <= 75 && prevOn && run.length >= 6 && await ok(run)) {
+              const cut = +(tl[i - 1].t + 0.25).toFixed(2);
+              const res = await R.trimEnd(p, cut);
+              if (res && res.ok) done.push(Math.round(dur - cut) + ' שנ\' בסוף (דף + תחילת הפרק הבא)');
+              break;
+            }
+          }
         }
       }
       // the start: the last logo-less stretch that ends within the first 75s and is followed by the logo
@@ -11186,6 +11207,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 48, when: '18.12', items: ['פרקי סדרה מ-STING+ נגמרים עכשיו בסוף הכתוביות - בלי דף STING+ ובלי השניות הראשונות של הפרק הבא שנכנסו לסוף כל פרק.'] },
     { id: 47, when: '17.12', items: ['פרקים מהקלטות כרטיס הלכידה נשמרים עכשיו בכמה שניות, בלי קידוד מחדש ובאיכות המקור (במקום כ-28 דקות לפרק). הפרק מתחיל בדיוק בפריים הנכון.'] },
     { id: 46, when: '17.12', items: ['כשפיצול הקלטת סדרה לפרקים נכשל - מקבלים עכשיו התראה עם הסיבה, וזה נרשם ביומן הסדרה.'] },
     { id: 45, when: '17.12', items: ['פרק שנשמר נחתך עכשיו לפי הלוגו של הערוץ (למשל הלוגו האדום של ג\'וניור): העמוד של STING+ אחרי הפרק והשחור עם העיגול הכחול לפניו יורדים, גם כשהעמוד ארוך מ-20 שניות.'] },

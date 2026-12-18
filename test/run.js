@@ -208,6 +208,19 @@ app.whenReady().then(() => setTimeout(async () => {
   try { fs.unlinkSync(TG); } catch (_) {}
   console.log('LOGO', logo);
   if (logo !== '2|300') bad.push('logo cut ' + logo);
+  // the next episode's first seconds at the end (Elior 18.12: credits → STING+'s page → the next opener with the logo):
+  // the same + 6s of picture with the logo after the page → the end is still cut where the logo went (300s left)
+  const TG2 = path.join(require('os').tmpdir(), 'recut-logo2-' + Date.now() + '.mp4');
+  const lg = 'drawbox=x=8:y=6:w=44:h=18:color=red:t=fill,drawbox=x=16:y=10:w=12:h=10:color=white:t=fill,drawbox=x=32:y=10:w=12:h=10:color=white:t=fill';
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', dot.replace('%D', '5'), '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=300,' + lg, '-f', 'lavfi', '-i', dot.replace('%D', '8'), '-f', 'lavfi', '-i', 'mandelbrot=s=320x180:r=25,trim=duration=6,' + lg, '-filter_complex', '[0][1][2][3]concat=n=4:v=1:a=0', '-c:v', 'libx264', '-g', '25', TG2]);
+  const logo2 = await win.webContents.executeJavaScript(`(async () => {
+    const r = await window.__recutLogoFix(${JSON.stringify(TG2)}, 'בדיקה - עונה 1 פרק 2.mp4');
+    const t = await window.recut.tail(${JSON.stringify(TG2)});
+    return [r ? r.length : 0, Math.round(t.dur)].join('|');
+  })()`).catch(e => 'ERR ' + e.message);
+  try { fs.unlinkSync(TG2); } catch (_) {}
+  console.log('LOGO2', logo2);
+  if (logo2 !== '2|300') bad.push('logo cut next ' + logo2);
   // a broadcast recorded in two pieces (the capture card dropped out): joined into one file, stream copy
   const J = path.join(require('os').tmpdir(), 'recut-join-' + Date.now());
   for (const k of ['a', 'b']) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', J + k + '.mp4']);
