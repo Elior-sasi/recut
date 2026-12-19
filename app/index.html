@@ -9156,9 +9156,15 @@ if (NATIVE_APP) (() => {
           starts.push(bestB != null ? bestB : Math.max(0, target));
         }
         if (starts.length >= eps.length) {
-          const lastEnd = eps[eps.length - 1][1];
+          const lastEnd = eps[eps.length - 1][1], ends0 = eps.map(e => e[1]);
           eps.length = 0;
-          for (let i = 0; i < Math.min(Nlim, starts.length); i++) eps.push([starts[i], i + 1 < starts.length ? starts[i + 1] : lastEnd]);
+          // the end stays the break found at the episode's own end (Elior 18.12: with the song's starts as ends, every
+          // episode but a run's last carried STING+'s page + the next episode's first seconds - ~30s); the next start only
+          // when that break isn't inside this episode
+          for (let i = 0; i < Math.min(Nlim, starts.length); i++) {
+            const nx = i + 1 < starts.length ? starts[i + 1] : lastEnd, own = ends0[i];
+            eps.push([starts[i], own != null && own > starts[i] + L * 0.6 && own <= nx + 1 ? Math.min(own, nx) : nx]);
+          }
         }
       }
       if (v.cutEnd) {
@@ -10170,7 +10176,62 @@ if (NATIVE_APP) (() => {
   window.__recutBusy = () => sources.some(x => x.recording && x.recording()) || !!vod || !!catchRun || webAny() || navigating > 0 || window.__recutVodHold() || !!(pendingNext && Date.now() - (pendingNext.at || 0) < 2 * 3600e3)
     || (window.__recutFinalizing && window.__recutFinalizing()) || (window.__recutAfterBusy && window.__recutAfterBusy()) || store.items.some(i => ['recording', 'starting'].includes(i.status))
     || store.items.some(i => i.status === 'pending' && i.start - Date.now() < 20 * 60e3)
-    || queue.some(q => q.status === 'encoding' || q.status === 'pending'); // 1.12: an update installed between a split and its save and 57 / 64 were never saved
+    || queue.some(q => q.status === 'encoding' || q.status === 'pending') // 1.12: an update installed between a split and its save and 57 / 64 were never saved
+    || endFixOn;
+  /* episodes already on Drive with a wrong end (Elior 18.12): before 1.265 an opening-song split ended every episode but a run's
+     last where the next one began - STING+'s page + the next episode's first seconds (~30s). Once, by itself, when Recut is free:
+     each episode upload on Drive (not FREE TV inside Recut - one file per episode there) is fetched into the temp folder, the
+     logo cut runs on it (stream copy - nothing re-encoded), a changed file goes up again in its place, the copy is removed.
+     localStorage recutEndFix {done: {folder|name: 'ok'|'fixed'|'err'}, tries, finished, fixed}. */
+  let endFixOn = false;
+  const endFixWhy = () => [sources.some(x => x.recording && x.recording()) && 'rec', vod && 'vod', catchRun && 'catch', webAny() && 'web', navigating > 0 && 'nav', window.__recutVodHold() && 'split',
+    store.items.some(i => ['recording', 'starting'].includes(i.status)) && 'item', store.items.some(i => i.status === 'pending' && i.start - Date.now() < 45 * 60e3) && 'soon',
+    queue.some(q => q.status === 'encoding' || q.status === 'pending') && 'saving', !!(window.__recutAfterBusy && window.__recutAfterBusy()) && 'after'].filter(Boolean);
+  async function endFix(force) {
+    if (endFixOn || !NATIVE || !R.drive || !R.drive.doneList || !window.__recutLogoFix) return { why: 'off' };
+    const st = LS.get('recutEndFix', { done: {}, tries: {}, fixed: 0 });
+    if (st.finished && !force) return { why: 'finished' };
+    if (endFixWhy().filter(w => !(force === 'test' && w === 'soon')).length) return { why: 'busy', on: endFixWhy() }; // the test leaves a pending item
+    try { const s2 = await R.drive.status(); if (!s2 || !s2.connected) return { why: 'drive' }; } catch (_) { return { why: 'drive' }; }
+    endFixOn = true;
+    try {
+      const web = LS.get('recutWebShows', []);
+      const list = (await R.drive.doneList()).filter(x => {
+        const ep = parseEpName(x.name) || (/פרק\s*\d+/.test(x.name) ? parseEpName(x.folder.split('/').slice(-2, -1)[0] + ' - ' + x.folder.split('/').pop() + ' ' + x.name.replace(/\.\w+$/, '')) : null);
+        if (!ep) return false;
+        const from = window.__recutEpFrom.of(ep.show, ep.S, ep.E);
+        return from !== 'web' && !(from === '' && web.includes(U.loose(ep.show)));
+      });
+      let fixedNow = 0;
+      for (const x of list) {
+        const key = x.folder + '|' + x.name;
+        if (st.done[key] || (st.tries[key] || 0) >= 3) continue;
+        if (endFixWhy().filter(w => !(force === 'test' && w === 'soon')).length) break;
+        const show = x.folder.split('/').slice(-2).join(' ') + ' ' + x.name;
+        const f = await R.drive.fetch(x.folder, x.name);
+        if (!f || !f.ok) { st.tries[key] = (st.tries[key] || 0) + 1; LS.set('recutEndFix', st); continue; }
+        const r = await window.__recutLogoFix(f.path, show, true);
+        if (r && r.length) {
+          await R.drive.enqueue(f.path, x.folder, true); // quiet; rclone copy: the changed size replaces the old file in the same folder
+          let state = '';
+          for (let w = 0; w < 240; w++) { await new Promise(z => setTimeout(z, 10e3)); state = ((await R.drive.states([f.path])) || [])[0] || ''; if (/^(done|failed|gone|stopped)$/.test(state)) break; }
+          if (state !== 'done') { st.tries[key] = (st.tries[key] || 0) + 1; LS.set('recutEndFix', st); await R.drive.dropFetched(f.path); continue; }
+          st.done[key] = 'fixed'; st.fixed = (st.fixed || 0) + 1; fixedNow++;
+        } else st.done[key] = 'ok';
+        await R.drive.dropFetched(f.path);
+        LS.set('recutEndFix', st);
+      }
+      const left = list.filter(x => !st.done[x.folder + '|' + x.name] && (st.tries[x.folder + '|' + x.name] || 0) < 3).length;
+      if (!left && !st.finished) {
+        st.finished = Date.now(); LS.set('recutEndFix', st);
+        notify('Recut - סופי הפרקים ב-Drive תוקנו', st.fixed ? 'נחתכו ' + st.fixed + ' פרקים (דף STING+ ותחילת הפרק הבא בסוף), בלי קידוד מחדש' : 'כל הפרקים ב-Drive נבדקו - לא היה מה לתקן');
+      }
+      return { fixed: fixedNow, left };
+    } catch (e) { try { R.wd && R.wd.log && R.wd.log('endfix-error', { err: String(e && e.stack || e) }); } catch (_) {} return null; }
+    finally { endFixOn = false; }
+  }
+  window.__recutEndFix = endFix;
+  setTimeout(() => endFix(), 4 * 60e3); setInterval(() => endFix(), 10 * 60e3);
   // what happens next and when (Elior: "ספירה לאחור בין דברים")
   function countdown() {
     const now = Date.now();
@@ -10548,7 +10609,7 @@ if (NATIVE_APP) (() => {
   })();
   window.__recutLogoCut = LC; // test/run.js
   const b64u8 = s => Uint8Array.from(atob(s || ''), c => c.charCodeAt(0));
-  async function logoFix(p, name) {
+  async function logoFix(p, name, quiet) {
     if (cfg.epTail === false || cfg.logoCut === false || !R.gray || !R.trimEnd || !R.trimStart) return null;
     try {
       const dur = (await R.tail(p).catch(() => null) || {}).dur || 0;
@@ -10570,6 +10631,21 @@ if (NATIVE_APP) (() => {
           const cut = +(tl[li].t + 0.25).toFixed(2);
           const res = await R.trimEnd(p, cut);
           if (res && res.ok) done.push(Math.round(dur - cut) + ' שנ\' בסוף');
+        } else if (li >= 0 && dur - tl[li].t < 1) {
+          // the logo is on at the very end: the next episode's first seconds (Elior 18.12: credits → STING+'s page ~25s →
+          // the next episode's opener with the logo) - cut where the logo went before the page, if the page part is there
+          for (let i = tl.length - 1; i > 8; i--) {
+            if (tl[i].on || !tl[i - 1].on) continue; // i = the first frame of a logo-less run
+            let j = i; while (j < tl.length && !tl[j].on) j++;
+            const run = tl.slice(i, j), tailOn = tl.length - j;
+            const prevOn = tl.slice(Math.max(0, i - 40), i).filter(x => x.on).length >= Math.min(40, i) * 0.5;
+            if (j < tl.length && tailOn <= 25 * 4 && dur - tl[i].t <= 75 && prevOn && run.length >= 6 && await ok(run)) {
+              const cut = +(tl[i - 1].t + 0.25).toFixed(2);
+              const res = await R.trimEnd(p, cut);
+              if (res && res.ok) done.push(Math.round(dur - cut) + ' שנ\' בסוף (דף + תחילת הפרק הבא)');
+              break;
+            }
+          }
         }
       }
       // the start: the last logo-less stretch that ends within the first 75s and is followed by the logo
@@ -10592,7 +10668,7 @@ if (NATIVE_APP) (() => {
       }
       if (done.length) {
         log.push({ name, t: Date.now(), ok: true, why: 'לפי הלוגו של הערוץ נחתכו ' + done.join(' ו-') }); LS.set('recutChecks', log.slice(-80));
-        notify('Recut - הפרק נחתך לפי הלוגו', name + ': ' + done.join(', '));
+        if (!quiet) notify('Recut - הפרק נחתך לפי הלוגו', name + ': ' + done.join(', '));
       }
       return done.length ? done : null;
     } catch (_) { return null; }
@@ -11465,6 +11541,8 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 49, when: '18.12', items: ['פרקים שכבר עלו ל-Drive עם דף STING+ ותחילת הפרק הבא בסוף - Recut מתקן אותם לבד כשהוא פנוי: מוריד, חותך בלי קידוד ומעלה במקום. בסוף מגיעה התראה אחת.'] },
+    { id: 48, when: '18.12', items: ['פרקי סדרה מ-STING+ נגמרים עכשיו בסוף הכתוביות - בלי דף STING+ ובלי השניות הראשונות של הפרק הבא שנכנסו לסוף כל פרק.'] },
     { id: 47, when: '17.12', items: ['פרקים מהקלטות כרטיס הלכידה נשמרים עכשיו בכמה שניות, בלי קידוד מחדש ובאיכות המקור (במקום כ-28 דקות לפרק). הפרק מתחיל בדיוק בפריים הנכון.'] },
     { id: 46, when: '17.12', items: ['כשפיצול הקלטת סדרה לפרקים נכשל - מקבלים עכשיו התראה עם הסיבה, וזה נרשם ביומן הסדרה.'] },
     { id: 45, when: '17.12', items: ['פרק שנשמר נחתך עכשיו לפי הלוגו של הערוץ (למשל הלוגו האדום של ג\'וניור): העמוד של STING+ אחרי הפרק והשחור עם העיגול הכחול לפניו יורדים, גם כשהעמוד ארוך מ-20 שניות.'] },

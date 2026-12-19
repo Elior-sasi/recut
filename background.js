@@ -308,12 +308,19 @@ function setup(getWin, iconDir) {
   ipcMain.handle('drive:folders', (_e, at) => drive.folders(at));
   ipcMain.handle('drive:mkdir', (_e, at) => drive.mkdir(at));
   ipcMain.handle('drive:disconnect', () => drive.disconnect());
-  ipcMain.handle('drive:enqueue', (_e, file, folder) => drive.enqueue(file, folder));
+  ipcMain.handle('drive:enqueue', (_e, file, folder, quiet) => drive.enqueue(file, folder, quiet));
   ipcMain.handle('drive:retry', (_e, id) => drive.retry(id));
   ipcMain.handle('drive:cancel', (_e, id) => drive.cancel(id));
   ipcMain.handle('drive:retryAll', () => drive.retryAll());
   ipcMain.handle('drive:clearDone', () => drive.clearDone());
   ipcMain.handle('drive:states', (_e, files) => (files || []).map(f => drive.state(f)));
+  ipcMain.handle('drive:doneList', () => drive.doneList());
+  // a Drive file back into a folder of Recut's own under the temp folder (never the save folder - the Drive copy is the one that counts)
+  ipcMain.handle('drive:fetch', (_e, folder, name) => {
+    const dest = path.join(require('os').tmpdir(), 'recut_endfix', String(name).replace(/[\\/:*?"<>|]/g, '_'));
+    return drive.fetchBack(String(folder), String(name), dest).then(r => Object.assign(r, { path: dest }));
+  });
+  ipcMain.handle('drive:dropFetched', (_e, p) => { const d = path.join(require('os').tmpdir(), 'recut_endfix'); if (String(p).startsWith(d + path.sep)) try { fs.unlinkSync(p); } catch (_) {} return true; });
 
   // ADB connects by itself right after start (and checks every 30 min; every use reconnects if needed), for each streamer the user didn't switch it off on.
   // The first time the TV asks to allow this computer - one notification asks the user to approve it there.

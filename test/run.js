@@ -3,6 +3,8 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path');
 const { execFileSync } = require('child_process');
 process.env.RECUT_SELFTEST = '1';
+const DRVM = require('path').join(require('os').tmpdir(), 'recut-drvmock-' + Date.now()); require('fs').mkdirSync(DRVM, { recursive: true });
+process.env.RECUT_DRIVE_MOCK = DRVM; // Drive = a folder (the end fix below)
 // test clip: 12s 720p H.264 + AAC, made with the same ffmpeg the app ships
 const FFX = process.platform === 'win32' ? path.join(__dirname, '..', 'resources', 'ffmpeg', 'ffmpeg.exe') : 'ffmpeg';
 const IN = path.join(__dirname, 'in.mp4');
@@ -208,6 +210,32 @@ app.whenReady().then(() => setTimeout(async () => {
   try { fs.unlinkSync(TG); } catch (_) {}
   console.log('LOGO', logo);
   if (logo !== '2|300') bad.push('logo cut ' + logo);
+  // the next episode's first seconds at the end (Elior 18.12: credits → STING+'s page → the next opener with the logo):
+  // the same + 6s of picture with the logo after the page → the end is still cut where the logo went (300s left)
+  const TG2 = path.join(require('os').tmpdir(), 'recut-logo2-' + Date.now() + '.mp4');
+  const lg = 'drawbox=x=8:y=6:w=44:h=18:color=red:t=fill,drawbox=x=16:y=10:w=12:h=10:color=white:t=fill,drawbox=x=32:y=10:w=12:h=10:color=white:t=fill';
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', dot.replace('%D', '5'), '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=300,' + lg, '-f', 'lavfi', '-i', dot.replace('%D', '8'), '-f', 'lavfi', '-i', 'mandelbrot=s=320x180:r=25,trim=duration=6,' + lg, '-filter_complex', '[0][1][2][3]concat=n=4:v=1:a=0', '-c:v', 'libx264', '-g', '25', TG2]);
+  const logo2 = await win.webContents.executeJavaScript(`(async () => {
+    const r = await window.__recutLogoFix(${JSON.stringify(TG2)}, 'בדיקה - עונה 1 פרק 2.mp4');
+    const t = await window.recut.tail(${JSON.stringify(TG2)});
+    return [r ? r.length : 0, Math.round(t.dur)].join('|');
+  })()`).catch(e => 'ERR ' + e.message);
+  console.log('LOGO2', logo2);
+  if (logo2 !== '2|300') bad.push('logo cut next ' + logo2);
+  // the same fix for episodes already on Drive (Elior 18.12): fetched back, cut, put up again in their place
+  execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', dot.replace('%D', '5'), '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=300,' + lg, '-f', 'lavfi', '-i', dot.replace('%D', '8'), '-f', 'lavfi', '-i', 'mandelbrot=s=320x180:r=25,trim=duration=6,' + lg, '-filter_complex', '[0][1][2][3]concat=n=4:v=1:a=0', '-c:v', 'libx264', '-g', '25', TG2]);
+  const EPL = path.join(require('os').tmpdir(), 'recut-ep-' + Date.now()); fs.mkdirSync(EPL); const EPF = path.join(EPL, 'פרק 2.mp4'); fs.copyFileSync(TG2, EPF);
+  try { fs.unlinkSync(TG2); } catch (_) {}
+  const efx = await win.webContents.executeJavaScript(`(async () => {
+    localStorage.removeItem('recutEndFix'); try { window.__recutTest.queueReset(); } catch (_) {}
+    await window.recut.drive.enqueue(${JSON.stringify(EPF)}, 'Recut/בדיקה/עונה 1');
+    for (let i = 0; i < 30 && (await window.recut.drive.states([${JSON.stringify(EPF)}]))[0] !== 'done'; i++) await new Promise(r => setTimeout(r, 500));
+    const r = await window.__recutEndFix('test');
+    return JSON.stringify(r) + '|' + JSON.stringify((JSON.parse(localStorage.getItem('recutEndFix') || 'null') || {}).done);
+  })()`).catch(e => 'ERR ' + e.message);
+  let efDur = 0; try { efDur = Math.round(+execFileSync(FP, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(DRVM, 'Recut', 'בדיקה', 'עונה 1', 'פרק 2.mp4')]).toString().trim()); } catch (e) { efDur = 'ERR ' + e.message; }
+  console.log('ENDFIX', efx, efDur);
+  if (!/"fixed":1/.test(efx) || efDur !== 300) bad.push('end fix ' + efx + ' ' + efDur);
   // a broadcast recorded in two pieces (the capture card dropped out): joined into one file, stream copy
   const J = path.join(require('os').tmpdir(), 'recut-join-' + Date.now());
   for (const k of ['a', 'b']) execFileSync(FFX, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=4', '-f', 'lavfi', '-i', 'sine=d=4', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', J + k + '.mp4']);

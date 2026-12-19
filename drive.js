@@ -109,10 +109,10 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   }
   function disconnect() { try { fs.unlinkSync(conf); } catch (_) {} update(); return true; }
 
-  function enqueue(file, folder) {
+  function enqueue(file, folder, quiet) {
     if (!file || !fs.existsSync(file)) return false;
     if (q.items.some(i => i.path === file && (i.status === 'queued' || i.status === 'uploading'))) return true;
-    q.items.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: file, folder: folder || 'Recut', status: 'queued', tries: 0, t: Date.now() });
+    q.items.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), path: file, folder: folder || 'Recut', status: 'queued', tries: 0, t: Date.now(), quiet: !!quiet });
     saveQ(); update(); kick(); return true;
   }
   const kick = () => { if (!running) setTimeout(pump, 200); };
@@ -126,7 +126,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
     current = null; upProc = null;
     if (quitting || (r.killed && (it.kills = (it.kills || 0) + 1) <= 5)) { it.status = 'queued'; it.pct = 0; saveQ(); running = false; if (!quitting) setTimeout(pump, 30e3); return; } // cut off, not failed
     if (it.stop) { delete it.stop; it.status = 'stopped'; it.err = ''; } // the user's "בטל העלאה": stays out of the queue until "העלה"
-    else if (r.ok) { it.status = 'done'; it.err = ''; it.kills = 0; it.t = Date.now(); notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
+    else if (r.ok) { it.status = 'done'; it.err = ''; it.kills = 0; it.t = Date.now(); if (!it.quiet) notify('Recut - הועלה ל-Drive', path.basename(it.path)); send('drive:done', it.path); }
     else if (r.gone) { it.status = 'gone'; it.err = 'הקובץ כבר לא קיים במחשב'; } // not a failure: nothing left to upload (Elior 6.12)
     else if (++it.tries < 6) {
       it.status = 'queued'; it.err = r.err; it.after = Date.now() + Math.min(60, 2 ** it.tries) * 60e3;
@@ -208,6 +208,21 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   };
   const clearDone = () => { q.items = q.items.filter(i => i.status !== 'done'); saveQ(); update(); return true; };
   const uploaded = () => new Set(q.items.filter(i => i.status === 'done').map(i => i.path));
+  // the videos already on Drive (the latest upload of each name / folder) and fetching one back (Elior 18.12: episodes saved with
+  // a wrong end are fixed in place - download, cut, upload again)
+  const doneList = () => {
+    const m = new Map();
+    for (const i of q.items) if (i.status === 'done' && /\.(mp4|mkv|mov|m4v)$/i.test(i.path)) m.set((i.folder || 'Recut') + '|' + path.basename(i.path), { folder: i.folder || 'Recut', name: path.basename(i.path), path: i.path, t: i.t });
+    return [...m.values()];
+  };
+  async function fetchBack(folder, name, dest) {
+    try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (_) {}
+    if (MOCK) { try { fs.copyFileSync(path.join(MOCK, folder, name), dest); return { ok: true }; } catch (e) { return { ok: false, err: String(e.message || e) }; } }
+    if (!connected()) return { ok: false, err: 'לא מחובר ל-Google Drive' };
+    const r = await rc(['copyto', 'gdrive:' + clean(folder) + '/' + name, dest, '--retries', '3', '--timeout', '45s'], 40 * 60e3);
+    let ok = false; try { ok = !r.code && fs.statSync(dest).size > 0; } catch (_) {}
+    return ok ? { ok: true } : { ok: false, err: (r.err.split(/\r?\n/).filter(Boolean).pop() || 'ההורדה נכשלה').slice(0, 200) };
+  }
   const state = file => { const it = [...q.items].reverse().find(i => i.path === file); return it ? it.status : ''; };
 
   // a subtitle file beside an uploaded video that is new or changed (Elior 6.12: the Sing SRT was fixed by hand after it had gone up)
@@ -229,7 +244,7 @@ function create({ app, dataFile, readJson, writeJson, send, notify }) {
   setInterval(() => { let ch = revive(); try { ch += subsFollow(); } catch (_) {} if (ch) { saveQ(); update(); } pump(); }, 60e3); // retries after a network break
   setTimeout(pump, 5000);
   app.on('before-quit', () => { quitting = true; if (authProc) try { authProc.kill(); } catch (_) {} if (upProc) try { upProc.kill(); } catch (_) {} });
-  return { status, failed, retryAll, connect, disconnect, enqueue, retry, cancel, clearDone, uploaded, state, folders, mkdir };
+  return { status, failed, retryAll, connect, disconnect, enqueue, retry, cancel, clearDone, uploaded, state, folders, mkdir, doneList, fetchBack };
 }
 
 module.exports = { create };
