@@ -5083,7 +5083,8 @@ if (NATIVE_APP) (() => {
     if (!z || vod || catchRun) return;
     const recNow = sources.some(x => x.recording && x.recording());
     if (recNow) { if (!z.sawRec) { z.sawRec = true; localStorage.setItem('recutVodPaused', JSON.stringify(z)); } z.idleFrom = 0; return; }
-    if (!z.sawRec || !z.auto) return; // paused by hand: wait for "המשך סדרה" even after other recordings (Elior 2.12: a test recording brought Dragon Ball back)
+    const retryDue = z.retryAt && now >= z.retryAt; // a series that stopped by itself (Elior 20.12): back again after 20 min
+    if (!retryDue && (!z.sawRec || !z.auto)) return; // paused by hand: wait for "המשך סדרה" even after other recordings (Elior 2.12: a test recording brought Dragon Ball back)
     // back as soon as the in-between recording's file is written (Elior: no need to wait a whole minute)
     if (window.__recutFinalizing() || store.items.some(i => ['recording', 'starting'].includes(i.status))) return;
     const soon = store.items.some(i => i.status === 'pending' && i.type !== 'catchup' && i.start - cfg.padB * 60e3 - now < 30 * 60e3);
@@ -7596,6 +7597,10 @@ if (NATIVE_APP) (() => {
   const hasAny = (text, words) => { const t = String(text), r = String(text).split('\n').map(revLine).join('\n'); return words.some(w => t.includes(w) || r.includes(w) || t.toLowerCase().includes(w.toLowerCase())); };
   const CONT = ['המשך צפייה', 'עדיין צופה', 'עדיין צופים', 'להמשיך לצפות', 'המשך לצפות', 'לפרק הבא', 'הפרק הבא', 'Continue watching', 'Still watching', 'Are you still', 'Next episode', 'Play next'];
   const BLOCK = ['התחבר', 'התחברות', 'כניסה לחשבון', 'הזן קוד', 'קוד הורים', 'Sign in', 'Log in', 'שגיאה', 'Error', 'אין חיבור'];
+  // a whole word / phrase only (OCR of a drawn picture makes up fragments)
+  const blockWord = text => { const t = ' ' + String(text).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ', r = ' ' + String(text).split('\n').map(revLine).join(' ').replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+    return BLOCK.find(w => [t, r].some(x => x.toLowerCase().includes(' ' + w.toLowerCase() + ' '))) || ''; };
+  const vodLogLine = m => { try { const l = LS.get('recutVodLog', []); l.push(new Date().toLocaleTimeString('he-IL', { hour12: false }) + ' ' + m); LS.set('recutVodLog', l.slice(-60)); } catch (_) {} };
 
 
   /* ---------- the opening / ending song: an audio fingerprint that repeats in every episode ---------- */
@@ -8404,6 +8409,14 @@ if (NATIVE_APP) (() => {
     // ADB connected: open the series + episode by STING+'s own screen texts (no AI needed); the episode's length comes with it
     const adbOn = !!(st0 && st0.list && st0.list.some(t => t.adb));
     let svc = 'sting';
+    if (P.ai && adbOn && !window.__recutUiSim) {
+      // asleep / screensaver: no UI tree over ADB - wake it (WAKEUP, POWER on boxes that ignore it) and give it time
+      for (let k = 0; k < 4 && !navCtl.abort; k++) {
+        const u = await uiRead(host).catch(() => null); if (u) break;
+        vStat('📺 הסטרימר לא עונה - מעיר אותו (' + (k + 1) + ')…');
+        await tvx().tune({ host }).catch(() => {}); await new Promise(r => setTimeout(r, 15000));
+      }
+    }
     if (P.ai && adbOn) {
       $('vStart').disabled = true;
       // STING+ or FREE TV (Elior 2.12): the form's choice, else the one this title was found on, else STING+ then FREE TV
@@ -8424,7 +8437,7 @@ if (NATIVE_APP) (() => {
       }
       $('vStart').disabled = false;
       if (navCtl.abort) { navDone(); vStat('■ נעצר - לא התחלתי להקליט'); return; }
-      if (r && r.ok) { v_navigated = true; adbNav = true; navTile = r.tileTitle || ''; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
+      if (r && r.ok) { P.retries = 0; v_navigated = true; adbNav = true; navTile = r.tileTitle || ''; if (r.min) { P.L = r.min * 60; } vStat('✅ נמצא' + (svc === 'ftv' ? ' ב-FREE TV' : '') + ': ' + (r.tileTitle || name) + (r.min ? ' (' + r.min + ' דק\')' : '')); }
       else if (P.webAlt && P.webAlt.length && !navCtl.abort && P.eps.some(e => P.webAlt.includes(e))) { // Elior 7.12: not in STING+, the site has it
         navDone(); const alt = P.eps.filter(e => P.webAlt.includes(e)), rest = P.eps.filter(e => !P.webAlt.includes(e));
         vStat('🌐 לא נמצא ב-STING+ (' + errs.join(' · ') + ') - מקליט מ-FREE TV בתוך Recut');
@@ -8445,7 +8458,17 @@ if (NATIVE_APP) (() => {
           item.note = 'לא נמצא (' + errs.join(' · ') + ') - ינסה שוב ב-' + hhmm(item.start); item.vod = P; save(); navDone();
           vStat('⏳ ' + item.note); return;
         }
-        fail('לא נמצא אחרי ' + P.navTries + ' ניסיונות: ' + errs.join(' · ')); return;
+        // never drop the rest (Elior 20.12: the streamer didn't answer for ~10 min, 59-100 of a hand-started series were
+        // lost): the run waits as a paused series and comes back by itself in 20 min - up to 3 times, then on "המשך סדרה"
+        { const z0 = vodPaused(), n = (P.retries || (z0 && z0.retries) || 0) + 1, eps = [].concat(...runs.slice(P.runIx || 0));
+          const again = n <= 3, P2 = Object.assign({}, P, { eps, runIx: 0, navTries: 0, retries: n });
+          localStorage.setItem('recutVodPaused', JSON.stringify(Object.assign({ P: P2, at: Date.now(), auto: again, sawRec: again, retries: n }, again ? { retryAt: Date.now() + 20 * 60e3 } : {})));
+          showPaused(); navDone();
+          const msg = 'לא נמצא (' + errs.join(' · ') + ') - ' + (again ? 'ינסה שוב ב-' + hhmm(Date.now() + 20 * 60e3) + ' (ניסיון ' + n + ' מתוך 3)' : 'מחכה ל"המשך סדרה"');
+          if (item) { item.status = 'done'; item.note = msg; save(); }
+          vStat('⏸ ' + msg); vodLogLine('⏸ ' + msg);
+          notify('Recut - הסדרה ממתינה', name + ' ' + epsLabel(eps) + ': ' + msg);
+          return; }
       }
       else vStat('ℹ️ ' + errs.join(' · ') + ' - עובר לניווט AI');
     }
@@ -8693,6 +8716,9 @@ if (NATIVE_APP) (() => {
       const silent = !an || rms < 0.004;
       // an episode end: black + silent for a moment, at least 60% of an episode after the last one
       v.epFrom = lastEnd;
+      // keep the streamer awake (Elior 20.12: 16 min after the last key, during episode 58, the picture froze silent and the
+      // streamer stopped answering ADB - a screensaver / sleep timer). A WAKEUP every 4 min resets it and changes nothing on screen
+      if (v.adb && now - (v.wakeAt || 0) > 240e3) { v.wakeAt = now; (R.tv.keys ? R.tv.keys(['wakeup'], v.host) : Promise.resolve()).catch(() => {}); }
       if (v.navBusy) { darkFrom = 0; v.staticFrom = 0; return; } // opening the next episode: its menus aren't the programme
       // ADB: STING+'s pages are never black - the episode starts with the player's black/loading screen (not by sound: pages can play sound)
       if (v.adb && v.waitPlay) {
@@ -8735,10 +8761,27 @@ if (NATIVE_APP) (() => {
         v.ocrFrozen = true; v.ocrBusy = true;
         R.ocr(grab(video, 1280)).then(t => {
           const ep = parseEp(t); if (ep && ep.E && v.seen[v.live.length + 1] == null) v.seen[v.live.length + 1] = ep;
-          if (hasAny(t, BLOCK)) {
-            v.stopWhy = 'ocr block'; v.stopped = true; v.ctl.stop();
-            notify('Recut - הקלטת הסדרה נעצרה', 'על המסך מופיעה בקשה שצריך לטפל בה ידנית (התחברות / קוד / שגיאה).');
-          } else if (hasAny(t, CONT) && v.useRemote && !v.okAt && !v.pauseAtEnd) {
+          if (blockWord(t)) {
+            // Elior 20.12: a quiet still scene of episode 58 + OCR noise read as an error - the recording stopped and 59-100
+            // were lost. Now: with ADB the streamer's own screen decides (only the player = nothing is asking), without ADB
+            // the word has to be read twice in a row; what was read + a picture go to the log either way
+            const word = blockWord(t), pic = grab(video, 640);
+            v.blockHits = (v.blockHits || 0) + 1;
+            (async () => {
+              let real = v.blockHits >= 2;
+              if (v.adb && window.__recutAdbOn) {
+                const u = await uiRead(v.host).catch(() => null);
+                const player = u && (u.nodes.length <= 3 || (u.focus && /RelativeLayout|SurfaceView|PlayerView/.test(u.focus.cls || u.focus.id || '') && u.nodes.length <= 6));
+                real = !!(u && !player);
+              }
+              vodLogLine('🔍 קריאת המסך מצאה "' + word + '" (' + String(t).replace(/\s+/g, ' ').slice(0, 80) + ')' + (real ? ' - עוצר' : ' - לא נראה כמו חלון אמיתי, ממשיך'));
+              try { R.wd && R.wd.log && R.wd.log('vod-ocr-block', { word, text: String(t).slice(0, 400), real, pic: real ? pic : undefined }); } catch (_) {}
+              if (!real) { if (v.adb) (R.tv.keys ? R.tv.keys(['wakeup'], v.host) : Promise.resolve()).catch(() => {}); return; } // a screensaver over the player goes away with it
+              if (v.stopped) return;
+              v.stopWhy = 'ocr block'; v.pause = true; v.autoPause = true; v.retryLater = true; v.stopped = true; v.ctl.stop();
+              notify('Recut - הקלטת הסדרה נעצרה', 'על המסך מופיעה בקשה שצריך לטפל בה ידנית (' + word + '). Recut ינסה שוב בעוד 20 דקות.');
+            })();
+          } else if ((v.blockHits = 0) || (hasAny(t, CONT) && v.useRemote && !v.okAt && !v.pauseAtEnd)) { // (no block word: the count starts again)
             v.okAt = Date.now(); R.tv.key('ok', v.host); vStat('⏭ זוהה "' + (CONT.find(w => hasAny(t, [w])) || 'המשך') + '" - לחצתי OK');
           }
         }).finally(() => { v.ocrBusy = false; });
@@ -9105,7 +9148,7 @@ if (NATIVE_APP) (() => {
       const rest = run.slice(Nlim).concat(...v.runs.slice(v.P.runIx + 1));
       if (rest.length) {
         const P2 = Object.assign({}, v.P, { eps: rest, runIx: 0 });
-        localStorage.setItem('recutVodPaused', JSON.stringify({ P: P2, at: Date.now(), auto: !!v.autoPause }));
+        localStorage.setItem('recutVodPaused', JSON.stringify(Object.assign({ P: P2, at: Date.now(), auto: !!v.autoPause }, v.retryLater ? { retryAt: Date.now() + 20 * 60e3, retries: 1 } : {})));
       }
       if (v.item) { v.item.status = 'done'; v.item.note = 'הושהתה'; save(); }
       showPaused();
@@ -11541,6 +11584,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 50, when: '20.12', items: ['סדרה שנעצרה לא מאבדת יותר את שאר הפרקים: Recut מחכה 20 דקות ומנסה שוב לבד (עד 3 פעמים).', 'סצנה שקטה וקפואה לא עוצרת יותר את ההקלטה בטעות - Recut בודק במסך של הסטרימר שבאמת פתוח חלון.', 'הסטרימר לא נרדם באמצע הקלטה, ואם הוא לא עונה - Recut מעיר אותו לפני שהוא מוותר.'] },
     { id: 49, when: '18.12', items: ['פרקים שכבר עלו ל-Drive עם דף STING+ ותחילת הפרק הבא בסוף - Recut מתקן אותם לבד כשהוא פנוי: מוריד, חותך בלי קידוד ומעלה במקום. בסוף מגיעה התראה אחת.'] },
     { id: 48, when: '18.12', items: ['פרקי סדרה מ-STING+ נגמרים עכשיו בסוף הכתוביות - בלי דף STING+ ובלי השניות הראשונות של הפרק הבא שנכנסו לסוף כל פרק.'] },
     { id: 47, when: '17.12', items: ['פרקים מהקלטות כרטיס הלכידה נשמרים עכשיו בכמה שניות, בלי קידוד מחדש ובאיכות המקור (במקום כ-28 דקות לפרק). הפרק מתחיל בדיוק בפריים הנכון.'] },
