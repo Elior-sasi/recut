@@ -890,6 +890,7 @@ html[data-theme=light] .card{background:#ffffff}
       <label class="tvchk"><input type="checkbox" id="sExportCheck"> בדיקת תקינות אחרי כל ייצוא: שחור, שקט ארוך, קפיצות קול ודוח קצר בספריית הפרקים</label>
       <label class="tvchk"><input type="checkbox" id="sSmartAlerts"> התראה חכמה מידית כשהקלטה מתוכננת נכשלת, פוספסה או כרטיס הלכידה מתנתק</label>
       <label class="tvchk"><input type="checkbox" id="sEpTail"> לחתוך דף של STING+ שנשאר בסוף פרק</label>
+      <label class="tvchk"><input type="checkbox" id="sDubCredits"> לשלוח לאקודאב את קרדיטי הדיבוב מסוף פרק או סרט שנשמר (לאישור שלי באתר)</label>
       <label class="tvchk"><input type="checkbox" id="sEpRedo"> פרק פגום - להקליט אותו שוב אוטומטית (פעם אחת, מהשירות השני אם יש בו את הפרק)</label>
       <label class="tvchk"><input type="checkbox" id="sVodRawDel"> סדרות VOD: למחוק את ההקלטה הגולמית ("מקור") אחרי שכל הפרקים שלה נשמרו, עברו בדיקה ועלו ל-Drive (שידורים חיים לא נמחקים)</label>
       <h4>לוגואים של ערוצים שנלמדו</h4>
@@ -4625,7 +4626,7 @@ if (NATIVE_APP) (() => {
     get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   };
-  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, weekly: true, loudNorm: true, backup: true, libDirs: true, tagFiles: true, epCheck: true, exportCheck: true, smartAlerts: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20, webCatch: true, webLive: false, webSrt: true, webHidden: false };
+  const DEF = { padB: 2, padA: 5, tray: true, login: false, wake: true, hotkey: true, tune: true, ads: true, catchup: true, remote: false, ntfy: false, ntfyTopic: '', drive: true, driveFolder: 'Recut', driveDel: false, health: true, morning: true, weekly: true, loudNorm: true, backup: true, libDirs: true, tagFiles: true, epCheck: true, exportCheck: true, smartAlerts: true, dubCredits: true, epTail: true, epRedo: true, vodRawDel: true, rawAuto: false, rawDays: 3, lowGb: 20, webCatch: true, webLive: false, webSrt: true, webHidden: false };
   let cfg = Object.assign({}, DEF, LS.get('recutBg', {}));
   let store = LS.get('recutSched', { items: [], rules: [] });
   let chNums = LS.get('recutChNum', {});
@@ -10111,7 +10112,7 @@ if (NATIVE_APP) (() => {
   };
 
   /* settings */
-  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sWebHidden: 'webHidden', sWebTwo: 'webTwo', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sWeekly: 'weekly', sLoudNorm: 'loudNorm', sBackup: 'backup', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sExportCheck: 'exportCheck', sSmartAlerts: 'smartAlerts', sEpTail: 'epTail', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
+  const SETS = { sPadB: 'padB', sPadA: 'padA', sTray: 'tray', sLogin: 'login', sWake: 'wake', sHotkey: 'hotkey', sTune: 'tune', sAds: 'ads', sCatch: 'catchup', sWebCatch: 'webCatch', sWebLive: 'webLive', sWebSrt: 'webSrt', sWebHidden: 'webHidden', sWebTwo: 'webTwo', sRemote: 'remote', sNtfy: 'ntfy', sDrive: 'drive', sDriveFolder: 'driveFolder', sDriveDel: 'driveDel', sHealth: 'health', sMorning: 'morning', sWeekly: 'weekly', sLoudNorm: 'loudNorm', sBackup: 'backup', sLibDirs: 'libDirs', sTagFiles: 'tagFiles', sEpCheck: 'epCheck', sExportCheck: 'exportCheck', sSmartAlerts: 'smartAlerts', sEpTail: 'epTail', sDubCredits: 'dubCredits', sEpRedo: 'epRedo', sVodRawDel: 'vodRawDel', sRawAuto: 'rawAuto', sRawDays: 'rawDays', sLowGb: 'lowGb' };
   function renderSet() {
     for (const [id, k] of Object.entries(SETS)) { const e = $(id); if (e.type === 'checkbox') e.checked = !!cfg[k]; else e.value = cfg[k]; }
   }
@@ -10840,6 +10841,59 @@ if (NATIVE_APP) (() => {
   }
   // all of it, for a saved episode - one analysis pass (main ff:analyze) + a few short sound / picture reads
   let r2Busy = Promise.resolve();
+  // Hebrew dubbing credits at the end of a saved episode / film (Elior 23.12, for his site אקודאב): stills of the last 4 minutes,
+  // OCR, the lines of the frames that speak of the dub (and the few after them - credits roll) go to the site's admin queue,
+  // where he approves them. Once per show unless the credits changed. Background, one at a time, never beside a recording.
+  let dubBusy = Promise.resolve();
+  const DUB_KEY = /דיבוב|מדבב|קולות|בימוי|תרגום|אולפן|הקלט|שירה|בהשתתפות|משתתפים|עיבוד|מילים/;
+  window.__recutDubLines = (texts) => { // texts: OCR of consecutive stills → the clean credit lines (pure, for tests)
+    const out = [], seen = [], nz = t => t.replace(/[^\u05d0-\u05eaa-z0-9]/gi, '').toLowerCase();
+    let after = -1;
+    texts.forEach((txt, i) => {
+      if (DUB_KEY.test(txt || '')) after = i + 3; // the hit and three more stills (2s apart)
+      if (i > after) return;
+      for (let l of String(txt || '').split('\n')) {
+        l = l.replace(/[|_~^`{}\[\]<>]+/g, ' ').replace(/\s+/g, ' ').replace(/^[^\u05d0-\u05eaA-Za-z0-9]+|[^\u05d0-\u05eaA-Za-z0-9'"׳״)]+$/g, '').trim();
+        const he = (l.match(/[\u05d0-\u05ea]/g) || []).length, lat = (l.match(/[A-Za-z]/g) || []).length;
+        if (l.length < 3 || l.length > 80 || he < 2 || he < lat) continue;
+        const k = nz(l); if (k.length < 3) continue;
+        if (seen.some(o => o === k || (Math.abs(o.length - k.length) <= 1 && Math.min(o.length, k.length) >= 6 && (o.includes(k) || k.includes(o))))) continue;
+        seen.push(k); out.push(l);
+      }
+    });
+    return out;
+  };
+  function dubCredits(p, name, ep) {
+    if (cfg.dubCredits === false || !R.stills || !R.ocr || !R.tail) return;
+    const prev = dubBusy; let done; dubBusy = new Promise(r => { done = r; });
+    (async () => {
+      await prev;
+      try {
+        for (let i = 0; i < 1080 && sources.some(x => x.recording && x.recording()); i++) await U.sleep(10000);
+        const mv = !ep && /^(.+?) \((\d{4})\)( - מדובב)?\.\w+$/.exec(name);
+        const title = ep ? ep.show : mv ? mv[1] : ''; if (!title) return;
+        const t = await R.tail(p); if (!t || !t.ok || !t.dur) return;
+        const texts = [];
+        for (const [from, len] of [[t.dur - 240, 80], [t.dur - 160, 80], [t.dur - 80, 80]]) {
+          if (from + len <= 0) continue;
+          const st = await R.stills(p, Math.max(0, from), len, 2); if (!st || !st.ok) continue;
+          for (const s of st.list) texts.push(await R.ocr(s.png).catch(() => ''));
+        }
+        const lines = window.__recutDubLines(texts);
+        if (lines.length < 3 || !lines.some(l => DUB_KEY.test(l))) return;
+        const sent = LS.get('recutDubSent', {}), sk = showKey(title), nz = l => l.replace(/[^\u05d0-\u05ea]/g, '');
+        const before = new Set(sent[sk] || []), fresh = lines.filter(l => !before.has(nz(l)));
+        if (before.size && fresh.length < Math.max(2, lines.length * 0.2)) return; // the same credits as an earlier episode
+        const body = JSON.stringify({ title, year: mv ? +mv[2] : (ep && ep.year) || '', s: ep ? ep.S : '', e: ep ? ep.E : '', lines, from: 'Recut' });
+        const r = await fetch('https://www.echodub.org/api/credits', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        sent[sk] = [...new Set([...before, ...lines.map(nz)])].slice(-300); LS.set('recutDubSent', sent);
+        const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: true, why: 'קרדיטי דיבוב נשלחו לאקודאב (' + lines.length + ' שורות)' }); LS.set('recutChecks', lg.slice(-80));
+      } catch (e) {
+        const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: false, why: 'קרדיטי דיבוב לאקודאב: ' + (e && e.message || e) }); LS.set('recutChecks', lg.slice(-80));
+      } finally { done(); }
+    })();
+  }
   async function round2(p, name, ep, dur) {
     const prev = r2Busy; let done; r2Busy = new Promise(r => { done = r; });
     await prev; // one at a time
@@ -11020,6 +11074,7 @@ if (NATIVE_APP) (() => {
     if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await logoFix(p, name); // the channel's logo first (Elior 17.12): STING+'s page after the episode / the circle before it
     if (ep) await headFix(p, name); // before the end check (Elior 3.12: an episode that began with the previous one's end + STING+'s pages)
     if (ep || /^.+ \(\d{4}\)\.\w+$/.test(name)) await tailFix(p, name);
+    if (ep || /^.+ \(\d{4}\)( - מדובב)?\.\w+$/.test(name)) dubCredits(p, name, ep); // after the end was cut, in the background
     // the same loudness in every episode / film (Elior 6.12, setting loudNorm): STING+, FREE TV and the site come out at different levels
     if ((ep || /^.+ \(\d{4}\)( - מדובב)?\.\w+$/.test(name)) && cfg.loudNorm !== false && R.loud) {
       try { const r = await R.loud(p, -20); if (r && r.ok && !r.skip) { const lg = LS.get('recutChecks', []); lg.push({ name, t: Date.now(), ok: true, why: 'עוצמת הקול יושרה (' + r.i.toFixed(1) + ' → ' + r.to + ' LUFS)' }); LS.set('recutChecks', lg.slice(-80)); } } catch (_) {}
