@@ -179,7 +179,8 @@ app.whenReady().then(() => setTimeout(async () => {
     const re = [window.__recutStingPage('בורוטו - פרק 28\\nפרק 28 | 23 דקות'), window.__recutStingPage('לצפייה'), window.__recutStingPage('Directed by\\nAnimation')].join();
     const t = await window.recut.trimEnd(${JSON.stringify(TL)}, b.s + 0.3);
     const r2 = await window.recut.tail(${JSON.stringify(TL)});
-    return [Math.round(r.dur), Math.round(b.s), Math.round(r.dur - b.e), !!r.png, re, t.ok, Math.round(r2.dur)].join('|');
+    // ffmpeg master (29.12) keeps the B-frames' reorder delay: 75.3 → 75.52s, so 75-76 is fine
+    return [Math.round(r.dur), Math.round(b.s), Math.round(r.dur - b.e), !!r.png, re, t.ok, r2.dur > 75 && r2.dur < 76 ? 75 : r2.dur].join('|');
   })()`).catch(e => 'ERR ' + e.message);
   try { fs.unlinkSync(TL); } catch (_) {}
   console.log('TAIL', tail);
