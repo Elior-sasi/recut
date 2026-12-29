@@ -41,10 +41,13 @@ const FF = ffmpegPath();
 
 /* temp workspace for the engine (replaces the in-browser virtual FS) */
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'recut-'));
+// the workspace may vanish under a long-running Recut (Elior 29.12: every save failed "ff:put ENOENT …\\recut-jrvTEI\\in.mp4"
+// after 4 days up - something cleaned %TEMP%) - made again before every use
+const work = () => { try { fs.mkdirSync(WORK, { recursive: true }); } catch (_) {} return WORK; };
 const safe = n => {
   const b = path.basename(String(n));
   if (!b || b === '.' || b === '..') throw new Error('bad name');
-  return path.join(WORK, b);
+  return path.join(work(), b);
 };
 function cleanup() { try { fs.rmSync(WORK, { recursive: true, force: true }); } catch (_) {} }
 // workspaces left by a Recut that didn't close normally (a crash, an update, power) - Elior 8.12: one from 3.12 held 2.1GB
@@ -244,7 +247,7 @@ function setupIpc() {
       fs.linkSync(src, p); return true;
     } catch (_) { return false; }
   });
-  ipcMain.handle('ff:free', () => { try { const st = fs.statfsSync(WORK); return st.bavail * st.bsize; } catch (_) { return null; } });
+  ipcMain.handle('ff:free', () => { try { const st = fs.statfsSync(work()); return st.bavail * st.bsize; } catch (_) { return null; } });
   ipcMain.handle('ff:put', (_e, name, chunk, append) => {
     const p = safe(name);
     if (append) fs.appendFileSync(p, Buffer.from(chunk)); else fs.writeFileSync(p, Buffer.from(chunk));
@@ -266,7 +269,7 @@ function setupIpc() {
       if (!/\.(mp4|m4v|mov)$/i.test(file) || !fs.existsSync(file)) return { ok: false, err: 'לא MP4' };
       let cover = '';
       if (posterUrl && /^https:\/\/(image\.tmdb\.org|d1zqtf09wb8nt5\.cloudfront\.net)\//.test(posterUrl)) { // TMDB, or FREE TV's own image server (its own productions)
-        cover = path.join(WORK, 'cover-' + Date.now() + '.jpg');
+        cover = path.join(work(), 'cover-' + Date.now() + '.jpg');
         const buf = await new Promise((res, rej) => require('https').get(posterUrl, r => { if (r.statusCode !== 200) { r.resume(); return rej(new Error('poster ' + r.statusCode)); } const ch = []; r.on('data', c => ch.push(c)); r.on('end', () => res(Buffer.concat(ch))); }).on('error', rej)).catch(() => null);
         if (buf && buf.length > 1000) fs.writeFileSync(cover, buf); else cover = '';
       }
@@ -357,7 +360,7 @@ function setupIpc() {
       const vid = /\.(mp4|m4v|mov|mkv|webm)$/i;
       if (!Array.isArray(files) || files.length < 2 || !vid.test(out) || !files.every(f => vid.test(f) && fs.existsSync(f))) return { ok: false, err: 'bad' };
       const dir = path.dirname(out); if (!files.every(f => path.dirname(f) === dir) || fs.existsSync(out)) return { ok: false, err: 'bad' };
-      const list = path.join(WORK, 'join-' + Date.now() + '.txt');
+      const list = path.join(work(), 'join-' + Date.now() + '.txt');
       fs.writeFileSync(list, files.map(f => "file '" + f.replace(/'/g, "'\\''") + "'").join('\n'));
       const code = await new Promise(res => { const p = spawn(FF, ['-hide_banner', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0', '-c', 'copy', '-movflags', '+faststart', out], { windowsHide: true, stdio: 'ignore' }); p.on('close', c => res(c)); p.on('error', () => res(1)); });
       try { fs.unlinkSync(list); } catch (_) {}
@@ -564,7 +567,7 @@ function setupIpc() {
     const want = targetLength(args);
     let dur = want;
     const p = spawn(FF, ['-hide_banner', '-nostdin', '-y', ...args.map(String)],
-      { cwd: WORK, windowsHide: true });
+      { cwd: work(), windowsHide: true });
     procs.set(id, p);
     let buf = '';
     p.stderr.on('data', d => {
