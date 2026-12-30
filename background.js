@@ -662,7 +662,7 @@ function tvTune({ number, appLink, waitApp = 9000, host } = {}) {
 // one remote key (OK on a "next episode" screen, PLAY at the start of a series)
 const KEYS = { ok: 'KEYCODE_DPAD_CENTER', play: 'KEYCODE_MEDIA_PLAY', pause: 'KEYCODE_MEDIA_PAUSE', back: 'KEYCODE_BACK',
   up: 'KEYCODE_DPAD_UP', down: 'KEYCODE_DPAD_DOWN', left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', home: 'KEYCODE_HOME', playpause: 'KEYCODE_MEDIA_PLAY_PAUSE',
-  volup: 'KEYCODE_VOLUME_UP', voldown: 'KEYCODE_VOLUME_DOWN', mute: 'KEYCODE_VOLUME_MUTE', chup: 'KEYCODE_CHANNEL_UP', chdown: 'KEYCODE_CHANNEL_DOWN', guide: 'KEYCODE_GUIDE', power: 'KEYCODE_POWER' };
+  volup: 'KEYCODE_VOLUME_UP', voldown: 'KEYCODE_VOLUME_DOWN', mute: 'KEYCODE_VOLUME_MUTE', chup: 'KEYCODE_CHANNEL_UP', chdown: 'KEYCODE_CHANNEL_DOWN', guide: 'KEYCODE_GUIDE', power: 'KEYCODE_POWER', wakeup: 'KEYCODE_WAKEUP' };
 // which app is open on the streamer right now (its package name) - so the user doesn't have to look it up
 function tvCurrentApp(host) {
   const list = tvList();
