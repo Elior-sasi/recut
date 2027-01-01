@@ -2724,6 +2724,13 @@ window.__recutFinalizing = () => finalizing > 0;
 // a recording cut off before its parts were joined (Recut closed, an update, a crash): join the leftover
 // "<name>.partN.<ext>" files into "<name>.<ext>" the next time Recut opens, and tell the user
 let outDirMiss = 0;
+// a file's path in the save folder (or one of its sub-folders) → the save folder's own path; '' when it isn't under it
+function diskRootOf(p, sub) {
+  const sep = String(p).includes('\\') ? '\\' : '/', parts = String(p).split(/[\\/]/); parts.pop();
+  const n = sub ? String(sub).split('/').filter(Boolean).length : 0; if (n) parts.splice(parts.length - n, n);
+  return parts.length && outDir && parts[parts.length - 1] === outDir.name ? parts.join(sep) : '';
+}
+window.__recutDiskRootOf = diskRootOf;
 async function outDirPath() { // a real path inside the save folder (for main: disk space, cut-off parts, the recording file)
   if (window.__recutDiskPath) return window.__recutDiskPath;
   if (Date.now() - outDirMiss < 10 * 60e3) return ''; // looked a moment ago, no path (a folder main can't locate): don't search again per file
@@ -11065,7 +11072,10 @@ if (NATIVE_APP) (() => {
   if (NATIVE) setTimeout(() => afterResume().catch(() => {}), 45000);
   const afterSaveAt = async (p, name, sub, dir, onPath) => {
     try { if (onPath && R.drive && cfg.drive) onPath(p); } catch (_) {}
-    if (!window.__recutDiskPath) window.__recutDiskPath = p;
+    // the save folder's own path, never a series sub-folder or the second folder (Elior 30.12: after 1.270 started, the first
+    // thing saved was "מרתה מדברת/עונה 1/פרק 1" - recordings then opened their file in that sub-folder, the card was looked for
+    // in the save folder, never found, onDone never came: the test recording failed twice and the version was rolled back)
+    if (!window.__recutDiskPath) { const root = diskRootOf(p, sub); if (root) window.__recutDiskPath = root; }
     // the episode's details + poster inside the MP4 (before it goes up to Drive); a subtitle file beside it is only uploaded
     const ep = /\.(mp4|m4v|mkv|mov|webm|ts)$/i.test(name) ? parseEpName(name) : null;
     if (/\.mp4$/i.test(name)) { const b = String(name).split('/').pop(); for (const k of new Set([b, b.replace(/ \(\d\)\.mp4$/i, '.mp4')])) rawDelMark('web:' + k, 'ok', p).catch(() => {}); } // a film / episode from FREE TV's site (also saved as "(2)"): its raw can go
@@ -11603,6 +11613,7 @@ if (NATIVE_APP) (() => {
 (() => {
   const NEW = [
     { id: 54, when: '1.1', items: ['חיפוש ב-STING+: כשהשם הנכון כבר מוצע אחרי מילה שלמה ושתי אותיות ("דיג\'ימון רו"), Recut מחפש לפיו ולא ממשיך להקליד - שם המקלדת של STING+ איבדה את הפוקוס', 'בחירת VOD: פרק ששמור אצלך מסומן "✓ שמור" גם כשרשימת הפרקים באה מהאתר של FREE TV, ולכן גם נשאלת אם להקליט אותו שוב'] },
+    { id: 53, when: '30.12', items: ['הקלטות לא נכתבות יותר לתיקייה של סדרה במקום לתיקיית השמירה. זה מה שגרם להקלטת הבדיקה להיכשל אחרי העדכון, ול-Recut לחזור לגרסה הקודמת.'] },
     { id: 51, when: '29.12', items: ['שמירת פרקים לא נכשלת יותר בשגיאה ENOENT כשתיקיית העבודה הזמנית של Recut נמחקה מתחתיו (למשל אחרי כמה ימים פתוח). Recut יוצר אותה מחדש לבד.'] },
     { id: 50, when: '23.12', items: ['אחרי שפרק או סרט נשמר, Recut קורא את קרדיטי הדיבוב מהסוף שלו ושולח אותם לאקודאב, לאישור שלך בעמוד הניהול. פעם אחת לכל סדרה, אלא אם הקרדיטים השתנו. אפשר לכבות בהגדרות.'] },
     { id: 49, when: '18.12', items: ['פרקים שכבר עלו ל-Drive עם דף STING+ ותחילת הפרק הבא בסוף - Recut מתקן אותם לבד כשהוא פנוי: מוריד, חותך בלי קידוד ומעלה במקום. בסוף מגיעה התראה אחת.'] },
