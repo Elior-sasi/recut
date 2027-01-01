@@ -612,6 +612,7 @@ html[data-theme=light] .card{background:#ffffff}
       <label class="tvchk"><input type="checkbox" id="vCutOpen"> להוריד את שיר הפתיחה מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vCutEnd"> להוריד את כתוביות הסיום מכל פרק</label>
       <label class="tvchk"><input type="checkbox" id="vAutoSave" checked> לשמור כל פרק אוטומטית לתיקיית השמירה בסוף</label>
+      <label class="tvchk"><input type="checkbox" id="vRedo"> 🔁 להקליט מחדש גם פרקים שכבר שמורים (הקובץ החדש מחליף את הישן רק אם הוא תקין) - לפעם הזאת בלבד</label>
       <label class="tvchk"><input type="checkbox" id="vCrop"> ✂️ להסיר שוליים שחורים (למשל סדרה ב-4:3) - נזכר לכל סדרה</label>
       <label class="tvchk"><input type="checkbox" id="vMapDb"> 🗂️ לחלק לעונות לפי המאגר (כשב-STING+ הסדרה מחוברת לעונה אחת או במספור רציף) - נזכר לכל סדרה</label>
       <div class="tvrow">
@@ -7698,9 +7699,9 @@ if (NATIVE_APP) (() => {
   const vodParams = () => ({
     name: $('vName').value.trim(), alt: ($('vName').dataset.for === $('vName').value.trim() && $('vName').dataset.alt) || '', S: +$('vSeason').value || 1, eps: parseEps($('vEps').value), L: Math.max(3, +$('vLen').value || 45) * 60, card: $('vCard').value || '',
     remote: $('vRemote').checked, ai: $('vAi').checked, ocr: $('vOcr').checked, cutOpen: $('vCutOpen').checked, cutEnd: $('vCutEnd').checked, autoSave: $('vAutoSave').checked, svc: $('vSvc').value || '', crop: $('vCrop').checked, mapDb: $('vMapDb').checked,
-    ...(() => { const ve = $('vEps'), same = ve.dataset.for === ve.value; try { const redo = same && ve.dataset.redo ? JSON.parse(ve.dataset.redo) : null; return { epSvc: same && ve.dataset.svcmap ? JSON.parse(ve.dataset.svcmap) : null, webAlt: same && ve.dataset.webalt ? JSON.parse(ve.dataset.webalt) : null, ...(redo && redo.length ? { allowDup: true, redoEps: redo } : {}) }; } catch (_) { return {}; } })()
+    ...(() => { const ve = $('vEps'), same = ve.dataset.for === ve.value; try { const redo = same && ve.dataset.redo ? JSON.parse(ve.dataset.redo) : null; return { epSvc: same && ve.dataset.svcmap ? JSON.parse(ve.dataset.svcmap) : null, webAlt: same && ve.dataset.webalt ? JSON.parse(ve.dataset.webalt) : null, ...(redo && redo.length ? { allowDup: true, redoEps: redo } : {}), ...($('vRedo').checked ? { allowDup: true, redoEps: parseEps(ve.value) } : {}) }; } catch (_) { return {}; } })()
   });
-  $('vStart').onclick = () => startVod(vodParams(), null);
+  $('vStart').onclick = () => { const P = vodParams(); $('vRedo').checked = false; startVod(P, null); };
   /* ---------- VOD picker: search TMDB (series + films), pick season/episodes, check what STING+ really has ---------- */
   const VP = { hit: null, detail: null, S: 1, eps: [], have: null };
   const vpStat = t => { $('vpStat').textContent = t; };
@@ -8051,7 +8052,7 @@ if (NATIVE_APP) (() => {
       $('vpCheck').textContent = r.ok ? '✅ ' + r.msg : '⚠️ ' + r.err;
       if (r.ok) vpRecQueued(r); return;
     }
-    if (vpFill()) startVod(vodParams(), null);
+    if (vpFill()) { const P = vodParams(); $('vRedo').checked = false; startVod(P, null); }
   };
   // Elior 2.12: the button itself says it's queued (green "✓ בתור · when"); pressing it again cancels - no double queueing
   // Elior 2.12 (his mockup): green "✓ בתור · when" + a separate "בטל" link, and the button follows the item live:
@@ -8252,6 +8253,7 @@ if (NATIVE_APP) (() => {
     const r = await schedVod(P, t);
     if (!r.ok) { vStat('⚠️ ' + r.err); if (/מועד/.test(r.err)) $('vTime').focus(); return; }
     vStat('⏰ ' + r.msg + '. אפשר לסגור את החלון - Recut ימשיך ליד השעון.');
+    $('vRedo').checked = false; // this time only
     return r;
   }
   // the pressed button says it worked (green "✓ תוזמן · when"), for a few seconds (Elior 2.12)
@@ -8317,7 +8319,7 @@ if (NATIVE_APP) (() => {
   async function dbSeasons(name) { try { const r = await R.meta.search(name); const h = r && r.ok && (r.list || []).find(x => x.tmdb && x.type !== 'movie'); if (!h) return null; const d = await R.meta.title(h.tmdb); const ss = d && d.ok && d.t ? (d.t.seasons || []).filter(x => x.n > 0 && x.count).map(x => ({ n: x.n, count: x.count })).sort((a, b) => a.n - b.n) : []; return ss.length ? ss : null; } catch (_) { return null; } }
   window.__recutDbConv = dbConv; window.__recutTileEpName = tileEpName;
   const cropOf = (name, P) => { const m = cropMem(), k = U.loose(name || ''); if (P && typeof P.crop === 'boolean') { if (P.crop) m[k] = 1; else delete m[k]; LS.set('recutCropOf', m); return P.crop; } return !!m[k]; };
-  $('vName').addEventListener('change', () => { $('vCrop').checked = !!cropMem()[U.loose($('vName').value)]; $('vMapDb').checked = !!mapMem()[U.loose($('vName').value)]; });
+  $('vName').addEventListener('change', () => { $('vRedo').checked = false; $('vCrop').checked = !!cropMem()[U.loose($('vName').value)]; $('vMapDb').checked = !!mapMem()[U.loose($('vName').value)]; });
   function splitSvc(P0) { // {P: the STING+ part (or all), Pw: the site's part when mixed}
     const W = P0.eps.filter(e => P0.epSvc[e] === 'web'), St = P0.eps.filter(e => P0.epSvc[e] !== 'web');
     const P = Object.assign({}, P0, { epSvc: null });
@@ -11612,6 +11614,7 @@ if (NATIVE_APP) (() => {
    a new item goes on top with the next id. The first time this exists only the newest is shown. */
 (() => {
   const NEW = [
+    { id: 55, when: '1.1', items: ['טופס ה-VOD: סימון חדש "🔁 להקליט מחדש גם פרקים שכבר שמורים" - מקליט את הפרקים שבשדה גם אם Recut חושב שהם שמורים (גם כשרשימת הפרקים מהאתר לא נטענה). הקובץ החדש מחליף את הישן רק אם הבדיקה שלו עוברת, והסימון מתנקה אחרי כל שימוש'] },
     { id: 54, when: '1.1', items: ['חיפוש ב-STING+: כשהשם הנכון כבר מוצע אחרי מילה שלמה ושתי אותיות ("דיג\'ימון רו"), Recut מחפש לפיו ולא ממשיך להקליד - שם המקלדת של STING+ איבדה את הפוקוס', 'בחירת VOD: פרק ששמור אצלך מסומן "✓ שמור" גם כשרשימת הפרקים באה מהאתר של FREE TV, ולכן גם נשאלת אם להקליט אותו שוב'] },
     { id: 53, when: '30.12', items: ['הקלטות לא נכתבות יותר לתיקייה של סדרה במקום לתיקיית השמירה. זה מה שגרם להקלטת הבדיקה להיכשל אחרי העדכון, ול-Recut לחזור לגרסה הקודמת.'] },
     { id: 51, when: '29.12', items: ['שמירת פרקים לא נכשלת יותר בשגיאה ENOENT כשתיקיית העבודה הזמנית של Recut נמחקה מתחתיו (למשל אחרי כמה ימים פתוח). Recut יוצר אותה מחדש לבד.'] },
